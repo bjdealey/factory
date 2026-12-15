@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findFactoryDirFast } from './paths.mjs';
+import { findPluginSkill } from './plugin.mjs';
 import { sessionSummary } from './summary.mjs';
 
 /**
@@ -20,7 +21,8 @@ export function sessionLinesFor(projectDir, env) {
     return ['factory: this checkout has no ledger yet; /factory:resume rebuilds it from GitHub.'];
   }
   try {
-    return sessionSummary(JSON.parse(readFileSync(ledgerPath, 'utf8')));
+    const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+    return sessionSummary(ledger, (skill) => findPluginSkill(skill) !== null);
   } catch {
     return [
       'factory: .factory/ledger.json is unreadable; /factory:resume rebuilds it from GitHub.',

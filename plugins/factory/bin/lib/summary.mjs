@@ -16,6 +16,29 @@
 const ISSUE_ORDER = ['done', 'in-progress', 'ready', 'planned', 'blocked'];
 
 /**
+ * The plugin skill behind each command a next action can name, and the task in
+ * tasks/todo.md that builds it. Until that skill exists, the command is reported as
+ * "arrives with <task>" instead of being run.
+ * @type {Record<string, { skill: string, task: string }>}
+ */
+export const COMMANDS = {
+  '/factory:start': { skill: 'start', task: 'T35' },
+  '/factory:build': { skill: 'build', task: 'T41' },
+  '/factory:verify': { skill: 'verify', task: 'T45' },
+  '/factory:resume': { skill: 'resume', task: 'T12' },
+};
+
+/**
+ * @param {string} command e.g. "/factory:start --continue"
+ * @returns {{ skill: string, task: string, args: string } | null}
+ */
+export function commandSkill(command) {
+  const [name, ...args] = command.split(' ');
+  const known = COMMANDS[name];
+  return known ? { ...known, args: args.join(' ') } : null;
+}
+
+/**
  * @param {string} repo owner/name
  * @param {number} pr
  * @returns {string}
@@ -59,7 +82,7 @@ export function nextAction(ledger) {
       }
       return {
         who: 'you',
-        text: `Gate 1: review and merge the spec PR #${gate1.pr}. The build starts by itself after the merge.`,
+        text: `Gate 1: review the spec PR #${gate1.pr}; merging it approves the spec, plan and issues.`,
         command: null,
         url: prUrl(ledger.repo, gate1.pr),
       };
@@ -143,9 +166,10 @@ export function issueCounts(ledger) {
 /**
  * The summary the SessionStart hook prints: at most 6 lines.
  * @param {Ledger} ledger
+ * @param {(skill: string) => boolean} [hasSkill] whether this plugin version has the skill
  * @returns {string[]}
  */
-export function sessionSummary(ledger) {
+export function sessionSummary(ledger, hasSkill = () => true) {
   const next = nextAction(ledger);
   const lines = [`factory: ${ledger.product} (${ledger.repo}) is at stage "${ledger.stage}".`];
   if (ledger.blocked) {
@@ -156,7 +180,11 @@ export function sessionSummary(ledger) {
   if (counts) lines.push(`Issues: ${counts}.`);
   const who = { you: 'You', claude: 'Claude', nobody: 'Nobody' }[next.who];
   lines.push(`Next (${who}): ${next.text}${next.url ? ` ${next.url}` : ''}`);
-  if (next.command) lines.push(`Command: ${next.command}`);
+  if (next.command) {
+    const target = commandSkill(next.command);
+    const pending = target && !hasSkill(target.skill) ? ` (arrives with ${target.task})` : '';
+    lines.push(`Command: ${next.command}${pending}`);
+  }
   lines.push('Details: /factory:status');
   return lines.slice(0, 6);
 }

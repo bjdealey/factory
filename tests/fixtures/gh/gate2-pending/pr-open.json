@@ -1,0 +1,8 @@
+[
+  {
+    "number": 41,
+    "title": "Release v0.1.0",
+    "url": "https://github.com/octo/demo/pull/41",
+    "labels": [{ "name": "factory:release" }]
+  }
+]
