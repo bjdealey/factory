@@ -44,3 +44,29 @@ jobs:
         run: claude plugin validate .
       - name: Validate plugin
         run: claude plugin validate plugins/factory --profile directory
+
+  version:
+    name: plugin version bumped
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fail if the plugin changed but its version didn't
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if git diff --quiet "$BASE"...HEAD -- plugins/factory; then
+            echo "plugins/factory is unchanged, so no version bump is needed."
+            exit 0
+          fi
+          manifest=plugins/factory/.claude-plugin/plugin.json
+          read_version='JSON.parse(require("fs").readFileSync(0, "utf8")).version'
+          old=$(git show "$BASE:$manifest" | node -p "$read_version")
+          new=$(node -p "$read_version" < "$manifest")
+          if [ "$old" = "$new" ]; then
+            echo "::error file=$manifest::plugins/factory changed but its version is still $old. Bump it (and package.json), or /plugin update won't reach existing installs."
+            exit 1
+          fi
+          echo "Plugin version $old -> $new"
