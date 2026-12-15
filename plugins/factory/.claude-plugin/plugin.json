@@ -6,5 +6,6 @@
   "homepage": "https://github.com/bjdealey/factory",
   "repository": "https://github.com/bjdealey/factory",
   "license": "MIT",
-  "keywords": ["workflow", "ci-cd", "spec-driven", "railway", "sentry"]
+  "keywords": ["workflow", "ci-cd", "spec-driven", "railway", "sentry"],
+  "skills": ["./skills/vendor/"]
 }

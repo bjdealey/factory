@@ -1,0 +1,99 @@
+// @ts-check
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** `gh` failed or returned something unusable: offline, signed out, or no access (exit 4). */
+export class GitHubUnavailableError extends Error {}
+
+/**
+ * Runs a read-only `gh` command and parses its JSON output. `FACTORY_GH_BIN` replaces `gh`
+ * (tests point it at a stub; a `.mjs` or `.js` path is run with Node).
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {any}
+ */
+export function ghJson(args, { cwd = process.cwd(), env = process.env } = {}) {
+  const label = `gh ${args.slice(0, 2).join(' ')}`;
+  let stdout;
+  try {
+    stdout = runGh(args, cwd, env);
+  } catch (err) {
+    throw new GitHubUnavailableError(`\`${label}\` failed: ${firstErrorLine(err)}`);
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw new GitHubUnavailableError(`\`${label}\` didn't return JSON`);
+  }
+}
+
+/**
+ * Runs a read-only `gh` command only to learn whether it succeeds. Its output is never
+ * returned: `gh auth status` prints account details. On failure, `detail` is the first line of
+ * the error.
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {{ ok: boolean, detail: string }}
+ */
+export function ghSucceeds(args, { cwd = process.cwd(), env = process.env } = {}) {
+  try {
+    runGh(args, cwd, env);
+    return { ok: true, detail: '' };
+  } catch (err) {
+    return { ok: false, detail: firstErrorLine(err) };
+  }
+}
+
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string}
+ */
+function runGh(args, cwd, env) {
+  const bin = env.FACTORY_GH_BIN || 'gh';
+  const [command, prefix] = /\.(c|m)?js$/.test(bin) ? [process.execPath, [bin]] : [bin, []];
+  /** @param {string} file */
+  const run = (file) =>
+    execFileSync(file, [...prefix, ...args], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 60_000,
+    });
+  try {
+    return run(command);
+  } catch (err) {
+    // On Windows, a process started before gh was installed keeps a PATH without it. Fall back
+    // to the installer's default location rather than reporting gh as missing.
+    const fallback = windowsGhPath(env);
+    if (command === 'gh' && /** @type {{ code?: string }} */ (err).code === 'ENOENT' && fallback) {
+      return run(fallback);
+    }
+    throw err;
+  }
+}
+
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string | null}
+ */
+function windowsGhPath(env) {
+  if (process.platform !== 'win32') return null;
+  const path = join(env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI', 'gh.exe');
+  return existsSync(path) ? path : null;
+}
+
+/**
+ * @param {unknown} err
+ * @returns {string}
+ */
+function firstErrorLine(err) {
+  const failure = /** @type {{ stderr?: string | Buffer, message?: string }} */ (err);
+  return String(failure.stderr || failure.message || err)
+    .trim()
+    .split('\n')[0];
+}

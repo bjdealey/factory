@@ -1,0 +1,16 @@
+# Evals
+
+`claude plugin eval` cases for the factory's own skills: one `status-<state>` and one
+`resume-<state>` case for each ledger fixture in `tests/fixtures/ledgers/`. Each case's
+`scaffold.sh` copies its `ledger.json` (a copy of that fixture, checked by
+`tests/foundation/evals.test.mjs`) into the eval workspace.
+
+Run them from the repo root (Haiku is enough; there are no LLM graders):
+
+```bash
+claude plugin eval plugins/factory --model haiku --runs 1 --scaffold --trust-plugin \
+  --ablation none --no-publish --allow-tools "Bash(node:*)"
+```
+
+The workspace isn't a git checkout, so `gh` fails there: these cases also check that status and
+resume carry on from the local ledger when GitHub can't be read.

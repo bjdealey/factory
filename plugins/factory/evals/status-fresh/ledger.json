@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "demo",
+  "repo": "octo/demo",
+  "platforms": ["web", "api"],
+  "stage": "define",
+  "gates": {},
+  "issues": [],
+  "release": null,
+  "runs": [],
+  "blocked": null,
+  "updatedAt": "2026-12-16T12:00:00.000Z"
+}

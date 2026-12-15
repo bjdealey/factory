@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "product": "demo",
+  "repo": "octo/demo",
+  "platforms": ["web", "api"],
+  "stage": "blocked",
+  "gates": {
+    "gate1": {
+      "pr": 3,
+      "state": "passed",
+      "at": "2026-12-10T18:00:00Z"
+    }
+  },
+  "issues": [
+    {
+      "number": 4,
+      "state": "done",
+      "pr": 12,
+      "attempts": 0
+    },
+    {
+      "number": 5,
+      "state": "in-progress",
+      "pr": 13,
+      "attempts": 0
+    },
+    {
+      "number": 6,
+      "state": "ready",
+      "pr": null,
+      "attempts": 0
+    },
+    {
+      "number": 7,
+      "state": "blocked",
+      "pr": 14,
+      "attempts": 0
+    }
+  ],
+  "release": null,
+  "runs": [
+    {
+      "id": "build-1",
+      "workflow": "build",
+      "startedAt": "2026-12-16T09:00:00.000Z",
+      "endedAt": "2026-12-16T10:40:00.000Z",
+      "status": "failed",
+      "agentCalls": 61,
+      "note": "issue 7 blocked after 3 fix attempts"
+    }
+  ],
+  "blocked": {
+    "reason": "The Railway token for staging is missing: run the 'railway-staging-token' step from the setup checklist",
+    "since": "2026-12-16T11:00:00.000Z",
+    "issue": 7,
+    "resumeStage": "build"
+  },
+  "updatedAt": "2026-12-16T12:00:00.000Z"
+}

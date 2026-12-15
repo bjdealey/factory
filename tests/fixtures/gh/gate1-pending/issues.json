@@ -1,0 +1,41 @@
+[
+  {
+    "number": 4,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:planned"
+      }
+    ],
+    "closedByPullRequestsReferences": []
+  },
+  {
+    "number": 5,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:planned"
+      }
+    ],
+    "closedByPullRequestsReferences": []
+  },
+  {
+    "number": 6,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:planned"
+      }
+    ],
+    "closedByPullRequestsReferences": []
+  }
+]

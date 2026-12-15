@@ -1,0 +1,71 @@
+---
+name: resume
+description: Picks the factory pipeline up where it left off - rebuilds the ledger from GitHub, then hands off to whatever runs the next step. Use when the user runs /factory:resume or asks to carry on with the factory product, or after a session or factory run was interrupted.
+allowed-tools: Bash(node:*)
+---
+
+# Resume the factory
+
+Report and act. Never ask the user a question in this skill.
+
+Run each command below with the Bash tool (not PowerShell), exactly as written, on its own, with
+nothing appended such as `echo $?`: the tool result already shows a non-zero exit code. Don't answer from a factory summary already in the
+conversation; it may be out of date.
+
+## 1. Rebuild the ledger from GitHub
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+```
+
+| Exit | Meaning                                                                    | Then                                                                    |
+| ---- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 0    | Rebuilt.                                                                   | Go on.                                                                  |
+| 4    | GitHub couldn't be read, so nothing changed.                               | Go on with the local ledger, and say once that it may be out of date.   |
+| 5    | Another factory run holds the ledger.                                      | Say so and stop.                                                        |
+| 1    | Not a factory product yet, or it can't tell which platforms the repo has. | Pass on its message and stop.                                           |
+
+Never add `--new` or `--platforms` yourself. Starting a product is `/factory:start`'s job.
+
+## 2. Read the next step
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/status.mjs" --json --offline
+```
+
+It's offline because step 1 has just read GitHub. If it exits 1, pass on its `error` and stop.
+
+## 3. Hand off
+
+Act on the JSON, in this order:
+
+1. **`stage` is `blocked`**: show `next.text` and `next.url`. The fix is the user's. Then look
+   at `retry`, the command that reruns the stage the block interrupted, which checks its own
+   preconditions first. If `retry.available` is true, hand off to it (below) so it can carry on
+   or report the block again. If not, say that `retry.command` arrives with task
+   `retry.availableFrom`. Stop.
+2. **`next.who` is `you`**: show `next.text` and `next.url`, and stop. At gate 1, add that
+   waiting here for the merge arrives with task T33; until then, run `/factory:resume` again
+   after merging.
+3. **`next.who` is `nobody`**: show `next.text` and stop.
+4. **`next.available` is true**: say in one line what you're handing off to, then invoke
+   `next.skill` with the Skill tool, passing `next.args` as its arguments. That skill takes over
+   from here.
+5. **`next.available` is false**: this version of the plugin doesn't have that command yet. Say
+   what the next step is (`next.text`), and that `next.command` arrives with task
+   `next.availableFrom`. Stop.
+
+| Stage               | Hands off to                                                      |
+| ------------------- | ----------------------------------------------------------------- |
+| `define`            | `/factory:start --continue`                                       |
+| `gate1`             | Reports the spec PR link; waiting for the merge arrives with T33 |
+| `build`             | `/factory:build`, which picks up only the remaining issues        |
+| `verify`            | `/factory:verify`                                                 |
+| `gate2`             | Reports the release PR link                                       |
+| `blocked`           | Shows the reason and the one action that unblocks it              |
+| `released`, `operate` | Nothing: support runs in the scheduled cloud tasks              |
+
+Unless you handed off, end with one sentence giving the stage and the next step. No questions,
+and no list of options.
+
+The stages and the skills each one runs are in [pipeline.md](../_shared/pipeline.md).

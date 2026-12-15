@@ -1,0 +1,26 @@
+[
+  {
+    "number": 30,
+    "title": "How do I export a screen?",
+    "url": "https://github.com/octo/demo/issues/30",
+    "labels": []
+  },
+  {
+    "number": 7,
+    "title": "Deploy previews to Railway staging",
+    "url": "https://github.com/octo/demo/issues/7",
+    "labels": [{ "name": "factory:task" }, { "name": "factory:blocked" }]
+  },
+  {
+    "number": 6,
+    "title": "Export a screen as React code",
+    "url": "https://github.com/octo/demo/issues/6",
+    "labels": [{ "name": "factory:task" }, { "name": "factory:ready" }]
+  },
+  {
+    "number": 5,
+    "title": "Compile custom components into a screen",
+    "url": "https://github.com/octo/demo/issues/5",
+    "labels": [{ "name": "factory:task" }, { "name": "factory:in-progress" }]
+  }
+]

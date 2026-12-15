@@ -1,0 +1,121 @@
+# Factory pipeline
+
+The one place that says which stage comes next and which skills each stage calls, in order.
+Stage skills link here instead of copying it. `bin/doctor.mjs` reads the **Skills** table at the
+end, so keep its format: one skill per row, with its full name in backticks in the first column.
+
+## Rules
+
+- Call every skill by its full name: `agent-skills:<name>` for the agent-skills plugin
+  (`agent-skills@addy-agent-skills`), and `factory:<name>` for this plugin's own and vendored
+  skills. Never leave a step to a skill triggering by itself.
+- There are two human gates: merging the spec PR (gate 1) and merging the release PR (gate 2).
+  Every other step runs without asking, except the Define interview and the machine setup
+  checklist.
+- The ledger (`.factory/ledger.json`) records the stage. Change it only through
+  `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`, never by editing the file.
+
+## Stages
+
+| Stage      | Run by                | Who acts                           | Moves on when                                        |
+| ---------- | --------------------- | ---------------------------------- | ---------------------------------------------------- |
+| `define`   | `/factory:start`      | Claude, and you for the interview  | the spec PR is open: `gate1`                         |
+| `gate1`    | you                   | You                                | you merge the spec PR: `build`                       |
+| `build`    | `/factory:build`      | Claude                             | every issue is done: `verify`                        |
+| `verify`   | `/factory:verify`     | Claude                             | the release PR is open: `gate2`                      |
+| `gate2`    | you                   | You                                | you merge the release PR: `released`                 |
+| `released` | the release workflow  | nobody                             | the support tasks start: `operate`                   |
+| `operate`  | scheduled cloud tasks | nobody                             | a new spec PR starts the next cycle                  |
+| `blocked`  | `/factory:resume`     | You fix the reason it gives        | `ledger unblock` returns to the stage it stopped at  |
+
+`/factory:resume` works out the stage from GitHub and hands off to whichever command runs it.
+
+## Skill order per stage
+
+### Define (`/factory:start`)
+
+1. `factory:setup`, quick check of the machine setup.
+2. `agent-skills:interview-me` writes `spec/INTENT.md`. This is the step that waits for your
+   answers.
+3. `agent-skills:idea-refine`, only if the interview ended below about 80% confidence.
+4. Create and protect the product repo, then the per-product setup checklist.
+5. `agent-skills:spec-driven-development` writes `spec/SPEC.md`. Its approval stops are folded
+   into gate 1.
+6. `agent-skills:constraint-driven-development` writes `CONSTRAINTS.md`.
+7. `agent-skills:api-and-interface-design` writes `spec/interfaces.md`.
+8. `agent-skills:documentation-and-adrs` writes `docs/adr/`.
+9. `agent-skills:doubt-driven-development`, run by a reviewer with no prior context. Each
+   finding is fixed or listed under "Known risks".
+10. `agent-skills:planning-and-task-breakdown` writes `tasks/plan.md` and the GitHub issues.
+11. Budget estimate, then open the spec PR (`factory:spec`).
+
+### Build (`/factory:build`), for each issue
+
+1. Implement, in its own worktree: `agent-skills:context-engineering`,
+   `agent-skills:source-driven-development`, `agent-skills:test-driven-development`,
+   `agent-skills:incremental-implementation`, `agent-skills:frontend-ui-engineering` (web
+   issues only), then `factory:verification-before-completion`.
+2. Open the PR with `agent-skills:git-workflow-and-versioning`.
+3. Review, scaled by risk:
+   - low: `agent-skills:code-review-and-quality` and `agent-skills:code-simplification`;
+   - medium: the low panel plus `agent-skills:security-and-hardening`;
+   - high: `agent-skills:code-review-and-quality` with `agent-skills:constraint-driven-development`
+     (lead), `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, and
+     `agent-skills:accessibility-engineering` for web issues.
+4. Fix review findings and CI failures with `agent-skills:debugging-and-error-recovery`.
+5. Merge into `develop` once CI is green.
+
+### Verify (`/factory:verify`)
+
+1. Checks, in parallel: end-to-end tests with `factory:webapp-testing`; a live browser sweep
+   (`agent-skills:browser-testing-with-devtools` only when the chrome-devtools MCP is configured);
+   `agent-skills:observability-and-instrumentation`; `agent-skills:deprecation-and-migration` when
+   migrations changed; `agent-skills:security-and-hardening` and
+   `agent-skills:performance-optimization` over the whole release diff; and
+   `agent-skills:documentation-and-adrs`.
+2. Blocking findings become issues and go back through Build, at most twice.
+3. Version and changelog with `agent-skills:git-workflow-and-versioning`, the release dossier
+   with `agent-skills:shipping-and-launch`, then open the release PR (`factory:release`).
+
+### Operate (scheduled cloud tasks)
+
+Hotfixes write a failing regression test first with `agent-skills:test-driven-development`, then
+fix the cause with `agent-skills:debugging-and-error-recovery`.
+
+## Skills
+
+"Built in" names the task in `tasks/todo.md` that adds a factory skill this version doesn't have
+yet. `/factory:doctor` reports those as planned rather than missing.
+
+| Skill                                           | Stages                | Needed   | Built in |
+| ----------------------------------------------- | --------------------- | -------- | -------- |
+| `factory:setup`                                 | define                | required | T24      |
+| `factory:start`                                 | define                | required | T35      |
+| `factory:build`                                 | build                 | required | T41      |
+| `factory:verify`                                | verify                | required | T45      |
+| `factory:verification-before-completion`        | build                 | required | T11b     |
+| `factory:webapp-testing`                        | verify                | required | T11b     |
+| `agent-skills:interview-me`                     | define                | required | -        |
+| `agent-skills:idea-refine`                      | define                | required | -        |
+| `agent-skills:spec-driven-development`          | define                | required | -        |
+| `agent-skills:constraint-driven-development`    | define, build         | required | -        |
+| `agent-skills:api-and-interface-design`         | define                | required | -        |
+| `agent-skills:documentation-and-adrs`           | define, verify        | required | -        |
+| `agent-skills:doubt-driven-development`         | define                | required | -        |
+| `agent-skills:planning-and-task-breakdown`      | define                | required | -        |
+| `agent-skills:context-engineering`              | build                 | required | -        |
+| `agent-skills:source-driven-development`        | build                 | required | -        |
+| `agent-skills:test-driven-development`          | build, operate        | required | -        |
+| `agent-skills:incremental-implementation`       | build                 | required | -        |
+| `agent-skills:frontend-ui-engineering`          | build                 | required | -        |
+| `agent-skills:git-workflow-and-versioning`      | build, verify         | required | -        |
+| `agent-skills:code-review-and-quality`          | build                 | required | -        |
+| `agent-skills:code-simplification`              | build                 | required | -        |
+| `agent-skills:security-and-hardening`           | build, verify         | required | -        |
+| `agent-skills:performance-optimization`         | build, verify         | required | -        |
+| `agent-skills:accessibility-engineering`        | build                 | required | -        |
+| `agent-skills:debugging-and-error-recovery`     | build, operate        | required | -        |
+| `agent-skills:browser-testing-with-devtools`    | verify                | optional | -        |
+| `agent-skills:observability-and-instrumentation`| verify                | required | -        |
+| `agent-skills:deprecation-and-migration`        | verify                | required | -        |
+| `agent-skills:shipping-and-launch`              | verify                | required | -        |
