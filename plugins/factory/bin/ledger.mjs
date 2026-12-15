@@ -26,7 +26,9 @@ const USAGE = `usage: node ledger.mjs <command>
   run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
   block "<reason>" [--issue <n>]
   unblock
-  rebuild [--platforms <web,api,...>]  from GitHub, read-only; keeps runs and any block
+  rebuild [--platforms <web,api,...>] [--new]
+                                     from GitHub, read-only; keeps runs and any block.
+                                     --new: allow a ledger for a repo with no factory PRs or issues yet
   validate
 exit codes: 0 ok, 1 usage or state error, 3 schema violation, 4 GitHub unreachable,
             5 ledger busy`;
@@ -270,7 +272,7 @@ function main(argv) {
     }
 
     case 'rebuild': {
-      const { values } = parse(rest, { platforms: STRING }, 0);
+      const { values } = parse(rest, { platforms: STRING, new: FLAG }, 0);
       const checkout = dirname(paths.dir);
       const platforms =
         typeof values.platforms === 'string'
@@ -281,6 +283,13 @@ function main(argv) {
           : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
       // Read GitHub before taking the lock: the network can be slow.
       const github = fetchGitHubState((args) => ghJson(args, { cwd: checkout }));
+      const nothingOnGitHub =
+        github.specPrs.length + github.releasePrs.length + github.issues.length === 0;
+      if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
+        throw new core.UsageError(
+          `GitHub shows no factory PRs or issues in ${github.repo.nameWithOwner}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
+        );
+      }
       mkdirSync(paths.dir, { recursive: true });
       const ledger = withLock(paths.lock, () => {
         const previous = readLedgerOrNull(paths.ledger);

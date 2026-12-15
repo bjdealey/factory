@@ -1,7 +1,7 @@
 // @ts-check
 // T09: rebuilding the ledger from GitHub, against recorded gh output (no network).
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
@@ -50,7 +50,8 @@ describe('ledger rebuild', () => {
   for (const state of STATES) {
     test(`with no ledger, reproduces the "${state}" ledger exactly`, () => {
       const dir = makeFactoryDir();
-      const result = ledger(dir, ['rebuild', '--platforms', 'web,api'], ghEnv(state));
+      const args = ['rebuild', '--platforms', 'web,api', ...(state === 'fresh' ? ['--new'] : [])];
+      const result = ledger(dir, args, ghEnv(state));
       assert.equal(result.code, 0, result.stderr);
       assert.deepEqual(readLedgerFile(dir), expectedLedger(state));
       assert.equal(ledger(dir, ['validate']).code, 0);
@@ -113,13 +114,25 @@ describe('ledger rebuild', () => {
   test('reads platforms from apps/ folders, and asks for them when there are none', () => {
     const checkout = makeFactoryDir();
     const dir = join(checkout, '.factory');
-    const noPlatforms = ledger(dir, ['rebuild'], ghEnv('fresh'));
+    const noPlatforms = ledger(dir, ['rebuild', '--new'], ghEnv('fresh'));
     assert.equal(noPlatforms.code, 1);
     assert.match(noPlatforms.stderr, /--platforms/);
     mkdirSync(join(checkout, 'apps', 'api'), { recursive: true });
     mkdirSync(join(checkout, 'apps', 'web'), { recursive: true });
-    assert.equal(ledger(dir, ['rebuild'], ghEnv('fresh')).code, 0);
+    assert.equal(ledger(dir, ['rebuild', '--new'], ghEnv('fresh')).code, 0);
     assert.deepEqual(readLedgerFile(dir).platforms, ['web', 'api']);
+  });
+
+  test("won't start a ledger for a repo with nothing factory on GitHub, unless --new", () => {
+    const checkout = makeFactoryDir();
+    const dir = join(checkout, '.factory');
+    const refused = ledger(dir, ['rebuild', '--platforms', 'web'], ghEnv('fresh'));
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /doesn't look like a factory product.*--new/);
+    assert.equal(existsSync(dir), false, 'leaves no .factory folder behind');
+    // Once a ledger exists, a rebuild of a fresh repo is just a repair.
+    assert.equal(ledger(dir, ['rebuild', '--platforms', 'web', '--new'], ghEnv('fresh')).code, 0);
+    assert.equal(ledger(dir, ['rebuild'], ghEnv('fresh')).code, 0);
   });
 });
 
