@@ -28,15 +28,20 @@ const LABELS = new Set(['factory:spec', 'factory:release']);
  *   install?: { scope: string, projectPath?: string },
  *   enabled?: boolean,
  *   pluginSkills?: string[],
- *   bare?: string[]
- * }} setup
+ *   bare?: string[],
+ *   factoryForUser?: boolean
+ * }} setup factoryForUser: the factory plugin is installed and enabled for the whole account
  */
-function machine({ install, enabled, pluginSkills = AGENT_SKILLS, bare = [] }) {
+function machine({ install, enabled, pluginSkills = AGENT_SKILLS, bare = [], factoryForUser }) {
   const root = makeFactoryDir();
   const configDir = join(root, 'claude');
   const projectDir = join(root, 'project');
   mkdirSync(join(configDir, 'plugins'), { recursive: true });
   mkdirSync(projectDir);
+  /** @type {Record<string, object[]>} */
+  const plugins = {};
+  /** @type {Record<string, boolean>} */
+  const enabledPlugins = {};
   if (install) {
     const installPath = join(
       configDir,
@@ -50,17 +55,21 @@ function machine({ install, enabled, pluginSkills = AGENT_SKILLS, bare = [] }) {
       mkdirSync(join(installPath, 'skills', skill), { recursive: true });
       writeFileSync(join(installPath, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
     }
-    const entry = { ...install, installPath, version: '0.6.19' };
+    plugins['agent-skills@addy-agent-skills'] = [{ ...install, installPath, version: '0.6.19' }];
+  }
+  if (factoryForUser) {
+    plugins['factory@factory'] = [{ scope: 'user', installPath: PLUGIN_ROOT, version: '0.1.0' }];
+    enabledPlugins['factory@factory'] = true;
+  }
+  if (enabled !== undefined) enabledPlugins['agent-skills@addy-agent-skills'] = enabled;
+  if (Object.keys(plugins).length) {
     writeFileSync(
       join(configDir, 'plugins', 'installed_plugins.json'),
-      JSON.stringify({ version: 2, plugins: { 'agent-skills@addy-agent-skills': [entry] } }),
+      JSON.stringify({ version: 2, plugins }),
     );
   }
-  if (enabled !== undefined) {
-    writeFileSync(
-      join(configDir, 'settings.json'),
-      JSON.stringify({ enabledPlugins: { 'agent-skills@addy-agent-skills': enabled } }),
-    );
+  if (Object.keys(enabledPlugins).length) {
+    writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ enabledPlugins }));
   }
   for (const skill of bare) {
     mkdirSync(join(configDir, 'skills', skill), { recursive: true });
@@ -179,14 +188,31 @@ describe('doctor: finding skills', () => {
     assert.match(warnings[0], /browser-testing-with-devtools is optional/);
   });
 
-  test('warns when bare copies duplicate namespaced skills', () => {
+  test('warns when bare copies duplicate agent-skills; only notes vendored ones', () => {
+    const where = machine({
+      install: { scope: 'user' },
+      enabled: true,
+      bare: ['webapp-testing', 'verification-before-completion', 'interview-me'],
+    });
+    const { warnings, notes } = checkSkills(PIPELINE, where);
+    assert.deepEqual(warnings.length, 1);
+    assert.match(warnings[0], /^1 skill\(s\) also load under their bare names \(interview-me\)/);
+    assert.equal(notes.length, 1);
+    assert.match(
+      notes[0],
+      /^verification-before-completion and webapp-testing also have bare-name copies.*Keep the bare copies/,
+    );
+  });
+
+  test('with the factory plugin enabled for the whole account, vendored duplicates warn too', () => {
     const where = machine({
       install: { scope: 'user' },
       enabled: true,
       bare: ['webapp-testing', 'interview-me'],
+      factoryForUser: true,
     });
-    const { warnings } = checkSkills(PIPELINE, where);
-    assert.equal(warnings.length, 1);
+    const { warnings, notes } = checkSkills(PIPELINE, where);
+    assert.deepEqual(notes, []);
     assert.match(
       warnings[0],
       /^2 skill\(s\) also load under their bare names \(webapp-testing, interview-me\)/,

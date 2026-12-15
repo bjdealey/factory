@@ -50,7 +50,7 @@ function main(argv) {
   const pipeline = parsePipelineSkills(
     readFileSync(join(PLUGIN_ROOT, 'skills', '_shared', 'pipeline.md'), 'utf8'),
   );
-  const { results, warnings, fixes } = checkSkills(pipeline, {
+  const { results, warnings, notes, fixes } = checkSkills(pipeline, {
     configDir: claudeConfigDir(env),
     projectDir,
     pluginRoot: PLUGIN_ROOT,
@@ -60,7 +60,7 @@ function main(argv) {
 
   if (values.json) {
     process.stdout.write(
-      `${JSON.stringify({ healthy, plugin: version, checks, skills: results, warnings, fixes }, null, 2)}\n`,
+      `${JSON.stringify({ healthy, plugin: version, checks, skills: results, warnings, notes, fixes }, null, 2)}\n`,
     );
     return healthy ? 0 : 1;
   }
@@ -75,6 +75,7 @@ function main(argv) {
     lines.push(`  ${label}  ${r.name.padEnd(width)}  ${detail}`);
   }
   if (warnings.length) lines.push('', 'Warnings', ...warnings.map((w) => `  - ${w}`));
+  if (notes.length) lines.push('', 'Notes', ...notes.map((n) => `  - ${n}`));
   if (fixes.length) lines.push('', 'To fix', ...fixes.map((f) => `  - ${f}`));
   const found = results.filter((r) => r.status === 'found').length;
   const planned = results.filter((r) => r.status === 'planned').length;

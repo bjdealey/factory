@@ -136,6 +136,26 @@ export function findPluginInstall(name, configDir, projectDir) {
 }
 
 /**
+ * Whether plugin `name` is installed for the whole user account and enabled in user settings,
+ * so it loads in every project rather than only where a project enables it.
+ * @param {string} name
+ * @param {string} configDir
+ * @returns {boolean}
+ */
+export function isEnabledForUser(name, configDir) {
+  const records = readJsonOrNull(join(configDir, 'plugins', 'installed_plugins.json'));
+  const plugins = records && typeof records.plugins === 'object' ? records.plugins : {};
+  const enabled = readJsonOrNull(join(configDir, 'settings.json'))?.enabledPlugins ?? {};
+  return Object.entries(plugins).some(
+    ([key, installs]) =>
+      key.startsWith(`${name}@`) &&
+      Array.isArray(installs) &&
+      installs.some((/** @type {PluginInstall} */ entry) => entry?.scope === 'user') &&
+      enabled[key] === true,
+  );
+}
+
+/**
  * Bare-name copies of a skill (as `npx skills` installs them), which load as `<name>` alongside
  * any namespaced copy.
  * @param {string} skill
@@ -160,18 +180,26 @@ export function tildify(path) {
 
 /**
  * Finds each pipeline skill under the name the factory calls it by.
+ *
+ * Bare-name copies of a namespaced skill load twice. For agent-skills that's worth fixing: the
+ * plugin provides them wherever it's enabled. For the factory's vendored skills it usually
+ * isn't: unless the factory plugin is enabled for the whole user account, the bare copy is the
+ * only one outside factory projects, so doctor only notes it.
  * @param {PipelineSkill[]} skills
  * @param {{ configDir: string, projectDir: string, pluginRoot: string }} where
- * @returns {{ results: SkillResult[], warnings: string[], fixes: string[] }}
+ * @returns {{ results: SkillResult[], warnings: string[], notes: string[], fixes: string[] }}
  */
 export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
   const agentSkills = findPluginInstall('agent-skills', configDir, projectDir);
   const agentSkillsEnabled =
     agentSkills !== null && isPluginEnabled(agentSkills.key, configDir, projectDir);
+  const factoryEverywhere = isEnabledForUser('factory', configDir);
   /** @type {SkillResult[]} */
   const results = [];
   /** @type {string[]} */
   const duplicates = [];
+  /** @type {string[]} */
+  const vendoredDuplicates = [];
   /** @type {string[]} */
   const bareOnly = [];
 
@@ -208,7 +236,10 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
     } else {
       result.note = `not in ${agentSkills.key} ${agentSkills.install.version ?? ''}`.trim();
     }
-    if (result.status === 'found' && bare.length) duplicates.push(entry.skill);
+    if (result.status === 'found' && bare.length) {
+      if (entry.namespace === 'factory' && !factoryEverywhere) vendoredDuplicates.push(entry.skill);
+      else duplicates.push(entry.skill);
+    }
     results.push(result);
   }
 
@@ -232,6 +263,14 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
       warnings.push(`${result.name} is optional and not available: ${result.note}`);
     }
   }
+  const notes = [];
+  if (vendoredDuplicates.length) {
+    notes.push(
+      `${vendoredDuplicates.join(' and ')} also have bare-name copies, so in factory projects ` +
+        'both load. That is harmless. Keep the bare copies: the factory plugin is not enabled for ' +
+        'your whole user account, so in other projects they are the only ones.',
+    );
+  }
   const fixes = [];
   if (results.some((r) => r.status === 'missing' && r.name.startsWith('agent-skills:'))) {
     fixes.push(
@@ -240,5 +279,5 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
         : AGENT_SKILLS_INSTALL,
     );
   }
-  return { results, warnings, fixes };
+  return { results, warnings, notes, fixes };
 }
