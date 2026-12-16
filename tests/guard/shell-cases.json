@@ -1,0 +1,835 @@
+[
+  {
+    "dialect": "bash",
+    "input": "git status",
+    "commands": [
+      {
+        "argv": ["git", "status"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "git commit -m 'fix: it'\\''s done'",
+    "commands": [
+      {
+        "argv": ["git", "commit", "-m", "fix: it's done"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo \"a \\\"quoted\\\" word\" 'single $HOME'",
+    "commands": [
+      {
+        "argv": ["echo", "a \"quoted\" word", "single $HOME"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo $'tab\\there' \"$HOME/x\"",
+    "commands": [
+      {
+        "argv": ["echo", "tab\there", "$HOME/x"],
+        "dynamic": ["\"$HOME/x\""]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "cd app && gh pr merge 5",
+    "commands": [
+      {
+        "argv": ["cd", "app"]
+      },
+      {
+        "argv": ["gh", "pr", "merge", "5"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "npm test; npm run lint || echo failed & sleep 1",
+    "commands": [
+      {
+        "argv": ["npm", "test"]
+      },
+      {
+        "argv": ["npm", "run", "lint"]
+      },
+      {
+        "argv": ["echo", "failed"]
+      },
+      {
+        "argv": ["sleep", "1"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "cat log.txt | grep error |& tee out.txt",
+    "commands": [
+      {
+        "argv": ["cat", "log.txt"]
+      },
+      {
+        "argv": ["grep", "error"],
+        "pipeIn": true
+      },
+      {
+        "argv": ["tee", "out.txt"],
+        "pipeIn": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "git log --oneline\ngit push origin feat/x",
+    "commands": [
+      {
+        "argv": ["git", "log", "--oneline"]
+      },
+      {
+        "argv": ["git", "push", "origin", "feat/x"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "# just a comment\nls # trailing",
+    "commands": [
+      {
+        "argv": ["ls"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bash -c \"git push origin HEAD:main\"",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "HEAD:main"],
+        "via": ["bash"]
+      },
+      {
+        "argv": ["bash", "-c", "git push origin HEAD:main"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "sh -lc 'cd sub && railway up'",
+    "commands": [
+      {
+        "argv": ["cd", "sub"],
+        "via": ["sh"]
+      },
+      {
+        "argv": ["railway", "up"],
+        "via": ["sh"]
+      },
+      {
+        "argv": ["sh", "-lc", "cd sub && railway up"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bash -c \"$CMD\"",
+    "commands": [
+      {
+        "argv": ["$CMD"],
+        "via": ["bash"],
+        "dynamic": ["$CMD"]
+      },
+      {
+        "argv": ["bash", "-c", "$CMD"],
+        "wrapper": true,
+        "dynamic": ["\"$CMD\""]
+      }
+    ],
+    "opaque": ["bash -c runs text only known at run time"]
+  },
+  {
+    "dialect": "bash",
+    "input": "git push origin $(git branch --show-current)",
+    "commands": [
+      {
+        "argv": ["git", "branch", "--show-current"]
+      },
+      {
+        "argv": ["git", "push", "origin", "$(git branch --show-current)"],
+        "dynamic": ["$(git branch --show-current)"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo `gh auth token`",
+    "commands": [
+      {
+        "argv": ["gh", "auth", "token"]
+      },
+      {
+        "argv": ["echo", "`gh auth token`"],
+        "dynamic": ["`gh auth token`"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "diff <(git show HEAD:a) a",
+    "commands": [
+      {
+        "argv": ["git", "show", "HEAD:a"]
+      },
+      {
+        "argv": ["diff", "<(git show HEAD:a)", "a"],
+        "dynamic": ["<(git show HEAD:a)"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "(cd app && npm publish)",
+    "commands": [
+      {
+        "argv": ["cd", "app"]
+      },
+      {
+        "argv": ["npm", "publish"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "{ git add .; git commit -m x; }",
+    "commands": [
+      {
+        "argv": ["git", "add", "."]
+      },
+      {
+        "argv": ["git", "commit", "-m", "x"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "if [ -f x ]; then gh release create v1; else echo no; fi",
+    "commands": [
+      {
+        "argv": ["[", "-f", "x", "]"]
+      },
+      {
+        "argv": ["gh", "release", "create", "v1"]
+      },
+      {
+        "argv": ["echo", "no"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "for f in a b; do git push origin \"$f\"; done",
+    "commands": [
+      {
+        "argv": ["f", "in", "a", "b"]
+      },
+      {
+        "argv": ["git", "push", "origin", "$f"],
+        "dynamic": ["\"$f\""]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "while read -r n; do gh pr merge \"$n\"; done < prs.txt",
+    "commands": [
+      {
+        "argv": ["read", "-r", "n"]
+      },
+      {
+        "argv": ["gh", "pr", "merge", "$n"],
+        "dynamic": ["\"$n\""]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "case \"$1\" in up) railway up ;; *) echo hi ;; esac",
+    "commands": [
+      {
+        "argv": ["$1", "in", "up"],
+        "dynamic": ["\"$1\""]
+      },
+      {
+        "argv": ["railway", "up"]
+      },
+      {
+        "argv": ["*"]
+      },
+      {
+        "argv": ["echo", "hi"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "GH_TOKEN=x gh api --method POST repos/o/r/pulls/5/merge",
+    "commands": [
+      {
+        "argv": ["gh", "api", "--method", "POST", "repos/o/r/pulls/5/merge"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "sudo -u bob FOO=1 env BAR=2 nohup gh release create v1",
+    "commands": [
+      {
+        "argv": ["gh", "release", "create", "v1"],
+        "via": ["sudo", "env", "nohup"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "env -i PATH=/bin git push origin main",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["env"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "env",
+    "commands": [
+      {
+        "argv": ["env"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "timeout 30 npx eas-cli@latest submit -p ios",
+    "commands": [
+      {
+        "argv": ["eas-cli@latest", "submit", "-p", "ios"],
+        "via": ["timeout", "npx"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "npx -y electron-builder --publish always",
+    "commands": [
+      {
+        "argv": ["electron-builder", "--publish", "always"],
+        "via": ["npx"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "pnpm exec changeset publish",
+    "commands": [
+      {
+        "argv": ["changeset", "publish"],
+        "via": ["pnpm"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "pnpm dlx @railway/cli up",
+    "commands": [
+      {
+        "argv": ["@railway/cli", "up"],
+        "via": ["pnpm"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "yarn workspace web electron-builder -p always",
+    "commands": [
+      {
+        "argv": ["yarn", "electron-builder", "-p", "always"],
+        "via": ["yarn"]
+      },
+      {
+        "argv": ["electron-builder", "-p", "always"],
+        "via": ["yarn", "yarn"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo 5 | xargs gh pr merge",
+    "commands": [
+      {
+        "argv": ["echo", "5"]
+      },
+      {
+        "argv": ["gh", "pr", "merge"],
+        "via": ["xargs"],
+        "incomplete": true,
+        "pipeIn": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "eval \"git push origin main\"",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["eval"]
+      },
+      {
+        "argv": ["eval", "git push origin main"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo 'git push origin main' | bash",
+    "commands": [
+      {
+        "argv": ["echo", "git push origin main"]
+      },
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["bash"]
+      },
+      {
+        "argv": ["bash"],
+        "wrapper": true,
+        "pipeIn": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bash <<'EOF'\ngit push origin main\nEOF",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["bash"]
+      },
+      {
+        "argv": ["bash"],
+        "wrapper": true,
+        "heredoc": "git push origin main"
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "cat > notes.md <<EOF\ngit push origin main\nEOF\ngit status",
+    "commands": [
+      {
+        "argv": ["cat"],
+        "redirects": ["> notes.md"],
+        "heredoc": "git push origin main"
+      },
+      {
+        "argv": ["git", "status"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bash <<< 'gh pr merge 5'",
+    "commands": [
+      {
+        "argv": ["gh", "pr", "merge", "5"],
+        "via": ["bash"]
+      },
+      {
+        "argv": ["bash"],
+        "wrapper": true,
+        "redirects": ["<<< gh pr merge 5"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo {} > .claude/settings.json",
+    "commands": [
+      {
+        "argv": ["echo", "{}"],
+        "redirects": ["> .claude/settings.json"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "node build.mjs 2>&1 >> build.log",
+    "commands": [
+      {
+        "argv": ["node", "build.mjs"],
+        "redirects": [">> build.log"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "cat < .env",
+    "commands": [
+      {
+        "argv": ["cat"],
+        "redirects": ["< .env"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "git -C ../repo push origin main",
+    "commands": [
+      {
+        "argv": ["git", "-C", "../repo", "push", "origin", "main"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "\"C:/Program Files/GitHub CLI/gh.exe\" pr merge 5",
+    "commands": [
+      {
+        "argv": ["C:/Program Files/GitHub CLI/gh.exe", "pr", "merge", "5"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "command -v gh && command gh pr list",
+    "commands": [
+      {
+        "argv": ["command", "-v", "gh"]
+      },
+      {
+        "argv": ["gh", "pr", "list"],
+        "via": ["command"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "echo 'unterminated",
+    "commands": [
+      {
+        "argv": ["echo", "unterminated"]
+      }
+    ],
+    "opaque": ["unterminated quote"]
+  },
+  {
+    "dialect": "bash",
+    "input": "echo $(gh pr list",
+    "commands": [
+      {
+        "argv": ["gh", "pr", "list"]
+      },
+      {
+        "argv": ["echo", "$(gh pr list"],
+        "dynamic": ["$(gh pr list"]
+      }
+    ],
+    "opaque": ["unterminated $("]
+  },
+  {
+    "dialect": "powershell",
+    "input": "gh pr list; if ($?) { gh pr merge 7 --squash }",
+    "commands": [
+      {
+        "argv": ["$?"],
+        "dynamic": ["$?"]
+      },
+      {
+        "argv": ["gh", "pr", "merge", "7", "--squash"]
+      },
+      {
+        "argv": ["gh", "pr", "list"]
+      },
+      {
+        "argv": ["if", "($?)", "{ gh pr merge 7 --squash }"],
+        "dynamic": ["($?)", "{ gh pr merge 7 --squash }"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "pwsh -Command \"gh api -X PUT repos/o/r/pulls/5/merge\"",
+    "commands": [
+      {
+        "argv": ["gh", "api", "-X", "PUT", "repos/o/r/pulls/5/merge"],
+        "via": ["pwsh"]
+      },
+      {
+        "argv": ["pwsh", "-Command", "gh api -X PUT repos/o/r/pulls/5/merge"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "powershell -NoProfile -EncodedCommand ZwBpAHQAIABwAHUAcwBoACAAbwByAGkAZwBpAG4AIABtAGEAaQBuAA==",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["powershell"]
+      },
+      {
+        "argv": [
+          "powershell",
+          "-NoProfile",
+          "-EncodedCommand",
+          "ZwBpAHQAIABwAHUAcwBoACAAbwByAGkAZwBpAG4AIABtAGEAaQBuAA=="
+        ],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "Write-Output 'it''s fine' \"tick `\"quoted`\"\"",
+    "commands": [
+      {
+        "argv": ["Write-Output", "it's fine", "tick \"quoted\""]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "Get-ChildItem env: | Out-File vars.txt",
+    "commands": [
+      {
+        "argv": ["Get-ChildItem", "env:"]
+      },
+      {
+        "argv": ["Out-File", "vars.txt"],
+        "pipeIn": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "$x = 'main'; git push origin $x",
+    "commands": [
+      {
+        "argv": ["$x", "=", "main"],
+        "dynamic": ["$x"]
+      },
+      {
+        "argv": ["git", "push", "origin", "$x"],
+        "dynamic": ["$x"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "Invoke-Expression \"git push origin main\"",
+    "commands": [
+      {
+        "argv": ["git", "push", "origin", "main"],
+        "via": ["invoke-expression"]
+      },
+      {
+        "argv": ["Invoke-Expression", "git push origin main"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "Start-Process gh -ArgumentList 'release','create','v1'",
+    "commands": [
+      {
+        "argv": ["gh", "release", "create", "v1"],
+        "via": ["start-process"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "Set-Content -Path .claude/settings.json -Value '{}'",
+    "commands": [
+      {
+        "argv": ["Set-Content", "-Path", ".claude/settings.json", "-Value", "{}"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "@'\ngit push origin main\n'@ | Out-File notes.md",
+    "commands": [
+      {
+        "argv": ["git push origin main"]
+      },
+      {
+        "argv": ["Out-File", "notes.md"],
+        "pipeIn": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "1..3 | ForEach-Object { gh pr view $_ }",
+    "commands": [
+      {
+        "argv": ["gh", "pr", "view", "$_"],
+        "dynamic": ["$_"]
+      },
+      {
+        "argv": ["1..3"]
+      },
+      {
+        "argv": ["ForEach-Object", "{ gh pr view $_ }"],
+        "pipeIn": true,
+        "dynamic": ["{ gh pr view $_ }"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "<# comment #> npm publish --dry-run",
+    "commands": [
+      {
+        "argv": ["npm", "publish", "--dry-run"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "powershell",
+    "input": "& 'C:\\Program Files\\GitHub CLI\\gh.exe' release create v1",
+    "commands": [
+      {
+        "argv": ["C:\\Program Files\\GitHub CLI\\gh.exe", "release", "create", "v1"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "cmd",
+    "input": "cmd /c \"gh pr merge 5 && echo done\"",
+    "commands": [
+      {
+        "argv": ["gh", "pr", "merge", "5"],
+        "via": ["cmd"]
+      },
+      {
+        "argv": ["echo", "done"],
+        "via": ["cmd"]
+      },
+      {
+        "argv": ["cmd", "/c", "gh pr merge 5 && echo done"],
+        "wrapper": true
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "cmd",
+    "input": "echo %GH_TOKEN% ^& more",
+    "commands": [
+      {
+        "argv": ["echo", "%GH_TOKEN%", "&", "more"],
+        "dynamic": ["%GH_TOKEN%"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "cmd",
+    "input": "@echo off & npm publish",
+    "commands": [
+      {
+        "argv": ["echo", "off"]
+      },
+      {
+        "argv": ["npm", "publish"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "railway up -e staging --ci",
+    "commands": [
+      {
+        "argv": ["railway", "up", "-e", "staging", "--ci"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "git push --force-with-lease origin feat/x:develop",
+    "commands": [
+      {
+        "argv": ["git", "push", "--force-with-lease", "origin", "feat/x:develop"]
+      }
+    ],
+    "opaque": []
+  }
+]
