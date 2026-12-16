@@ -1,5 +1,5 @@
 node_modules/
-.factory/
+/.factory/
 *.log
 .env
 .env.*
