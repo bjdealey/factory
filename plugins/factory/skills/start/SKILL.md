@@ -38,7 +38,8 @@ Arguments: `$ARGUMENTS`
 - **Commit after each step** on `factory/spec` (`spec: <step>`), so `--continue` can tell what's
   done. Push the branch whenever you commit.
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
-- Run each command below with the Bash tool, exactly as written, on its own.
+- Run each command below with the Bash tool, exactly as written, on its own, with nothing
+  appended such as `echo $?`: the tool result already shows a non-zero exit code.
 
 ## 0. Machine setup
 
