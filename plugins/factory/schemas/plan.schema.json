@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bjdealey/factory/schemas/plan.schema.json",
+  "title": "Factory plan",
+  "description": "The planner's output (SPEC-define step 9): the issues Build will work through. create-issues.mjs checks it further (dependencies form a DAG, at most 5 likely files each), then creates the GitHub issues in dependency order. `key` is a local name, used only for dependsOn.",
+  "type": "object",
+  "required": ["issues"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "issues": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/issue" }
+    }
+  },
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$" },
+    "issue": {
+      "type": "object",
+      "required": [
+        "key",
+        "title",
+        "goal",
+        "acceptance",
+        "verify",
+        "likelyFiles",
+        "spec",
+        "dependsOn",
+        "risk",
+        "riskReason",
+        "areas"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "goal": {
+          "description": "One sentence a reviewer can check.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "acceptance": {
+          "description": "Testable statements; each becomes a checkbox.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+        },
+        "verify": {
+          "description": "The command that proves it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "likelyFiles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[^\\s#]+$" }
+        },
+        "spec": {
+          "description": "The section of the spec this implements.",
+          "type": "string",
+          "pattern": "^spec/[\\w./-]+\\.md(#[\\w-]+)?$"
+        },
+        "dependsOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "risk": { "enum": ["low", "medium", "high"] },
+        "riskReason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "areas": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["web", "api", "shared"] }
+        }
+      }
+    }
+  }
+}
