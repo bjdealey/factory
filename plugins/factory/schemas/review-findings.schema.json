@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review findings",
+  "description": "What one Build reviewer returns for one PR (SPEC-build). Any blocking finding stops the merge until it's fixed. workflows/build.js passes this schema to agent() verbatim, so it uses no $ref.",
+  "type": "object",
+  "required": ["blocking", "nits", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "blocking": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "problem", "fix"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "rule": { "type": "string" },
+          "problem": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    },
+    "nits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "problem", "fix"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 0 },
+          "rule": { "type": "string" },
+          "problem": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    },
+    "summary": { "type": "string" }
+  }
+}

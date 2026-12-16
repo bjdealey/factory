@@ -188,7 +188,7 @@ read its JSON and act on `event`:
 
 | `event` | What you do |
 | --- | --- |
-| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, hand off to `/factory:build` (invoke `factory:build` with the Skill tool); if this plugin has no build skill yet, say that Build arrives with task T41 and stop. On exit 1, report its `error` and start the wait again. |
+| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting, then hand off: invoke `factory:build` with the Skill tool. On exit 1, report its `error` and start the wait again. |
 | `comment` | Apply each comment in `comments` to `factory/spec`: this is still Define, so questions are allowed. If the plan changes, update `.factory/plan.json`, re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh issue edit`, close removed ones with `gh issue close --reason "not planned"`), and update the PR body. Commit, push, reply on the PR with what changed, ending the reply with `<!-- factory:reply -->`, then start the wait again with `--since <since from the JSON>`. |
 | `closed` | `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

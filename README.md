@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, and `/factory:start`, which runs Define up to gate 1. The later stage commands (Build, Verify, Operate) aren't built yet: after gate 1, `/factory:start` stops and says so.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path,, `/factory:start`, which runs Define up to gate 1, and `/factory:build`, which builds every issue into `develop` after it. Verify and Operate aren't built yet: once Build finishes, it stops and says so.
 
 ## Install
 
@@ -31,6 +31,16 @@ Then run `/factory:setup`. It checks Node, pnpm, git, the `gh`, Claude and Railw
 This is the only stage that asks you anything. It interviews you until it can state what you want and you say yes, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, Sentry). Then, without stopping, it writes the spec, the constraints, the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out.
 
 It opens all of that as one **spec PR**: merging it is gate 1. The session waits for you in the background, using no tokens: comment on the PR to change anything, and it applies the comment and waits again. Only comments from people with write access to the repo count. If you close the session, `/factory:resume` picks the wait up again.
+
+## Building
+
+Merging the spec PR starts `/factory:build` in the same session, and from there nothing asks you anything. It checks the preconditions (the guard is on, `develop` is green and contains `main`, the repo is protected, the skills are installed), then launches the `factory:build` workflow. The workflow takes every `factory:ready` issue in dependency order, at most six at a time:
+
+- an implementer agent builds it test-first in its own worktree and opens a PR into `develop`;
+- a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);
+- the implementer fixes blocking findings, and a fixer agent gets CI green and merges it.
+
+An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it, its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A run never spends more than its agent-call budget (160 by default); when the budget runs out, the next `/factory:build` or `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
 
 ## Creating a product repo
 
@@ -72,6 +82,7 @@ The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are cop
 ```text
 .claude-plugin/marketplace.json   the marketplace (lists ./plugins/factory)
 plugins/factory/                  the plugin itself
+scripts/gen-workflows.mjs         copies shared code into workflow scripts (`npm run workflows`)
 tests/                            node:test suites
 ```
 

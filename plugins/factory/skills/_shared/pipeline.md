@@ -55,6 +55,9 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 
 ### Build (`/factory:build`), for each issue
 
+Run by the `factory:build` workflow (`workflows/build.js`); the review panel, attempts and
+failure policy are in `skills/build/references/`.
+
 1. Implement, in its own worktree: `agent-skills:context-engineering`,
    `agent-skills:source-driven-development`, `agent-skills:test-driven-development`,
    `agent-skills:incremental-implementation`, `agent-skills:frontend-ui-engineering` (web

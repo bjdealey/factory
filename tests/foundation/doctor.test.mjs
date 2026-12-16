@@ -124,7 +124,7 @@ describe('doctor: finding skills', () => {
       undefined,
       JSON.stringify(results.filter((r) => r.status === 'missing')),
     );
-    assert.deepEqual(groups.planned, ['factory:build', 'factory:verify']);
+    assert.deepEqual(groups.planned, ['factory:verify']);
     assert.equal(results.find((r) => r.name === 'factory:setup')?.source, 'factory');
     const interview = results.find((r) => r.name === 'agent-skills:interview-me');
     assert.equal(interview?.source, 'agent-skills@addy-agent-skills 0.6.19 (user scope)');
@@ -243,7 +243,7 @@ describe('doctor: the command', () => {
     assert.equal(result.code, 0, result.stdout + result.stderr);
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
-    assert.match(result.stdout, /Result: ready\. 29 found, 0 missing, 2 planned/);
+    assert.match(result.stdout, /Result: ready\. 30 found, 0 missing, 1 planned/);
   });
 
   test('gh signed out or skills missing: exit 1, with the fixes, and no account details', () => {

@@ -1,0 +1,90 @@
+---
+name: build
+description: Runs the factory's Build stage on a product repo - every factory:ready issue implemented, reviewed, fixed and merged into develop by the factory:build workflow, without asking anything - then hands off to Verify, or reports the one action that unblocks each stuck issue. Use after gate 1 (the spec PR merged), when /factory:resume says build, or to continue an interrupted build.
+argument-hint: '[--max-agent-calls <n>]'
+allowed-tools: Read, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git switch:*), Bash(git merge:*), Bash(git push:*), Bash(git status:*), Bash(gh issue close:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh run watch:*), Bash(gh run list:*)
+---
+
+# Build: every ready issue into develop
+
+Build runs **unattended**. It never asks the user anything: a problem it can't solve becomes a
+blocked issue with the one action that unblocks it. The stage order is in
+[pipeline.md](../_shared/pipeline.md); what happens to each issue is in
+[per-issue.md](references/per-issue.md), [review-panel.md](references/review-panel.md) and
+[failure-policy.md](references/failure-policy.md).
+
+Arguments: `$ARGUMENTS` (`--max-agent-calls <n>` lowers or raises this run's budget; the
+default is the factory's estimate, 160).
+
+## Rules
+
+- **The guard must be on.** The product's guard and quality-gate hooks load only in a session
+  started inside the product repo, and Build's agents inherit them. Check that your working
+  directory, as your environment shows it, is the product repo or one of its worktrees. If it
+  isn't, ask the user to open a new Claude Code session in the product folder and run
+  `/factory:build` there, and stop. Never build unguarded.
+- **No questions.** Decide, and record what you assumed. The only stop is a reported block.
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
+- **Never merge anything yourself**, and never into `main`: the workflow's fixer merges each PR
+  into `develop` once CI is green.
+
+## 1. Check the preconditions
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/build-plan.mjs" $ARGUMENTS
+```
+
+It reads the ledger, GitHub and this checkout and prints JSON: `checks`, the workflow's `args`,
+the `waves` preview, `blocked` issues and `fixups`. When every check passes (exit 0 or 3) and
+`ledger.mjs get --field stage` says `blocked`, run `ledger.mjs unblock` first: the user has
+dealt with the block. Then act on the exit code:
+
+| Exit | What you do |
+| --- | --- |
+| 0 | Run each `fixups[].command` (each closes an issue whose PR already merged), then go to step 2. |
+| 1 | If the only failed check is `develop-has-main`, run its `fix` (merging `main` into `develop` is allowed), wait for `develop`'s ci with the `develop-ci` check's command, then run step 1 again, once. Otherwise, for the first failed check: `ledger block "<detail>: <fix>"`, tell the user the `detail` and the `fix`, and stop. A `guard` failure needs no block: just say what its `fix` says and stop. |
+| 3 | Nothing is left to build. Run the `fixups`, then go to step 4 as if the run had ended with the `blocked` issues it lists (none means every issue is done). |
+| 4 | GitHub couldn't be read. Say so, and that `/factory:resume` carries on once it can be. Stop. |
+
+## 2. Launch the workflow
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start build
+```
+
+It prints the run id. Then call the **Workflow** tool with `name: "factory:build"` and `args`
+set to the `args` object from step 1 with `runId` added. Pass it as a JSON **object**, never as
+a string. Tell the user in two lines: how many issues in how many waves, the agent-call budget,
+and that `/workflows` shows progress. Then end your turn: the workflow runs in the background
+and you're woken when it finishes. Don't poll it.
+
+## 3. When the workflow finishes
+
+Its result has `status` (`ok`, `blocked`, `interrupted` or `failed`), `agentCalls`, and the
+lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
+
+1. Record the run:
+   `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-end <runId> <ok|interrupted|failed> --agent-calls <agentCalls> --note "<n merged, n blocked, n left>"`.
+   `ok` and `blocked` both record `ok`, because the run itself finished.
+2. For each `blocked` entry with `recorded: false`, record it yourself:
+   `node "${CLAUDE_PLUGIN_ROOT}/bin/block-issue.mjs" <number> --phase <phase> [--pr <pr>] --reason "<reason>" --action "<action>"`.
+3. If the result has no `status` (the workflow itself failed), record the run as `failed` with
+   0 agent calls, and run step 1 again, once: the next launch carries on from GitHub.
+
+## 4. Hand off
+
+| `status` | What you do |
+| --- | --- |
+| `ok` | Every issue is merged into `develop`. `ledger set-stage verify`, say so in one line, then invoke `factory:verify` with the Skill tool. If this plugin has no verify skill yet, say that Verify arrives with task T45 and stop. |
+| `blocked` | `ledger block "<n> issue(s) blocked; first: #<n>: <action>"`, then report a table of the blocked and skipped issues: number, phase, reason, and the action that unblocks it ([failure-policy.md](references/failure-policy.md)). Merged issues stay merged. Stop: this is a reported failure, not a question. |
+| `interrupted` | The budget ran out (or an agent hit a usage limit). Report what merged and what's left, and that `/factory:build` (or `/factory:resume`) carries on from GitHub. Stop. Don't relaunch in the same session. |
+| `failed` | `ledger block "<error>"` and report it: usually a dependency cycle, fixed by editing the issues' Depends on sections. Stop. |
+
+Always list `newIssues`, the needs the agents found and filed as `factory:planned` instead of
+building: they go in the release dossier, not this build.
+
+## Resuming
+
+Nothing here depends on this session. If it closes mid-run, `/factory:resume` brings you back to
+step 1: `build-plan.mjs` reads what merged from GitHub, carries on issues whose PR is open from
+review, and skips everything that's done.

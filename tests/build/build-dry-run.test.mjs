@@ -1,0 +1,389 @@
+// @ts-check
+// T39–T40: workflows/build.js run with stub agents. The script is compiled the way the Workflow
+// tool runs it (an async function body with agent, parallel, log and args in scope).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { BUILD_JS } from '../../scripts/gen-workflows.mjs';
+
+const SOURCE = readFileSync(BUILD_JS, 'utf8');
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const script = new AsyncFunction(
+  'agent',
+  'parallel',
+  'pipeline',
+  'phase',
+  'log',
+  'args',
+  'budget',
+  SOURCE.replace(/^export const meta =/m, 'const meta ='),
+);
+
+/**
+ * @typedef {object} Call
+ * @property {number} n the issue number
+ * @property {'implement' | 'fix' | 'review' | 'merge' | 'block'} kind
+ * @property {string} lens a reviewer's lens, else ''
+ * @property {number} attempt 1 for the first call of this kind (and lens) for this issue
+ * @property {string} prompt
+ * @property {Record<string, any>} opts
+ */
+
+/** @param {Call} call */
+function defaults(call) {
+  const pr = 100 + call.n;
+  switch (call.kind) {
+    case 'implement':
+      return { status: 'opened', pr, branch: `feat/${call.n}`, summary: 'built', newIssues: [] };
+    case 'fix':
+      return { status: 'pushed', pr, branch: `feat/${call.n}`, summary: 'fixed', newIssues: [] };
+    case 'review':
+      return { blocking: [], nits: [], summary: 'fine' };
+    case 'merge':
+      return { state: 'merged', detail: 'merged' };
+    default:
+      return { ok: true, detail: `blocked #${call.n}` };
+  }
+}
+
+/**
+ * Runs build.js. `respond` overrides the stub agents: return undefined for the default answer.
+ * @param {Record<string, any>} args
+ * @param {(call: Call) => any} [respond]
+ * @param {{ delay?: number }} [options]
+ */
+async function run(args, respond = () => undefined, { delay = 0 } = {}) {
+  /** @type {Call[]} */
+  const calls = [];
+  /** @type {string[]} */
+  const logs = [];
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  let active = 0;
+  let maxActive = 0;
+  /** @param {string} prompt @param {Record<string, any>} opts */
+  const agent = async (prompt, opts) => {
+    const n = Number(
+      (/Issue #(\d+)|block-issue\.mjs" (\d+)/.exec(prompt) ?? []).slice(1).find(Boolean),
+    );
+    const kind =
+      opts.agentType === 'factory:implementer'
+        ? prompt.includes('Mode: fix')
+          ? 'fix'
+          : 'implement'
+        : opts.agentType === 'factory:reviewer'
+          ? 'review'
+          : opts.agentType === 'factory:fixer'
+            ? 'merge'
+            : 'block';
+    const lens = kind === 'review' ? (/review: (\w+)/.exec(opts.label)?.[1] ?? '') : '';
+    const key = `${n}/${kind}/${lens}`;
+    const attempt = (seen.get(key) ?? 0) + 1;
+    seen.set(key, attempt);
+    /** @type {Call} */
+    const call = { n, kind, lens, attempt, prompt, opts };
+    calls.push(call);
+    if (kind === 'implement') maxActive = Math.max(maxActive, ++active);
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (kind === 'implement') active -= 1;
+    const answer = respond(call);
+    return answer === undefined ? defaults(call) : answer;
+  };
+  /** @param {(() => Promise<any>)[]} thunks */
+  const parallel = (thunks) =>
+    Promise.all(
+      thunks.map((thunk) =>
+        Promise.resolve()
+          .then(thunk)
+          .catch(() => null),
+      ),
+    );
+  const result = await script(
+    agent,
+    parallel,
+    undefined,
+    () => {},
+    (/** @type {string} */ m) => logs.push(m),
+    {
+      repo: 'o/r',
+      plugin: '/plugins/factory/',
+      ...args,
+    },
+    { total: null },
+  );
+  return { result, calls, logs, maxActive };
+}
+
+/** @param {number} number @param {Record<string, any>} [extra] */
+const issue = (number, extra = {}) => ({
+  number,
+  dependsOn: [],
+  risk: 'medium',
+  areas: ['api'],
+  ...extra,
+});
+/** @param {Call[]} calls @param {Partial<Call>} match */
+const count = (calls, match) =>
+  calls.filter((c) =>
+    Object.entries(match).every(([k, v]) => c[/** @type {keyof Call} */ (k)] === v),
+  ).length;
+
+describe('build.js, the script itself', () => {
+  it('has a literal meta and none of what a workflow script cannot use', () => {
+    assert.match(SOURCE, /^export const meta = \{\n {2}name: 'build',/);
+    for (const banned of ['Date.now(', 'Math.random(', 'new Date()', 'require(', /^import /m]) {
+      assert.ok(
+        typeof banned === 'string' ? !SOURCE.includes(banned) : !banned.test(SOURCE),
+        `build.js uses ${banned}`,
+      );
+    }
+  });
+
+  it('refuses to start without repo, plugin and issues', async () => {
+    await assert.rejects(run({ repo: undefined }), /needs args \{repo, plugin, issues\}/);
+  });
+});
+
+describe('build.js, a run', () => {
+  it('builds issues in dependency order: a dependent starts only after its dependency merges', async () => {
+    const { result, calls } = await run({
+      issues: [issue(2, { dependsOn: [1] }), issue(1), issue(3)],
+    });
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.done.map((/** @type {any} */ d) => d.number).sort(), [1, 2, 3]);
+    const merged1 = calls.findIndex((c) => c.n === 1 && c.kind === 'merge');
+    const started2 = calls.findIndex((c) => c.n === 2 && c.kind === 'implement');
+    assert.ok(merged1 >= 0 && started2 > merged1, 'issue 2 started before issue 1 merged');
+    assert.equal(result.agentCalls, calls.length);
+    assert.equal(result.agentCalls, 12, 'medium risk: implement, two reviewers, merge');
+  });
+
+  it('passes each agent its named type, worktree isolation and model', async () => {
+    const { calls } = await run({ issues: [issue(1)] });
+    const implement = calls.find((c) => c.kind === 'implement');
+    assert.equal(implement?.opts.isolation, 'worktree');
+    assert.ok(implement?.opts.schema);
+    assert.match(
+      implement?.prompt ?? '',
+      /Repo: o\/r\. The factory plugin's folder .*: \/plugins\/factory\n/,
+    );
+    const review = calls.find((c) => c.kind === 'review');
+    assert.equal(review?.opts.isolation, undefined, 'reviewers only read');
+    assert.equal(review?.opts.model, 'sonnet');
+    assert.deepEqual(review?.opts.schema.required, ['blocking', 'nits', 'summary']);
+    assert.equal(calls.find((c) => c.kind === 'merge')?.opts.isolation, 'worktree');
+  });
+
+  it('sizes the review panel by risk, with an Opus lead and accessibility for high-risk web issues', async () => {
+    const { calls } = await run({
+      issues: [
+        issue(1, { risk: 'low' }),
+        issue(2, { risk: 'medium' }),
+        issue(3, { risk: 'high', areas: ['web'] }),
+        issue(4, { risk: 'high', areas: ['api'] }),
+      ],
+    });
+    /** @param {number} n */
+    const lenses = (n) =>
+      calls
+        .filter((c) => c.n === n && c.kind === 'review')
+        .map((c) => c.lens)
+        .sort();
+    assert.deepEqual(lenses(1), ['quality']);
+    assert.deepEqual(lenses(2), ['quality', 'security']);
+    assert.deepEqual(lenses(3), ['accessibility', 'lead', 'performance', 'security']);
+    assert.deepEqual(lenses(4), ['lead', 'performance', 'security']);
+    assert.equal(calls.find((c) => c.lens === 'lead')?.opts.model, 'opus');
+    assert.match(
+      calls.find((c) => c.lens === 'lead')?.prompt ?? '',
+      /constraint-driven-development/,
+    );
+  });
+
+  it('fixes blocking findings, then re-reviews only with the reviewer that blocked', async () => {
+    const finding = { file: 'src/a.ts', line: 3, problem: 'no input check.', fix: 'Validate it.' };
+    const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'review' && c.lens === 'security' && c.attempt === 1
+        ? { blocking: [finding], nits: [], summary: 'one problem' }
+        : undefined,
+    );
+    assert.equal(result.status, 'ok');
+    const fix = calls.find((c) => c.kind === 'fix');
+    assert.match(fix?.prompt ?? '', /1\. src\/a\.ts:3: no input check\. Fix: Validate it\./);
+    assert.equal(count(calls, { kind: 'review', lens: 'security' }), 2);
+    assert.equal(count(calls, { kind: 'review', lens: 'quality' }), 1);
+  });
+
+  it('blocks an issue whose findings survive every review round', async () => {
+    const finding = { file: 'src/a.ts', problem: 'wrong', fix: 'right' };
+    const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'review' && c.lens === 'quality'
+        ? { blocking: [finding], nits: [], summary: 'no' }
+        : undefined,
+    );
+    assert.equal(result.status, 'blocked');
+    assert.equal(result.blocked[0].phase, 'review');
+    assert.match(
+      result.blocked[0].reason,
+      /1 blocking finding\(s\) after 2 review round\(s\); first: src\/a\.ts: wrong/,
+    );
+    assert.equal(count(calls, { kind: 'fix' }), 1);
+    assert.equal(count(calls, { kind: 'merge' }), 0, 'never merges past a blocking finding');
+  });
+
+  it('retries a red CI and merges once it is green', async () => {
+    const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'merge' && c.attempt === 1 ? { state: 'red', detail: 'lint failed' } : undefined,
+    );
+    assert.equal(result.status, 'ok');
+    const second = calls.filter((c) => c.kind === 'merge')[1];
+    assert.match(second?.prompt ?? '', /attempt 2 of 3\. The previous attempt said: lint failed/);
+  });
+
+  it('blocks an issue when CI attempts run out, skips its dependents and carries on with the rest', async () => {
+    const { result, calls } = await run(
+      { issues: [issue(1), issue(2, { dependsOn: [1] }), issue(3, { dependsOn: [2] }), issue(4)] },
+      (c) => (c.n === 1 && c.kind === 'merge' ? { state: 'red', detail: 'tests fail' } : undefined),
+    );
+    assert.equal(result.status, 'blocked');
+    assert.equal(count(calls, { n: 1, kind: 'merge' }), 3);
+    assert.deepEqual(result.blocked, [
+      {
+        number: 1,
+        pr: 101,
+        phase: 'ci',
+        reason: 'CI was still red after 3 attempt(s): tests fail',
+        action:
+          "Fix PR #101's failing check (or run /autofix-pr on it), then label #1 factory:ready again.",
+        recorded: true,
+      },
+    ]);
+    assert.deepEqual(result.skipped, [
+      { number: 2, reason: 'blocked: dependency #1' },
+      { number: 3, reason: 'blocked: dependency #1' },
+    ]);
+    assert.deepEqual(result.done, [{ number: 4, pr: 104, nits: 0 }]);
+    const record = calls.find((c) => c.kind === 'block');
+    assert.equal(record?.opts.model, 'haiku');
+    assert.match(
+      record?.prompt ?? '',
+      /node "\/plugins\/factory\/bin\/block-issue\.mjs" 1 --repo o\/r --phase ci --pr 101 --reason "CI was still red after 3 attempt\(s\): tests fail" --action "Fix PR #101's/,
+    );
+  });
+
+  it('counts an agent that dies as a failed attempt', async () => {
+    const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'implement' ? null : undefined,
+    );
+    assert.equal(count(calls, { kind: 'implement' }), 2);
+    assert.equal(result.blocked[0].phase, 'implement');
+    assert.match(
+      result.blocked[0].reason,
+      /in 2 attempts: the implementer stopped without a result/,
+    );
+    assert.equal(result.blocked[0].pr, 0);
+  });
+
+  it('reports a block it could not record, for the skill to record', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'implement'
+        ? { status: 'failed', pr: 0, branch: '', summary: 'no', newIssues: [] }
+        : c.kind === 'block'
+          ? null
+          : undefined,
+    );
+    assert.equal(result.blocked[0].recorded, false);
+  });
+
+  it('continues an issue whose PR an earlier run opened, from review', async () => {
+    const { result, calls } = await run({ issues: [issue(5, { pr: 42, branch: 'feat/5-x' })] });
+    assert.equal(result.status, 'ok');
+    assert.equal(count(calls, { kind: 'implement' }), 0);
+    assert.match(calls[0]?.prompt ?? '', /Review PR #42\./);
+    assert.deepEqual(result.done, [{ number: 5, pr: 42, nits: 0 }]);
+  });
+
+  it('counts dependencies done in earlier runs as met', async () => {
+    const { result } = await run({ issues: [issue(7, { dependsOn: [3] })], done: [3] });
+    assert.equal(result.status, 'ok');
+  });
+
+  it('collects the new issues agents filed', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'implement'
+        ? {
+            status: 'opened',
+            pr: 101,
+            branch: 'feat/1',
+            summary: 'ok',
+            newIssues: ['Add rate limiting'],
+          }
+        : undefined,
+    );
+    assert.deepEqual(result.newIssues, ['Add rate limiting']);
+  });
+
+  it('rejects a dependency cycle before calling any agent', async () => {
+    const { result, calls } = await run({
+      issues: [issue(1, { dependsOn: [2] }), issue(2, { dependsOn: [1] })],
+    });
+    assert.equal(result.status, 'failed');
+    assert.match(result.error, /dependencies form a cycle: #1 → #2 → #1/);
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe('build.js, limits', () => {
+  it('runs at most maxParallel issues at once', async () => {
+    const issues = [1, 2, 3, 4, 5].map((n) => issue(n));
+    const { result, maxActive } = await run({ issues, maxParallel: 2 }, undefined, { delay: 5 });
+    assert.equal(result.status, 'ok');
+    assert.equal(maxActive, 2);
+  });
+
+  it('starts no issue it cannot afford and ends interrupted, within maxAgentCalls', async () => {
+    const issues = [1, 2, 3].map((n) => issue(n));
+    const { result, calls } = await run({ issues, maxAgentCalls: 9 });
+    assert.equal(result.status, 'interrupted');
+    assert.ok(calls.length <= 9, `${calls.length} calls`);
+    assert.equal(result.done.length, 1);
+    assert.deepEqual(
+      result.unfinished.map((/** @type {any} */ u) => u.reason),
+      ['the run reached maxAgentCalls', 'the run reached maxAgentCalls'],
+    );
+  });
+
+  it('stops an issue whose retries the budget cannot cover, leaving its PR for the next run', async () => {
+    const { result, calls } = await run({ issues: [issue(1)], maxAgentCalls: 6 }, (c) =>
+      c.kind === 'merge' ? { state: 'red', detail: 'flaky' } : undefined,
+    );
+    assert.ok(calls.length <= 6, `${calls.length} calls`);
+    assert.equal(result.status, 'interrupted');
+    assert.deepEqual(result.unfinished, [
+      { number: 1, pr: 101, reason: 'the run reached maxAgentCalls while fixing CI' },
+    ]);
+  });
+
+  it('never exceeds the cap however the agents answer', async () => {
+    for (const cap of [5, 7, 11, 16, 23]) {
+      const { calls, result } = await run(
+        {
+          issues: [
+            issue(1, { risk: 'high', areas: ['web'] }),
+            issue(2),
+            issue(3, { dependsOn: [1] }),
+          ],
+          maxAgentCalls: cap,
+        },
+        (c) =>
+          c.kind === 'merge' && c.attempt < 3
+            ? { state: 'red', detail: 'x' }
+            : c.kind === 'review' && c.attempt === 1
+              ? { blocking: [{ file: 'a', problem: 'p', fix: 'f' }], nits: [], summary: 's' }
+              : undefined,
+      );
+      assert.ok(calls.length <= cap, `cap ${cap}: ${calls.length} calls`);
+      assert.equal(result.agentCalls, calls.length);
+    }
+  });
+});
