@@ -88,19 +88,19 @@ jobs:
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
         run: node --test tests/templates/render.test.mjs
-      - name: Render a web product
+      - name: Render a web product, with Operate
         run: |
           node --input-type=module -e '
             import { renderTemplates, templateValues, TEMPLATES_DIR } from "./plugins/factory/bin/lib/templates.mjs";
             import { join } from "node:path";
             const values = templateValues({ name: "ci-check", owner: "o", factoryRepo: "o/factory" });
-            renderTemplates([join(TEMPLATES_DIR, "common"), join(TEMPLATES_DIR, "web")], process.argv[1], values);
+            renderTemplates(["common", "web", "operate"].map((t) => join(TEMPLATES_DIR, t)), process.argv[1], values);
           ' "$RUNNER_TEMP/rendered"
       - name: actionlint (rendered product workflows and this repo's)
         run: |
           docker run --rm -v "$RUNNER_TEMP/rendered:/product" -v "$PWD:/factory" rhysd/actionlint:latest \
             -color /product/.github/workflows/ci.yml /product/.github/workflows/sync-develop.yml \
-            /product/.github/workflows/release.yml \
+            /product/.github/workflows/release.yml /product/.github/workflows/sentry-issues.yml \
             /factory/.github/workflows/plugin-ci.yml /factory/.github/workflows/plugin-evals.yml
       # What release.yml does after a deploy, against the web product running here: /healthz, the
       # home page and the Playwright @smoke specs in a real browser.

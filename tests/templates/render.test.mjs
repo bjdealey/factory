@@ -29,6 +29,7 @@ const VALUES = templateValues({
 });
 const COMMON = join(TEMPLATES_DIR, 'common');
 const WEB = join(TEMPLATES_DIR, 'web');
+const OPERATE = join(TEMPLATES_DIR, 'operate');
 
 describe('renderText', () => {
   it('fills placeholders and leaves GitHub expressions alone', () => {
@@ -276,7 +277,7 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
     }
   });
 
-  it('web: installs, passes factory:check, builds, serves /healthz and passes its smoke check', async () => {
+  it('web (with operate, as new-repo renders it): installs, passes factory:check, builds, serves /healthz and passes its smoke check', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-web-'));
     /** @param {string} command */
     const run = (command) =>
@@ -284,7 +285,7 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
     /** @type {import('node:child_process').ChildProcess | undefined} */
     let server;
     try {
-      renderTemplates([COMMON, WEB], dir, VALUES);
+      renderTemplates([COMMON, WEB, OPERATE], dir, VALUES);
       for (const command of [
         'git init -q -b main',
         'pnpm install --no-frozen-lockfile',

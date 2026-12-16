@@ -1,0 +1,220 @@
+{
+  "pages": [
+    [
+      {
+        "id": "4001",
+        "shortId": "WEB-1",
+        "title": "TypeError: Cannot read properties of undefined (reading 'email')",
+        "culprit": "fetchProfile(__GITHUB_TOKEN__) in api/users/jane.doe@example.com",
+        "permalink": "https://acme.sentry.io/issues/4001/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "new",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "12",
+        "userCount": 3,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "Cannot read properties of undefined (reading 'email') for jane.doe@example.com",
+          "function": "fetchProfile"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "4002",
+        "shortId": "WEB-2",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/4002/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "4003",
+        "shortId": "WEB-3",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/4003/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "regressed",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "4004",
+        "shortId": "WEB-4",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/4004/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "4005",
+        "shortId": "WEB-5",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/4005/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "not-a-number",
+        "shortId": "WEB-6",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/not-a-number/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      },
+      {
+        "id": "4007",
+        "shortId": "WEB-7",
+        "title": "Payment declined for card 4242",
+        "culprit": "GET /checkout/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/confirm/?session=abc123&email=jane.doe@example.com",
+        "permalink": "https://acme.sentry.io/issues/4007/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "default",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "title": "Payment declined for card 4242"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      }
+    ],
+    [
+      {
+        "id": "4008",
+        "shortId": "WEB-8",
+        "title": "TypeError: something",
+        "culprit": "app/routes/index.ts in load",
+        "permalink": "https://acme.sentry.io/issues/4008/",
+        "level": "error",
+        "status": "unresolved",
+        "substatus": "ongoing",
+        "isUnhandled": true,
+        "type": "error",
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-14T09:00:00.000000Z",
+        "lastSeen": "2026-12-16T06:00:00.000000Z",
+        "metadata": {
+          "type": "TypeError",
+          "value": "something",
+          "filename": "app/routes/index.ts",
+          "function": "load"
+        },
+        "project": {
+          "id": "77",
+          "name": "web",
+          "slug": "web"
+        }
+      }
+    ]
+  ]
+}
