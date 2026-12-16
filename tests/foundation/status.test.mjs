@@ -23,7 +23,7 @@ const GH_FIXTURES = fileURLToPath(new URL('../fixtures/gh/', import.meta.url));
 const EXPECTED = {
   fresh: { stage: 'define', who: 'claude', shows: '/factory:start --continue', available: true },
   'gate1-pending': { stage: 'gate1', who: 'you', shows: 'https://github.com/octo/demo/pull/3' },
-  'mid-build': { stage: 'build', who: 'claude', shows: '/factory:build', from: 'T41' },
+  'mid-build': { stage: 'build', who: 'claude', shows: '/factory:build', available: true },
   'gate2-pending': { stage: 'gate2', who: 'you', shows: 'https://github.com/octo/demo/pull/41' },
   released: { stage: 'released', who: 'nobody', shows: 'Released v0.1.0' },
   blocked: { stage: 'blocked', who: 'you', shows: 'https://github.com/octo/demo/issues/7' },
@@ -91,8 +91,8 @@ describe('status', () => {
       command: '/factory:build',
       skill: 'factory:build',
       args: '',
-      available: false,
-      availableFrom: 'T41',
+      available: true,
+      availableFrom: null,
     });
   });
 

@@ -1,0 +1,247 @@
+// @ts-check
+// T41: Build's preconditions and the workflow's args, from what build-plan.mjs reads.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { assess } from '../../plugins/factory/bin/build-plan.mjs';
+
+const CLI = fileURLToPath(new URL('../../plugins/factory/bin/build-plan.mjs', import.meta.url));
+const OPTIONS = {
+  plugin: '/p/factory',
+  maxAgentCalls: 160,
+  maxParallel: 6,
+  now: '2026-12-16T10:00:00Z',
+};
+
+/**
+ * A factory:task issue.
+ * @param {number} number
+ * @param {string[]} labels
+ * @param {{ state?: string, dependsOn?: number[] }} [options]
+ */
+const task = (number, labels, { state = 'OPEN', dependsOn = [] } = {}) => ({
+  number,
+  title: `Issue ${number}`,
+  state,
+  labels: ['factory:task', ...labels].map((name) => ({ name })),
+  body: `<!-- factory:task v1 key=k${number} -->\n## Goal\nx\n## Depends on\n${dependsOn.map((d) => `- #${d}`).join('\n') || 'None'}\n## Risk\nlow: x`,
+});
+
+/** @param {Partial<import('../../plugins/factory/bin/build-plan.mjs').Facts>} [overrides] */
+const facts = (overrides = {}) => ({
+  repo: 'o/r',
+  gate1: { state: 'passed', pr: 1 },
+  gate1Merged: true,
+  guard: { ok: true, detail: 'in o/r' },
+  mainAhead: 0,
+  developCi: {
+    status: 'completed',
+    conclusion: 'success',
+    url: 'https://github.com/o/r/actions/runs/9',
+  },
+  protection: { ok: true, detail: 'protect-repo passed' },
+  skills: { ok: true, detail: 'doctor passed' },
+  issues: [
+    task(2, ['factory:ready', 'risk:high', 'area:web']),
+    task(3, ['factory:ready', 'risk:low', 'area:api'], { dependsOn: [2] }),
+  ],
+  prs: [],
+  ...overrides,
+});
+
+describe('build-plan assess', () => {
+  it('passes every check and lists the ready issues with their risk, areas and dependencies', () => {
+    const result = assess(facts(), OPTIONS);
+    assert.equal(result.ok, true);
+    assert.ok(result.checks.every((c) => c.ok && c.fix === ''));
+    assert.deepEqual(result.args, {
+      repo: 'o/r',
+      plugin: '/p/factory',
+      issues: [
+        {
+          number: 2,
+          title: 'Issue 2',
+          dependsOn: [],
+          risk: 'high',
+          areas: ['web'],
+          pr: 0,
+          branch: '',
+        },
+        {
+          number: 3,
+          title: 'Issue 3',
+          dependsOn: [2],
+          risk: 'low',
+          areas: ['api'],
+          pr: 0,
+          branch: '',
+        },
+      ],
+      done: [],
+      maxAgentCalls: 160,
+      maxParallel: 6,
+      reviewRounds: 2,
+      fixAttempts: 3,
+      now: '2026-12-16T10:00:00Z',
+    });
+    assert.deepEqual(result.waves, [[2], [3]]);
+  });
+
+  it('counts closed issues and issues with a merged PR as done, and closes the latter', () => {
+    const result = assess(
+      facts({
+        issues: [
+          task(2, [], { state: 'CLOSED' }),
+          task(3, ['factory:in-progress']),
+          task(4, ['factory:ready'], { dependsOn: [2, 3] }),
+        ],
+        prs: [{ number: 40, state: 'MERGED', headRefName: 'feat/3', body: 'Closes #3\n\nDone.' }],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(result.args.done, [2, 3]);
+    assert.deepEqual(
+      result.args.issues.map((i) => i.number),
+      [4],
+    );
+    assert.deepEqual(result.fixups, [
+      {
+        issue: 3,
+        pr: 40,
+        command:
+          'gh issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."',
+      },
+    ]);
+  });
+
+  it('continues an in-progress issue on its open PR', () => {
+    const result = assess(
+      facts({
+        issues: [task(5, ['factory:in-progress', 'risk:medium'])],
+        prs: [
+          { number: 50, state: 'CLOSED', headRefName: 'feat/5-old', body: 'Fixes #5' },
+          { number: 51, state: 'OPEN', headRefName: 'feat/5-export', body: 'closes #5' },
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(result.args.issues[0], {
+      number: 5,
+      title: 'Issue 5',
+      dependsOn: [],
+      risk: 'medium',
+      areas: [],
+      pr: 51,
+      branch: 'feat/5-export',
+    });
+  });
+
+  it('leaves blocked and planned issues out, and shows what their dependents wait for', () => {
+    const result = assess(
+      facts({
+        issues: [
+          task(2, ['factory:blocked']),
+          task(3, ['factory:ready'], { dependsOn: [2] }),
+          task(4, ['factory:planned']),
+          task(5, ['factory:ready']),
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(result.blocked, [{ number: 2, title: 'Issue 2' }]);
+    assert.deepEqual(result.waves, [[5]]);
+    assert.deepEqual(result.skipped, [{ number: 3, reason: 'depends on #2, which is blocked' }]);
+    assert.equal(result.ok, true);
+  });
+
+  it('fails each precondition with the one thing that fixes it', () => {
+    const result = assess(
+      facts({
+        guard: { ok: false, detail: 'this checkout is o/other, not o/r' },
+        gate1: { state: 'pending', pr: 1 },
+        mainAhead: 2,
+        developCi: {
+          status: 'in_progress',
+          conclusion: '',
+          url: 'https://github.com/o/r/actions/runs/77',
+        },
+        protection: { ok: false, detail: 'protect-repo --check reported settings to fix (exit 1)' },
+        skills: { ok: false, detail: 'doctor reported missing skills or tools (exit 1)' },
+      }),
+      OPTIONS,
+    );
+    assert.equal(result.ok, false);
+    const fixes = Object.fromEntries(result.checks.filter((c) => !c.ok).map((c) => [c.id, c.fix]));
+    assert.deepEqual(Object.keys(fixes), [
+      'guard',
+      'gate1',
+      'develop-has-main',
+      'develop-ci',
+      'protection',
+      'skills',
+    ]);
+    assert.match(fixes.guard ?? '', /new Claude Code session in the product folder/);
+    assert.match(
+      fixes['develop-has-main'] ?? '',
+      /git merge --no-edit origin\/main && git push origin develop/,
+    );
+    assert.equal(fixes['develop-ci'], 'Wait for it: gh run watch 77 --repo o/r --exit-status');
+    assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
+  });
+
+  it('notices a gate 1 the ledger passed but GitHub never merged', () => {
+    const result = assess(facts({ gate1Merged: false }), OPTIONS);
+    const gate1 = result.checks.find((c) => c.id === 'gate1');
+    assert.equal(gate1?.ok, false);
+    assert.match(gate1?.detail ?? '', /spec PR #1 isn't merged on GitHub/);
+  });
+
+  it('rejects a dependency cycle', () => {
+    const result = assess(
+      facts({
+        issues: [
+          task(2, ['factory:ready'], { dependsOn: [3] }),
+          task(3, ['factory:ready'], { dependsOn: [2] }),
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.equal(result.ok, false);
+    assert.match(
+      result.checks.find((c) => c.id === 'dependencies')?.detail ?? '',
+      /cycle: #2 → #3 → #2/,
+    );
+  });
+
+  it('says when nothing is left to build', () => {
+    const result = assess(facts({ issues: [task(2, [], { state: 'CLOSED' })] }), OPTIONS);
+    assert.equal(result.ok, false);
+    assert.equal(result.nothingToBuild, true);
+    assert.ok(result.checks.every((c) => c.ok));
+  });
+});
+
+describe('build-plan.mjs', () => {
+  it('refuses bad usage, and a folder with no ledger', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-plan-'));
+    try {
+      const run = (/** @type {string[]} */ args) =>
+        spawnSync(process.execPath, [CLI, ...args], {
+          encoding: 'utf8',
+          cwd: dir,
+          env: { ...process.env, FACTORY_DIR: join(dir, 'none') },
+        });
+      assert.equal(run(['--max-parallel', '0']).status, 2);
+      assert.equal(run(['--bogus']).status, 2);
+      const none = run([]);
+      assert.equal(none.status, 1);
+      assert.match(JSON.parse(none.stdout).error, /no factory ledger here/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

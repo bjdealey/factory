@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+// @ts-check
+// What /factory:build checks and launches (SPEC-build, "Preconditions"). Read-only: it reads
+// the ledger, GitHub and this checkout, then prints the checks and the args object for the
+// factory:build workflow. GitHub is the source of truth for which issues are left.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { ESTIMATES } from './budget.mjs';
+import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { resolveFactoryDir } from './lib/paths.mjs';
+import { PLUGIN_ROOT } from './lib/plugin.mjs';
+import { parseTaskIssue } from './lib/task-issue.mjs';
+import { planWaves } from './lib/waves.mjs';
+
+const USAGE = `usage: node build-plan.mjs [--max-agent-calls <n>] [--max-parallel <n>]
+  Run it in the product repo. Prints JSON: {ok, checks, args, waves, skipped, blocked, fixups}.
+exit codes: 0 ready to launch, 1 a check failed, 2 bad usage, 3 nothing left to build,
+            4 GitHub unreachable`;
+
+const BIN = dirname(fileURLToPath(import.meta.url));
+const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
+
+/**
+ * @typedef {{ ok: boolean, detail: string }} Probe
+ * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
+ * @typedef {{ number: number, state: string, headRefName: string, body: string }} GhPr
+ * @typedef {{ status: string, conclusion: string, url: string }} GhRun
+ *
+ * @typedef {object} Facts
+ * @property {string} repo
+ * @property {{ state: string, pr: number | null } | null} gate1 from the ledger
+ * @property {boolean} gate1Merged the spec PR is merged on GitHub
+ * @property {Probe} guard
+ * @property {number} mainAhead commits on main that develop lacks
+ * @property {GhRun | null} developCi the newest ci run on develop
+ * @property {Probe} protection
+ * @property {Probe} skills
+ * @property {GhIssue[]} issues every factory:task issue
+ * @property {GhPr[]} prs PRs into develop
+ *
+ * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
+ */
+
+/**
+ * Turns what was read into checks and the workflow's args. Pure.
+ * @param {Facts} facts
+ * @param {{ plugin: string, maxAgentCalls: number, maxParallel: number, now: string }} options
+ */
+export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
+  const repo = facts.repo;
+  /** @type {Check[]} */
+  const checks = [];
+  /** @param {string} id @param {boolean} ok @param {string} detail @param {string} fix */
+  const check = (id, ok, detail, fix) => checks.push({ id, ok, detail, fix: ok ? '' : fix });
+
+  check(
+    'guard',
+    facts.guard.ok,
+    facts.guard.detail,
+    'Open a new Claude Code session in the product folder and run /factory:build there: the guard only loads in a session started inside the product repo.',
+  );
+  const gate1 = facts.gate1;
+  check(
+    'gate1',
+    gate1?.state === 'passed' && facts.gate1Merged,
+    gate1?.state === 'passed'
+      ? facts.gate1Merged
+        ? `spec PR #${gate1.pr} merged`
+        : `the ledger says gate 1 passed, but spec PR #${gate1.pr} isn't merged on GitHub`
+      : `gate 1 is ${gate1?.state ?? 'not started'}`,
+    'Merge the spec PR (gate 1) first; /factory:start --wait picks it up.',
+  );
+  check(
+    'develop-has-main',
+    facts.mainAhead === 0,
+    facts.mainAhead === 0
+      ? 'develop contains main'
+      : `main has ${facts.mainAhead} commit(s) develop lacks`,
+    'Merge main into develop: git fetch origin && git switch develop && git merge --no-edit origin/main && git push origin develop',
+  );
+  const ci = facts.developCi;
+  check(
+    'develop-ci',
+    ci?.status === 'completed' && ci.conclusion === 'success',
+    ci
+      ? `ci on develop: ${ci.status === 'completed' ? ci.conclusion : ci.status} (${ci.url})`
+      : 'ci has never run on develop',
+    ci && ci.status !== 'completed'
+      ? `Wait for it: gh run watch ${ci.url.split('/').pop()} --repo ${repo} --exit-status`
+      : 'Fix develop until ci is green (a fix PR into develop), then run /factory:build again.',
+  );
+  check(
+    'protection',
+    facts.protection.ok,
+    facts.protection.detail,
+    `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
+  );
+  check(
+    'skills',
+    facts.skills.ok,
+    facts.skills.detail,
+    'Run /factory:doctor and install what it lists.',
+  );
+
+  // Issues: done ones are closed or have a merged PR into develop; the rest are built if ready.
+  /** @type {Map<number, GhPr[]>} */
+  const prsByIssue = new Map();
+  for (const pr of facts.prs) {
+    for (const m of pr.body.matchAll(CLOSES)) {
+      const n = Number(m[1]);
+      prsByIssue.set(n, [...(prsByIssue.get(n) ?? []), pr]);
+    }
+  }
+  /** @type {number[]} */
+  const done = [];
+  /** @type {{ number: number, title: string }[]} */
+  const blocked = [];
+  /** @type {{ issue: number, pr: number, command: string }[]} */
+  const fixups = [];
+  /** @type {{ number: number, title: string, dependsOn: number[], risk: string, areas: string[], pr: number, branch: string }[]} */
+  const buildable = [];
+  for (const issue of facts.issues) {
+    const labels = new Set(issue.labels.map((l) => l.name));
+    const linked = prsByIssue.get(issue.number) ?? [];
+    const merged = linked.find((pr) => pr.state === 'MERGED');
+    if (issue.state === 'CLOSED') {
+      done.push(issue.number);
+    } else if (merged) {
+      done.push(issue.number);
+      fixups.push({
+        issue: issue.number,
+        pr: merged.number,
+        command: `gh issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
+      });
+    } else if (labels.has('factory:blocked')) {
+      blocked.push({ number: issue.number, title: issue.title });
+    } else if (labels.has('factory:ready') || labels.has('factory:in-progress')) {
+      const open = linked.find((pr) => pr.state === 'OPEN');
+      const parsed = parseTaskIssue(issue.body);
+      const risk = [...labels].find((l) => l.startsWith('risk:'))?.slice(5) ?? parsed.risk;
+      buildable.push({
+        number: issue.number,
+        title: issue.title,
+        dependsOn: parsed.dependsOn,
+        risk: ['low', 'medium', 'high'].includes(risk) ? risk : 'high',
+        areas: [...labels].filter((l) => l.startsWith('area:')).map((l) => l.slice(5)),
+        pr: open?.number ?? 0,
+        branch: open?.headRefName ?? '',
+      });
+    }
+  }
+  buildable.sort((a, b) => a.number - b.number);
+  const plan = planWaves(buildable, { done, blocked: blocked.map((b) => b.number) });
+  check(
+    'dependencies',
+    plan.cycle === null,
+    plan.cycle
+      ? `dependencies form a cycle: ${plan.cycle.map((n) => `#${n}`).join(' → ')}`
+      : `${plan.waves.length} wave(s)`,
+    "Edit the issues' Depends on sections so they don't depend on each other in a loop.",
+  );
+
+  const args = {
+    repo,
+    plugin,
+    issues: buildable,
+    done,
+    maxAgentCalls,
+    maxParallel,
+    reviewRounds: 2,
+    fixAttempts: 3,
+    now,
+  };
+  const ready = checks.every((c) => c.ok);
+  const nothing = ready && plan.waves.length === 0;
+  return {
+    ok: ready && !nothing,
+    nothingToBuild: nothing,
+    checks,
+    args,
+    waves: plan.waves,
+    skipped: plan.skipped,
+    blocked,
+    fixups,
+  };
+}
+
+/** @param {string[]} argv */
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        'max-agent-calls': { type: 'string' },
+        'max-parallel': { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
+      strict: true,
+    }));
+  } catch (err) {
+    process.stderr.write(`${/** @type {Error} */ (err).message}\n${USAGE}\n`);
+    return 2;
+  }
+  const whole = (/** @type {string | undefined} */ text, /** @type {number} */ fallback) =>
+    text === undefined ? fallback : /^[1-9]\d*$/.test(text) ? Number(text) : NaN;
+  const maxAgentCalls = whole(values['max-agent-calls'], ESTIMATES.maxAgentCalls);
+  const maxParallel = whole(values['max-parallel'], 6);
+  if (values.help || Number.isNaN(maxAgentCalls) || Number.isNaN(maxParallel)) {
+    process.stderr.write(`${USAGE}\n`);
+    return values.help ? 0 : 2;
+  }
+
+  const ledgerPath = join(resolveFactoryDir(), 'ledger.json');
+  if (!existsSync(ledgerPath)) {
+    const error =
+      'no factory ledger here: run /factory:build in the product repo (or /factory:resume to rebuild the ledger)';
+    process.stdout.write(`${JSON.stringify({ ok: false, error })}\n`);
+    return 1;
+  }
+  const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  const repo = String(ledger.repo);
+  const r = ['--repo', repo];
+  let facts;
+  try {
+    const gate1 = ledger.gates?.gate1 ?? null;
+    const gate1Merged =
+      gate1?.pr != null &&
+      ghJson(['pr', 'view', String(gate1.pr), ...r, '--json', 'state']).state === 'MERGED';
+    const [developCi = null] = ghJson([
+      'run',
+      'list',
+      ...r,
+      '--branch',
+      'develop',
+      '--workflow',
+      'ci.yml',
+      '--limit',
+      '1',
+      '--json',
+      'status,conclusion,url',
+    ]);
+    facts = {
+      repo,
+      gate1,
+      gate1Merged,
+      guard: guardProbe(repo),
+      mainAhead: Number(ghJson(['api', `repos/${repo}/compare/develop...main`]).ahead_by),
+      developCi,
+      protection: probe(
+        ['protect-repo.mjs', repo, '--check'],
+        'protect-repo --check reported settings to fix',
+      ),
+      skills: probe(['doctor.mjs', '--json'], 'doctor reported missing skills or tools'),
+      issues: ghJson([
+        'issue',
+        'list',
+        ...r,
+        '--label',
+        'factory:task',
+        '--state',
+        'all',
+        '--limit',
+        '500',
+        '--json',
+        'number,title,state,labels,body',
+      ]),
+      prs: ghJson([
+        'pr',
+        'list',
+        ...r,
+        '--base',
+        'develop',
+        '--state',
+        'all',
+        '--limit',
+        '500',
+        '--json',
+        'number,state,headRefName,body',
+      ]),
+    };
+  } catch (err) {
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, error: /** @type {Error} */ (err).message })}\n`,
+    );
+    return err instanceof GitHubUnavailableError ? 4 : 1;
+  }
+  const now = process.env.FACTORY_NOW || new Date().toISOString();
+  const result = assess(facts, {
+    plugin: PLUGIN_ROOT.replace(/[\\/]+$/, ''),
+    maxAgentCalls,
+    maxParallel,
+    now,
+  });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  if (!result.checks.every((c) => c.ok)) return 1;
+  return result.nothingToBuild ? 3 : 0;
+}
+
+/**
+ * Whether this checkout is the product repo with its guard: the session must have started here
+ * for the project hooks to load.
+ * @param {string} repo
+ * @returns {Probe}
+ */
+function guardProbe(repo) {
+  const git = (/** @type {string[]} */ args) => spawnSync('git', args, { encoding: 'utf8' });
+  const top = git(['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) return { ok: false, detail: "this folder isn't a git checkout" };
+  const root = top.stdout.trim();
+  const origin = git(['remote', 'get-url', 'origin']).stdout.trim();
+  const name = /github\.com[:/](.+?)(?:\.git)?\/?$/.exec(origin)?.[1] ?? origin;
+  if (name.toLowerCase() !== repo.toLowerCase()) {
+    return { ok: false, detail: `this checkout is ${name || 'not on GitHub'}, not ${repo}` };
+  }
+  const settings = join(root, '.claude', 'settings.json');
+  const registered =
+    existsSync(settings) && readFileSync(settings, 'utf8').includes('.factory/hooks/guard.mjs');
+  if (!registered || !existsSync(join(root, '.factory', 'hooks', 'guard.mjs'))) {
+    return {
+      ok: false,
+      detail: "this checkout doesn't register the factory guard in .claude/settings.json",
+    };
+  }
+  return { ok: true, detail: `in ${repo}, with the guard registered` };
+}
+
+/**
+ * Runs one of this plugin's read-only checks and reports whether it passed.
+ * @param {string[]} args the script and its arguments
+ * @param {string} failure
+ * @returns {Probe}
+ */
+function probe([script, ...args], failure) {
+  const result = spawnSync(process.execPath, [join(BIN, script), ...args], { encoding: 'utf8' });
+  return result.status === 0
+    ? { ok: true, detail: `${script.replace('.mjs', '')} passed` }
+    : { ok: false, detail: `${failure} (exit ${result.status})` };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}
