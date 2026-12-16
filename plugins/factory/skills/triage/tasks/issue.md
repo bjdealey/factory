@@ -1,18 +1,26 @@
 # Operate's issue task
 
 A cloud task that starts on a GitHub issue event, so a new error or bug report is triaged within
-minutes. Create it with `/schedule` in a Claude Code session started in the product folder, then
-add its trigger (setup step `operate-issue-task`).
+minutes (setup step `operate-issue-task`). Create it like the daily task. The Claude GitHub App
+must be installed on the product repo; the page asks you to install it if it isn't.
 
-| Setting     | Value                                                                                                                                                |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name        | `factory-issue-<product>`                                                                                                                            |
-| Trigger     | GitHub event on the product repo: an issue opened, reopened or labeled. Once the task exists, ask Claude in that session to add the GitHub trigger. |
-| Repository  | the product repo, and only it                                                                                                                        |
-| Environment | Operate's cloud environment (setup step `operate-cloud-environment`)                                                                                 |
+| Setting           | Value                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| Name              | `factory-issue-<product>`                                                                      |
+| Trigger           | GitHub event on the product repo, event **Issue: Labeled**                                     |
+| Filter            | Labels _is one of_ `sentry, bug`, and Labels _is not one of_ `factory:triaged, needs-triage` |
+| Cloud environment | Operate's (setup step `operate-cloud-environment`, `environment.md`)                           |
+| Connectors        | none, as for the daily task                                                                    |
+| Auto-fix PRs      | off, the default                                                                               |
 
-The trigger can't be narrowed to `sentry` and `bug` issues, and Operate's own label changes fire
-it too: `TRIAGE.md` checks the issue first and stops straight away when there's nothing to do.
+A task takes only one GitHub event, and **Labeled** covers what Operate needs. GitHub sends it when
+an issue is opened with labels, as the Sentry poller's and the bug form's issues are, and when you
+add `bug` to an issue yourself. A reopened issue was triaged before, so `TRIAGE.md` would skip it
+anyway.
+
+The filter is `TRIAGE.md`'s own first check (all its conditions must match), so Operate's own
+label changes and issues already handled don't start a run. `TRIAGE.md` still checks the issue
+first and stops straight away when there's nothing to do.
 
 ## Prompt
 

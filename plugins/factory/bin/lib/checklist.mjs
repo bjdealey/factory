@@ -18,6 +18,8 @@ import { renderText } from './templates.mjs';
  * @property {{ field: string, values: string[], where?: Record<string, unknown> }} [includes]
  * @property {Record<string, unknown>} [json]
  * @property {{ field: string, days: number }} [warnIfExpiresWithinDays]
+ * @property {{ run: string[], stdoutMatches?: string, note: string }} [pendingIf]
+ *   checked only when the rest fails: if it passes, the step is waiting, not undone
  */
 /**
  * @typedef {object} Step
@@ -37,8 +39,9 @@ import { renderText } from './templates.mjs';
 /**
  * @typedef {object} Result
  * @property {Step} step
- * @property {'ok' | 'warn' | 'missing' | 'confirm'} state
- *   ok: verified · warn: verified, with a note · missing: needs doing · confirm: the owner must confirm it once
+ * @property {'ok' | 'warn' | 'pending' | 'missing' | 'confirm'} state
+ *   ok: verified · warn: verified, with a note · pending: nothing to do, it finishes by itself ·
+ *   missing: needs doing · confirm: the owner must confirm it once
  * @property {string} [note]
  */
 
@@ -94,8 +97,17 @@ function fill(step, values) {
   const out = { ...step, do: renderText(step.do, values, at) };
   if (step.command) out.command = renderText(step.command, values, at);
   if (step.link) out.link = renderText(step.link, values, at);
-  if (step.verify)
+  if (step.verify) {
     out.verify = { ...step.verify, run: step.verify.run.map((a) => renderText(a, values, at)) };
+    const pending = step.verify.pendingIf;
+    if (pending) {
+      out.verify.pendingIf = {
+        ...pending,
+        run: pending.run.map((a) => renderText(a, values, at)),
+        note: renderText(pending.note, values, at),
+      };
+    }
+  }
   return out;
 }
 
@@ -190,6 +202,24 @@ export function checkStep(step, { exec, confirmed = {}, now = new Date() }) {
     return confirmed[step.id]
       ? { step, state: 'ok', note: 'confirmed' }
       : { step, state: 'confirm' };
+  const result = verifyStep(step, v, exec, now);
+  const p = v.pendingIf;
+  if (result.state !== 'missing' || !p) return result;
+  const r = exec(p.run);
+  if (r.missing || r.status !== 0) return result;
+  if (p.stdoutMatches && !new RegExp(p.stdoutMatches).test(r.stdout.trim())) return result;
+  return { step, state: 'pending', note: p.note };
+}
+
+/**
+ * Runs a step's verify command and judges its output.
+ * @param {Step} step
+ * @param {Verify} v
+ * @param {Exec} exec
+ * @param {Date} now
+ * @returns {Result}
+ */
+function verifyStep(step, v, exec, now) {
   const r = exec(v.run);
   if (r.missing) return { step, state: 'missing', note: `${v.run[0]} isn't installed` };
   if (r.status !== 0) return { step, state: 'missing' };
@@ -247,7 +277,7 @@ export function checkStep(step, { exec, confirmed = {}, now = new Date() }) {
   return { step, state: 'ok' };
 }
 
-const MARK = { ok: '✅', warn: '⚠️', missing: '❌', confirm: '❓' };
+const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confirm: '❓' };
 
 /**
  * The checklist as text: one line per step, and for each one not done, what to do.
@@ -260,7 +290,7 @@ export function formatResults(results, { product } = {}) {
   for (const { step, state, note } of results) {
     const optional = step.optional ? ' (optional)' : '';
     lines.push(`${MARK[state]} ${step.id}${optional}${note ? ` — ${note}` : ''}`);
-    if (state === 'ok') continue;
+    if (state === 'ok' || state === 'pending') continue;
     lines.push(`   ${step.who === 'claude' ? 'Claude: ' : ''}${step.do}`);
     if (step.command) lines.push(`   run: ${step.command}`);
     if (step.link) lines.push(`   see: ${step.link}`);
@@ -275,8 +305,11 @@ export function formatResults(results, { product } = {}) {
 }
 
 /**
- * Whether every required step is done (warnings and optional steps don't count against it).
+ * Whether every required step is done (warnings, waiting steps and optional steps don't count
+ * against it).
  * @param {Result[]} results
  */
 export const allDone = (results) =>
-  results.every((r) => r.state === 'ok' || r.state === 'warn' || r.step.optional);
+  results.every(
+    (r) => r.state === 'ok' || r.state === 'warn' || r.state === 'pending' || r.step.optional,
+  );

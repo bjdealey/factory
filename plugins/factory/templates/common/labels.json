@@ -23,7 +23,11 @@
     "description": "No confident fix: needs the owner"
   },
   { "name": "factory:operate-log", "color": "BFDADC", "description": "Operate's running log" },
-  { "name": "needs-triage", "color": "EDEDED", "description": "Not yet triaged" },
+  {
+    "name": "needs-triage",
+    "color": "EDEDED",
+    "description": "Opened by someone else: Operate leaves it for you"
+  },
   { "name": "sentry", "color": "362D59", "description": "Created from a Sentry error" },
   { "name": "bug", "color": "D73A4A", "description": "Something isn't working" },
   { "name": "code-bug", "color": "D73A4A", "description": "Triage: a defect in our code" },

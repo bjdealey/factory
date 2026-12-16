@@ -58,6 +58,21 @@
             "field": { "type": "string", "minLength": 1 },
             "days": { "type": "integer", "minimum": 1 }
           }
+        },
+        "pendingIf": {
+          "description": "A second read-only check, run only when the first one fails. If it passes, the owner's part is done and the step finishes by itself (such as files on develop that reach main with the next release): the step shows ⏳ with the note and counts as done.",
+          "type": "object",
+          "required": ["run", "note"],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "stdoutMatches": { "type": "string", "minLength": 1 },
+            "note": { "type": "string", "minLength": 1 }
+          }
         }
       }
     }

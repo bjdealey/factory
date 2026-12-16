@@ -8,7 +8,7 @@ safe to run again.
 | --- | --- |
 | 1 Interview | `spec/INTENT.md` is on `factory/spec`, or `./<name>.intent.md` exists next to the repo folder |
 | 3 Repo | `.factory/ledger.json` exists and `spec/INTENT.md` is on `factory/spec` |
-| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ (protection included) |
+| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ or ⏳ (protection included) |
 | 4 Spec | `spec/SPEC.md` is committed |
 | 5 Constraints | `git diff --name-only main...factory/spec` lists `CONSTRAINTS.md` |
 | 6 Interfaces | `spec/interfaces.md` is committed |
