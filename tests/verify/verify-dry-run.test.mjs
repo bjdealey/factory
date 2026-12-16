@@ -1,0 +1,122 @@
+// @ts-check
+// T43: workflows/verify.js with stub agents.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { finding, runVerify, STAGING } from './harness.mjs';
+
+const ALWAYS = ['e2e', 'browser-sweep', 'observability', 'security-performance', 'docs'];
+
+describe('verify.js', () => {
+  it('all green: runs the checks in parallel, then the release lead bumps the version', async () => {
+    const { result, calls, maxStartedBeforeFirstAnswer } = await runVerify();
+    assert.equal(result.status, 'pass');
+    assert.equal(result.releaseReady, true);
+    assert.deepEqual(result.release, { version: '0.1.0', pr: 50, merged: true, notes: [] });
+    assert.deepEqual(
+      calls.map((c) => c.check),
+      [...ALWAYS, 'release'],
+    );
+    assert.equal(maxStartedBeforeFirstAnswer, ALWAYS.length, 'every check starts at once');
+    assert.equal(result.agentCalls, 6);
+    assert.deepEqual(
+      result.checks.map((/** @type {any} */ c) => [c.check, c.ran, c.blocking]),
+      ALWAYS.map((id) => [id, true, 0]),
+    );
+    assert.equal(result.evidence.length, ALWAYS.length);
+    assert.equal(result.loop, 0);
+  });
+
+  it('gives each check its agent, model, skills and the staging deployment to test', async () => {
+    const { calls } = await runVerify();
+    /** @param {string} id */
+    const call = (id) => {
+      const found = calls.find((c) => c.check === id);
+      assert.ok(found, id);
+      return found;
+    };
+    assert.equal(call('e2e').opts.agentType, 'factory:tester');
+    assert.equal(call('e2e').opts.model, 'sonnet');
+    assert.match(call('e2e').prompt, /factory:webapp-testing/);
+    assert.match(call('e2e').prompt, new RegExp(`E2E_BASE_URL=${STAGING} pnpm e2e`));
+    assert.equal(call('observability').opts.model, 'haiku');
+    assert.match(call('observability').prompt, /abc1234def/);
+    assert.equal(call('docs').opts.model, 'haiku');
+    assert.equal(call('security-performance').opts.agentType, 'factory:release-lead');
+    assert.equal(call('security-performance').opts.model, 'opus');
+    assert.match(call('security-performance').prompt, /the whole tree/);
+    assert.match(call('browser-sweep').prompt, /Playwright/);
+    for (const c of calls.filter((c) => c.check !== 'release')) {
+      assert.deepEqual(c.opts.schema.required, ['blocking', 'warnings', 'evidence']);
+      assert.match(c.prompt, /What blocks the release:/);
+      assert.match(c.prompt, new RegExp(`Staging: ${STAGING}`));
+    }
+    assert.equal(call('release').opts.agentType, 'factory:release-lead');
+    assert.equal(call('release').opts.schema.required.join(), 'version,pr,merged,notes');
+  });
+
+  it('reviews migrations only when some changed since the last tag', async () => {
+    const { calls } = await runVerify({
+      previousTag: 'v0.1.0',
+      migrations: ['apps/api/migrations/0002_add_owner.sql'],
+    });
+    const migrations = calls.find((c) => c.check === 'migrations');
+    assert.ok(migrations);
+    assert.equal(migrations.opts.model, 'opus');
+    assert.match(migrations.prompt, /0002_add_owner\.sql/);
+    assert.match(migrations.prompt, /since v0\.1\.0/);
+    assert.match(migrations.prompt, /deprecation-and-migration/);
+    const sweep = calls.find((c) => c.check === 'security-performance');
+    assert.match(sweep?.prompt ?? '', /git diff v0\.1\.0\.\.\.origin\/develop/);
+  });
+
+  it('uses the devtools skill for the sweep only when the repo configures its MCP', async () => {
+    const { calls } = await runVerify({ devtools: true });
+    const sweep = calls.find((c) => c.check === 'browser-sweep');
+    assert.match(sweep?.prompt ?? '', /browser-testing-with-devtools/);
+  });
+
+  it('a blocking finding stops before the release, tagged with its check', async () => {
+    const { result, calls } = await runVerify({ loop: 1 }, (call) =>
+      call.check === 'e2e'
+        ? { blocking: [finding()], warnings: ['slow test'], evidence: [] }
+        : undefined,
+    );
+    assert.equal(result.status, 'fail');
+    assert.equal(result.release, null);
+    assert.ok(!calls.some((c) => c.check === 'release'));
+    assert.equal(result.blocking.length, 1);
+    assert.equal(result.blocking[0].check, 'e2e');
+    assert.deepEqual(result.warnings, ['e2e: slow test']);
+    assert.equal(result.loop, 1);
+  });
+
+  it('asks a check again once if its agent dies, and reports it missing if it dies twice', async () => {
+    const once = await runVerify({}, (call) =>
+      call.check === 'docs' && call.attempt === 1 ? null : undefined,
+    );
+    assert.equal(once.result.status, 'pass');
+    assert.equal(once.calls.filter((c) => c.check === 'docs').length, 2);
+
+    const twice = await runVerify({}, (call) => (call.check === 'docs' ? null : undefined));
+    assert.equal(twice.result.status, 'incomplete');
+    assert.deepEqual(twice.result.missing, ['docs']);
+    assert.ok(!twice.calls.some((c) => c.check === 'release'));
+  });
+
+  it('reports a version bump that did not merge, and can skip release preparation', async () => {
+    const red = await runVerify({}, (call) =>
+      call.check === 'release' ? { version: '0.1.0', pr: 51, merged: false, notes: [] } : undefined,
+    );
+    assert.equal(red.result.status, 'pass');
+    assert.equal(red.result.releaseReady, false);
+
+    const skipped = await runVerify({ prepareRelease: false });
+    assert.equal(skipped.result.releaseReady, true);
+    assert.ok(!skipped.calls.some((c) => c.check === 'release'));
+  });
+
+  it('refuses to start without the repo, plugin, staging URL and SHA', async () => {
+    await assert.rejects(runVerify({ stagingUrl: '' }), /needs args/);
+    await assert.rejects(runVerify({ sha: undefined }), /needs args/);
+  });
+});
