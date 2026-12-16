@@ -6,17 +6,17 @@ checks it; never write or edit one by hand.
 
 ## Where each section comes from
 
-| Section | Source |
-|---|---|
-| Gate 2 line | the version: the release lead's bump, else `package.json` on `origin/develop` |
-| What ships | `factory:task` issues closed as completed since the previous release was published |
-| Evidence | the CI run on develop, each check's `evidence`, staging's URL and SHA |
-| Risks and how they're handled | high-risk issues that ship; the Gate 1 PR's "Known risks"; the release lead's launch notes; every warning from the checks |
-| Migrations | the migrations changed since the last tag, and whether the release lead reviewed them |
-| Factory files changed | files the release changes (`origin/main...origin/develop`) under `.claude/`, `.factory/hooks/`, `spec/`, `CONSTRAINTS.md`, `release*.yml` or `sentry-issues.yml`: the paths the constraint check protects |
-| If it goes wrong | the previous tag: the automatic rollback and the command the user runs; a first release says there is nothing to roll back to |
-| Budget | the ledger's `runs[]` since the previous release, against `budget.mjs`'s weekly allowance and 30% cap |
-| Not in this release | open `factory:planned` issues |
+| Section                       | Source                                                                                                                                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gate 2 line                   | the version: the release lead's bump, else `package.json` on `origin/develop`                                                                                                                             |
+| What ships                    | `factory:task` issues closed as completed since the previous release was published                                                                                                                        |
+| Evidence                      | the CI run on develop, each check's `evidence`, staging's URL and SHA                                                                                                                                     |
+| Risks and how they're handled | high-risk issues that ship; the Gate 1 PR's "Known risks"; the release lead's launch notes; every warning from the checks                                                                                 |
+| Migrations                    | the migrations changed since the last tag, and whether the release lead reviewed them                                                                                                                     |
+| Factory files changed         | files the release changes (`origin/main...origin/develop`) under `.claude/`, `.factory/hooks/`, `spec/`, `CONSTRAINTS.md`, `release*.yml` or `sentry-issues.yml`: the paths the constraint check protects |
+| If it goes wrong              | the previous tag: the automatic rollback and the command the user runs; a first release says there is nothing to roll back to                                                                             |
+| Budget                        | the ledger's `runs[]` since the previous release, against `budget.mjs`'s weekly allowance and 30% cap                                                                                                     |
+| Not in this release           | open `factory:planned` issues                                                                                                                                                                             |
 
 ## The format check
 

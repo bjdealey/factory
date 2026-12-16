@@ -75,7 +75,7 @@ lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
 
 | `status` | What you do |
 | --- | --- |
-| `ok` | Every issue is merged into `develop`. `ledger set-stage verify`, say so in one line, then invoke `factory:verify` with the Skill tool. If this plugin has no verify skill yet, say that Verify arrives with task T45 and stop. |
+| `ok` | Every issue is merged into `develop`. `ledger set-stage verify`, say so in one line, then invoke `factory:verify` with the Skill tool. |
 | `blocked` | `ledger block "<n> issue(s) blocked; first: #<n>: <action>"`, then report a table of the blocked and skipped issues: number, phase, reason, and the action that unblocks it ([failure-policy.md](references/failure-policy.md)). Merged issues stay merged. Stop: this is a reported failure, not a question. |
 | `interrupted` | The budget ran out (or an agent hit a usage limit). Report what merged and what's left, and that `/factory:build` (or `/factory:resume`) carries on from GitHub. Stop. Don't relaunch in the same session. |
 | `failed` | `ledger block "<error>"` and report it: usually a dependency cycle, fixed by editing the issues' Depends on sections. Stop. |

@@ -85,6 +85,12 @@ failure policy are in `skills/build/references/`.
 2. Blocking findings become issues and go back through Build, at most twice.
 3. Version and changelog with `agent-skills:git-workflow-and-versioning`, the release dossier
    with `agent-skills:shipping-and-launch`, then open the release PR (`factory:release`).
+4. Wait for Gate 2, then watch `release.yml` read-only and record the release (stage `operate`)
+   or the rollback (stage `blocked`, with release.yml's issue).
+
+The checks run in `workflows/verify.js`; what follows each run is decided by
+`bin/fix-loop.mjs`, and the release PR's body by `bin/dossier.mjs`. See the verify skill's
+`references/` for each.
 
 ### Operate (scheduled cloud tasks)
 

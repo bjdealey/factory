@@ -177,7 +177,7 @@ describe('checkDossier', () => {
       `ghp_${'a'.repeat(36)}`,
       `sk-ant-api03-${'b'.repeat(20)}`,
       `sntrys_${'c'.repeat(30)}`,
-      '-----BEGIN RSA PRIVATE KEY-----',
+      ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' '), // split, so the repo's own scan passes
       `https://${'d'.repeat(32)}@o1.ingest.sentry.io/1`,
       'someone@example.com',
     ]) {

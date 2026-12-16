@@ -195,6 +195,22 @@ export function block(ledger, reason, issue, now) {
 }
 
 /**
+ * Records a published release (`v<x.y.z>`) and moves on to Operate (SPEC-verify, after Gate 2).
+ * While blocked, Operate becomes the stage to resume at instead.
+ * @param {Ledger} ledger
+ * @param {string} tag
+ * @returns {Ledger}
+ */
+export function setRelease(ledger, tag) {
+  const m = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(tag);
+  if (!m) throw new UsageError(`"${tag}" isn't a release tag like v1.2.3`);
+  ledger.release = { version: m[1], tag };
+  if (ledger.blocked) ledger.blocked.resumeStage = 'operate';
+  else ledger.stage = 'operate';
+  return ledger;
+}
+
+/**
  * Returns to the stage held before `block`. Returns false, changing nothing, if not blocked.
  * @param {Ledger} ledger
  * @returns {boolean}

@@ -1,0 +1,131 @@
+---
+name: verify
+description: Runs the factory's Verify stage on a product repo - six checks against the staging deployment of develop, a fix loop back through Build for anything blocking, then one release PR into main whose body is the release dossier - and waits for Gate 2, then watches the release read-only. Never asks anything. Use when Build hands off, when /factory:resume says verify or gate2, or to refresh the release PR.
+allowed-tools: Read, Write, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git status:*), Bash(gh issue create:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh pr comment:*), Bash(gh run view:*)
+---
+
+# Verify: prove develop is ready, then hand over one release PR
+
+Verify runs **unattended** and never asks the user a question. Its only output for the user is
+the release PR (merging it is **Gate 2**) or a reported block. The checks are in
+[checks.md](references/checks.md), the loop back through Build in
+[fix-loop.md](references/fix-loop.md), and the release PR's body in
+[dossier.md](references/dossier.md).
+
+## Rules
+
+- **The guard must be on**, as for Build: work only in a session started inside the product
+  repo. If you aren't in one, ask the user to open a new Claude Code session in the product
+  folder and run `/factory:verify` there, and stop.
+- **Test the real staging deployment of `develop` HEAD**, never a local build.
+- **Never merge into `main`**, never run or re-run `release.yml`, and never open the release PR
+  while a blocking finding stands. The only merge here is the version bump into `develop`, which
+  the release lead does after its checks pass.
+- **No secrets or personal data** in issues, comments or the dossier: the repo is public.
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"` and the
+  scripts below.
+
+## 1. Decide what's next
+
+Run this **in the background** (it waits up to 30 minutes for ci on `develop` and 15 for staging
+to run it) and wait for it to finish:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/verify-plan.mjs"
+```
+
+It prints JSON with `next`, `detail`, `checks` and, for a run, the workflow's `args`. When
+`next` isn't `blocked` and `ledger.mjs get --field stage` says `blocked`, run `ledger.mjs
+unblock` first: the user has dealt with the block. Then:
+
+| `next`    | What you do                                                                                                                                                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify`  | Go to step 2.                                                                                                                                                                                                               |
+| `build`   | Issues are still to build (`buildIssues`). `ledger set-stage build`, say so in one line, and invoke `factory:build` with the Skill tool. Build hands back here when it's done.                                              |
+| `gate2`   | The release PR (`releasePr`) is open and describes `develop` HEAD: go to step 5.                                                                                                                                            |
+| `watch`   | The release PR (`releasePr`) merged, but its release isn't recorded yet: go to step 6.                                                                                                                                      |
+| `nothing` | Say that `develop` has nothing to release, and stop.                                                                                                                                                                        |
+| `blocked` | `ledger block "<detail>"`, then tell the user each failed check's `detail` and `fix`. A `guard` failure needs no block. Stop. Exit 4 means GitHub couldn't be read: say `/factory:resume` carries on once it can, and stop. |
+
+## 2. Run the checks
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage verify
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start verify
+```
+
+The second prints the run id. Call the **Workflow** tool with `name: "factory:verify"` and
+`args` set to step 1's `args` object (a JSON **object**, never a string). Tell the user in one
+line which checks run against which staging URL, and that `/workflows` shows progress. End your
+turn: you're woken when it finishes. Don't poll it.
+
+## 3. When the workflow finishes
+
+1. Write its whole result, as JSON, to `.factory/verify-result.json` with the Write tool.
+2. Record the run with `ledger.mjs run-end <runId> ok --agent-calls <agentCalls>` and a
+   `--note` giving the status and the number of blocking findings. If the result has no
+   `status`, record `failed` with 0 calls and run step 1 once more.
+3. Decide: `node "${CLAUDE_PLUGIN_ROOT}/bin/fix-loop.mjs" --result .factory/verify-result.json`
+
+| `next`    | What you do                                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `release` | Go to step 4.                                                                                                                                                                                                |
+| `fix`     | It filed `issues` as `factory:ready`, `factory:found-in-verify`. Say in one line what Verify found and that Build fixes it (`reason` gives the loop). `ledger set-stage build`, then invoke `factory:build`. |
+| `blocked` | `ledger block "<reason>" [--issue <first issue>]`, then report a table of the blocking findings (check, title, fix, issue) and the warnings. Stop.                                                           |
+
+## 4. Open the release PR
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/dossier.mjs" --result .factory/verify-result.json --out .factory/dossier.md --publish
+```
+
+It renders the dossier, checks its format, opens the release PR from `develop` to `main` (or
+updates the open one) labelled `factory:release`, and records `gate gate2 pending`, which moves
+the stage to `gate2`. Exit 1 lists `problems`: `ledger block "release PR not opened: <first
+problem>"`, report them, and stop. Otherwise tell the user, in three lines: the PR link, the
+version, and **"Merging it is Gate 2: it deploys to production. Nothing else is needed from
+you."** Then step 5.
+
+## 5. Wait for Gate 2
+
+Run this as a **background** shell command and wait for it to finish:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <release pr> [--since <previous result's since>]
+```
+
+| `event`   | What you do                                                                                                                                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `merged`  | Step 6.                                                                                                                                                                                                                          |
+| `closed`  | `ledger block "release PR #<n> was closed without merging"`; say that `/factory:verify` opens a new one. Stop.                                                                                                                   |
+| `comment` | For each comment: a question gets an answer, a change request becomes an issue (below). Reply on the PR with `gh pr comment <n> --body-file -`, starting the body with `<!-- factory:reply -->`. Then wait again with `--since`. |
+
+A change request: file it with `gh issue create` in the issue format Define uses (Goal,
+Acceptance criteria, Verify, Likely files, Spec, Depends on, Risk), labelled `factory:task`,
+`factory:ready`, `risk:<level>` and `area:<area>`; run `ledger.mjs issue <n> ready`; reply with
+the issue's link; then `ledger set-stage build` and invoke `factory:build`. Build hands back
+here, step 1 sees `develop` moved past the dossier, and Verify runs again and updates the same
+release PR.
+
+## 6. After the merge
+
+Run this as a **background** shell command (it waits for `release.yml`, read-only):
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/release-watch.mjs" <release pr>
+```
+
+It records `gate gate2 passed` and the outcome in the ledger itself:
+
+| `outcome`               | What it recorded, and what you say                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live.                                                                                                                                    |
+| `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`). |
+| `timeout`               | Nothing. Say `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
+
+## Resuming
+
+Every step reads GitHub, so `/factory:resume` brings you back to step 1, which decides again:
+an open release PR that describes `develop` HEAD goes straight to the Gate 2 wait, one that
+`develop` has moved past is verified again and updated, and a merged one whose release isn't
+recorded yet goes to step 6.

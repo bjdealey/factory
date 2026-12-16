@@ -3,7 +3,8 @@
 //   calls.log   every call, one JSON array per line, with its stdin after a tab when it had one
 //   state.json  { issues: [{number, title, state, labels: [name], body, createdAt, comments: [{body}]}],
 //                 prs: [{number, state, isDraft, baseRefName, headRefName, title, labels, body}],
-//                 releases: [{tagName, publishedAt}] }
+//                 releases: [{tagName, isDraft, publishedAt}],
+//                 runs: [{workflow, branch, databaseId, headSha, status, conclusion, url}] }
 // Anything else fails, as gh would for something it can't do.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +20,7 @@ const is = (/** @type {string[]} */ ...prefix) => prefix.every((p, k) => args[k]
 /** @param {string} name */
 const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1] ?? ''] : []));
 const path = join(dir, 'state.json');
-/** @type {{ issues: any[], prs: any[], releases?: any[] }} */
+/** @type {{ issues: any[], prs: any[], releases?: any[], runs?: any[] }} */
 const state = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { issues: [], prs: [] };
 const save = () => writeFileSync(path, JSON.stringify(state, null, 2));
 /** @param {unknown} value */
@@ -51,7 +52,13 @@ if (is('issue', 'view')) {
   save();
 } else if (is('pr', 'view')) {
   if (!pr) fail(`GraphQL: Could not resolve to a PullRequest with the number of ${number}.`);
-  print({ state: pr.state, isDraft: pr.isDraft ?? false, body: pr.body ?? '' });
+  print({
+    state: pr.state,
+    isDraft: pr.isDraft ?? false,
+    body: pr.body ?? '',
+    mergeCommit: pr.mergeCommit ?? null,
+    mergedAt: pr.mergedAt ?? null,
+  });
 } else if (is('pr', 'ready') && args.includes('--undo')) {
   if (!pr) fail('no such PR');
   pr.isDraft = true;
@@ -77,6 +84,19 @@ if (is('issue', 'view')) {
         stateReason: i.stateReason ?? null,
         labels: i.labels.map((/** @type {string} */ name) => ({ name })),
       })),
+  );
+} else if (is('release', 'list')) {
+  print(state.releases ?? []);
+} else if (is('run', 'list')) {
+  const workflow = flags('--workflow')[0];
+  const branch = flags('--branch')[0];
+  print(
+    (state.runs ?? [])
+      .filter(
+        (/** @type {any} */ r) =>
+          (!workflow || r.workflow === workflow) && (!branch || r.branch === branch),
+      )
+      .map((/** @type {any} */ r) => ({ ...r, workflow: undefined, branch: undefined })),
   );
 } else if (is('release', 'view')) {
   const release = (state.releases ?? []).find((/** @type {any} */ r) => r.tagName === args[2]);
