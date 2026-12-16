@@ -59,6 +59,18 @@ describe('bumpFor and nextVersion', () => {
     });
     assert.equal(nextVersion('0.1.0', 'v0.1.0', []).changed, false);
   });
+
+  it('never reuses a version that reached main without a tag (it failed or rolled back)', () => {
+    assert.deepEqual(nextVersion('0.0.2', 'v0.0.1', [c('fix: x')], '0.0.2'), {
+      version: '0.0.3',
+      bump: 'patch',
+      changed: true,
+    });
+    // A first release that never got a tag is spent too.
+    assert.equal(nextVersion('0.0.1', '', [c('fix: x')], '0.0.1').version, '0.0.2');
+    // Already bumped past it: kept.
+    assert.equal(nextVersion('0.0.3', 'v0.0.1', [c('fix: x')], '0.0.2').changed, false);
+  });
 });
 
 describe('CHANGELOG', () => {
@@ -108,8 +120,9 @@ describe('CHANGELOG', () => {
     assert.equal(updateChangelog(second, '0.2.0', 'anything'), second);
   });
 
-  it('reads a PR merged with a merge commit by its title, and leaves branch merges out', () => {
+  it('reads a PR merged with a merge commit by its title, leaving branch merges and release PRs out', () => {
     const merged = fromMerges([
+      c('Merge pull request #13 from acme/develop', 'Release v0.0.2'),
       c('Merge pull request #7 from acme/feat/tags', 'feat: tag a todo\n\nLong description'),
       c('Merge pull request #8 from acme/fix/x', 'fix: empty tags (#8)'),
       c("Merge branch 'main' into develop"),
@@ -228,6 +241,55 @@ describe('release-version.mjs in a git checkout', () => {
     );
     assert.ok(!out.json.entry.includes('compile a screen'));
   });
+
+  for (const sync of ['fast-forward', 'merge commit']) {
+    it(`after a rolled-back release (sync-develop by ${sync}): bumps past it, from what came since`, () => {
+      /** @param {string} version */
+      const setVersion = (version) => {
+        writeFileSync(
+          join(dir, 'package.json'),
+          `{\n  "name": "demo",\n  "version": "${version}"\n}\n`,
+        );
+        git(['add', '.']);
+      };
+      commit('feat: compile a screen');
+      setVersion('0.1.0');
+      commit('chore: release v0.1.0');
+      git(['tag', 'v0.1.0']);
+      git(['branch', 'main']);
+      commit('fix: break production (#14)');
+      setVersion('0.1.1');
+      commit('chore: release v0.1.1 (#15)');
+      // The owner merges the release PR; it rolls back, so v0.1.1 gets no tag.
+      git(['checkout', '-q', 'main']);
+      git([
+        'merge',
+        '-q',
+        '--no-ff',
+        'develop',
+        '-m',
+        'Merge pull request #13 from acme/develop',
+        '-m',
+        'Release v0.1.1',
+      ]);
+      git(['checkout', '-q', 'develop']);
+      if (sync === 'merge commit') {
+        commit('docs: a note merged meanwhile (#17)');
+        git(['merge', '-q', '--no-ff', 'main', '-m', "Merge branch 'main' into develop"]);
+      } else git(['merge', '-q', '--ff-only', 'main']);
+      commit('fix: production reports its SHA again (#16)');
+
+      const out = run([]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(
+        [out.json.previous, out.json.attempted, out.json.current, out.json.version, out.json.bump],
+        ['v0.1.0', '0.1.1', '0.1.1', '0.1.2', 'patch'],
+      );
+      assert.match(out.json.entry, /- production reports its SHA again \(#16\)/);
+      assert.ok(!out.json.entry.includes('break production'), out.json.entry);
+      assert.ok(!out.json.entry.includes('Release v0.1.1'), out.json.entry);
+    });
+  }
 
   it('exits 2 on bad usage', () => {
     assert.equal(run(['--date', 'tomorrow']).status, 2);

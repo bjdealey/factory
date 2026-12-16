@@ -4,7 +4,10 @@
 // conventional-commit subjects merged since the last release tag. While on 0.x a feature or a
 // breaking change bumps the minor version and fixes alone bump the patch; from 1.0, breaking
 // changes bump the major. A version already ahead of the last tag is kept, so running it twice
-// changes nothing. Run it in a checkout of the product repo; the release lead commits the result.
+// changes nothing, unless a release PR already took that version to main without getting a tag:
+// that release failed or rolled back, production and Sentry saw it, so the version is spent and
+// the next one counts only what was merged since. Run it in a checkout of the product repo; the
+// release lead commits the result.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +17,8 @@ import { parseArgs } from 'node:util';
 const USAGE = `usage: node release-version.mjs [--write] [--since <tag>] [--date <YYYY-MM-DD>] [--dir <checkout>]
   --since  the previous release tag (default: the newest v* tag; none means a first release)
   --write  update package.json and CHANGELOG.md (default: only print what would change)
-Prints JSON: {previous, current, version, bump, changed, entry}.
+Prints JSON: {previous, attempted, current, version, bump, changed, entry}
+  (attempted: the version of a release that reached main since the last tag but got no tag).
 exit codes: 0 done, 1 package.json unreadable or git failed, 2 bad usage`;
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
@@ -55,14 +59,18 @@ export function bumpFor(commits, major) {
  * The version to release.
  * @param {string} current package.json's version
  * @param {string} previousTag '' for a first release
- * @param {Commit[]} commits merged since previousTag
+ * @param {Commit[]} commits merged since previousTag, or since the attempted release
+ * @param {string} [attempted] the version of a release PR merged into main since previousTag
+ *   that got no tag: it failed or rolled back, so it is spent and never released again
  * @returns {{ version: string, bump: Bump, changed: boolean }}
  */
-export function nextVersion(current, previousTag, commits) {
+export function nextVersion(current, previousTag, commits, attempted = '') {
   const now = parse(current);
   // With no tag yet, nothing has been released: a version above 0.0.0 was bumped already.
   /** @type {[number, number, number]} */
-  const base = previousTag ? parse(previousTag) : [0, 0, 0];
+  const tagged = previousTag ? parse(previousTag) : [0, 0, 0];
+  const tried = attempted ? parse(attempted) : null;
+  const base = tried && compare(tried, tagged) > 0 ? tried : tagged;
   if (compare(now, base) > 0) return { version: current, bump: 'none', changed: false };
   const bump = bumpFor(commits, base[0]);
   if (bump === 'none') return { version: current, bump, changed: false };
@@ -156,20 +164,24 @@ function latestTag(cwd) {
   return result.status === 0 ? result.stdout.trim() : '';
 }
 
-const PR_MERGE = /^Merge pull request #(\d+) from \S+$/;
+const PR_MERGE = /^Merge pull request #(\d+) from (\S+)$/;
 const BRANCH_MERGE = /^Merge (?:remote-tracking )?branch '[^']+'(?: of \S+)? into \S+$/;
+
+/** A release PR: develop into main, merged with a merge commit. @param {string} subject */
+const isReleaseMerge = (subject) => /\/develop$/.test(PR_MERGE.exec(subject)?.[2] ?? '');
 
 /**
  * Commits as the changelog should see them. Build squash-merges, so each commit on develop is
  * already one PR with its title as the subject. A PR merged with a merge commit instead is read
  * by its title (the first line of the merge commit's body). A branch merge, such as
- * sync-develop bringing a release back from main, changes nothing that ships, so it's left out.
+ * sync-develop bringing a release back from main, changes nothing that ships, and a release PR
+ * ships what develop's own commits already list, so both are left out.
  * @param {Commit[]} commits
  * @returns {Commit[]}
  */
 export function fromMerges(commits) {
   return commits.flatMap((c) => {
-    if (BRANCH_MERGE.test(c.subject)) return [];
+    if (BRANCH_MERGE.test(c.subject) || isReleaseMerge(c.subject)) return [];
     const pr = PR_MERGE.exec(c.subject);
     if (!pr) return [c];
     const [title = '', ...rest] = c.body.trim().split('\n');
@@ -179,9 +191,26 @@ export function fromMerges(commits) {
   });
 }
 
-/** @param {string} previousTag @param {string} cwd @returns {Commit[]} */
-function commitsSince(previousTag, cwd) {
+/**
+ * The newest release PR merged into main since previousTag. It has no tag (that would be
+ * previousTag), so it failed or rolled back.
+ * @param {string} previousTag @param {string} cwd
+ * @returns {{ sha: string, version: string } | null}
+ */
+function attemptedRelease(previousTag, cwd) {
   const range = previousTag ? [`${previousTag}..HEAD`] : ['HEAD'];
+  for (const line of git(['log', '--merges', '--format=%H%x1f%s', ...range], cwd).split('\n')) {
+    const [sha = '', subject = ''] = line.split('\x1f');
+    if (!sha || !isReleaseMerge(subject.trim())) continue;
+    const version = JSON.parse(git(['show', `${sha}:package.json`], cwd)).version;
+    return { sha, version: typeof version === 'string' ? version : '0.0.0' };
+  }
+  return null;
+}
+
+/** @param {string} since a tag or commit, '' for all of history @param {string} cwd @returns {Commit[]} */
+function commitsSince(since, cwd) {
+  const range = since ? [`${since}..HEAD`] : ['HEAD'];
   const out = git(['log', '--first-parent', '--format=%s%x1f%b%x1e', ...range], cwd);
   return fromMerges(
     out
@@ -229,8 +258,9 @@ function main(argv) {
     const pkgText = readFileSync(pkgPath, 'utf8');
     const current = JSON.parse(pkgText).version;
     const previous = values.since ?? latestTag(cwd);
-    const commits = commitsSince(previous, cwd);
-    const next = nextVersion(current, previous, commits);
+    const attempt = attemptedRelease(previous, cwd);
+    const commits = commitsSince(attempt?.sha ?? previous, cwd);
+    const next = nextVersion(current, previous, commits, attempt?.version);
     const entry = changelogEntry(next.version, date, commits);
     if (values.write && next.changed) {
       writeFileSync(pkgPath, setPackageVersion(pkgText, next.version));
@@ -238,7 +268,7 @@ function main(argv) {
       const log = existsSync(logPath) ? readFileSync(logPath, 'utf8') : null;
       writeFileSync(logPath, updateChangelog(log, next.version, entry));
     }
-    const out = { previous, current, ...next, entry };
+    const out = { previous, attempted: attempt?.version ?? '', current, ...next, entry };
     process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
     return 0;
   } catch (err) {
