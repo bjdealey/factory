@@ -29,6 +29,7 @@ const VALUES = templateValues({
 });
 const COMMON = join(TEMPLATES_DIR, 'common');
 const WEB = join(TEMPLATES_DIR, 'web');
+const OPERATE = join(TEMPLATES_DIR, 'operate');
 
 describe('renderText', () => {
   it('fills placeholders and leaves GitHub expressions alone', () => {
@@ -246,6 +247,33 @@ async function freePort() {
   return address.port;
 }
 
+// The factory's own Prettier skips *.md and the templates, so this is the offline check that a
+// rendered product passes its own `prettier --check .`. The toolchain job runs that check for real
+// (and has no factory node_modules), so there it steps aside.
+describe('rendered formatting', { skip: process.env.FACTORY_TEST_TOOLCHAIN === '1' }, () => {
+  it("every file a web + operate product formats passes the product's Prettier", async () => {
+    const prettier = await import('prettier');
+    const plan = planRender([COMMON, WEB, OPERATE], tmpdir(), VALUES, { overwrite: true });
+    const config = JSON.parse(String(plan.get('.prettierrc.json')));
+    const ignored = String(plan.get('.prettierignore'))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => line.replace(/\/$/, ''));
+    /** @type {string[]} */
+    const unformatted = [];
+    for (const [file, contents] of plan) {
+      if (typeof contents !== 'string') continue;
+      if (ignored.some((p) => file === p || file.startsWith(`${p}/`))) continue;
+      const info = await prettier.getFileInfo(file);
+      if (!info.inferredParser) continue;
+      const ok = await prettier.check(contents, { ...config, filepath: file });
+      if (!ok) unformatted.push(file);
+    }
+    assert.deepEqual(unformatted, []);
+  });
+});
+
 describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1' }, () => {
   it('installs and passes pnpm factory:check, and fails it on a type error', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-'));
@@ -276,7 +304,7 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
     }
   });
 
-  it('web: installs, passes factory:check, builds, serves /healthz and passes its smoke check', async () => {
+  it('web (with operate, as new-repo renders it): installs, passes factory:check, builds, serves /healthz and passes its smoke check', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-web-'));
     /** @param {string} command */
     const run = (command) =>
@@ -284,7 +312,7 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
     /** @type {import('node:child_process').ChildProcess | undefined} */
     let server;
     try {
-      renderTemplates([COMMON, WEB], dir, VALUES);
+      renderTemplates([COMMON, WEB, OPERATE], dir, VALUES);
       for (const command of [
         'git init -q -b main',
         'pnpm install --no-frozen-lockfile',

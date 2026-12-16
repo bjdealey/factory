@@ -1,0 +1,41 @@
+name: sentry-issues
+
+# Operate: every 15 minutes, opens a GitHub issue labelled `sentry` for each new unresolved
+# production error in Sentry, and reopens a closed one when the error comes back. Operate's
+# issue task triages them. Read-only on Sentry, and no Claude usage. GitHub pauses scheduled
+# workflows after 60 days without activity in a public repo: Operate's daily run checks this
+# workflow ran recently.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: sentry-issues
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/sentry-issues.mjs
+        env:
+          # Read-only (event:read and project:read). Until it and the variables exist, the
+          # script does nothing and says so.
+          SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          # Only for an org outside the US region (https://de.sentry.io) or self-hosted Sentry.
+          SENTRY_URL: ${{ vars.SENTRY_URL }}
+          GITHUB_TOKEN: ${{ github.token }}

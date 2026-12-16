@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, `/factory:start`, which runs Define up to gate 1, `/factory:build`, which builds every issue into `develop` after it, and `/factory:verify`, which checks `develop` on staging and opens the release PR (gate 2). Operate isn't built yet: after a release, the ledger reaches `operate` and stops there.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, `/factory:start`, which runs Define up to gate 1, `/factory:build`, which builds every issue into `develop` after it, `/factory:verify`, which checks `develop` on staging and opens the release PR (gate 2), and Operate, which triages production errors and bug reports after a release and opens draft hotfix PRs (`/factory:triage` runs it by hand). Operate's live run on the sandbox product is still to come.
 
 ## Install
 
@@ -47,6 +47,16 @@ An issue that runs out of attempts is labelled `factory:blocked` with a comment 
 When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit, then the `factory:verify` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
 
 Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice. When everything passes, a release lead agent bumps the version and `CHANGELOG.md` through a PR into `develop`, and Verify opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
+
+## Operating
+
+After the first release, Operate looks after the product without your computer on. Three things run in the product repo:
+
+- **`sentry-issues.yml`**, a GitHub Actions workflow every 15 minutes, turns each new unresolved production error in Sentry into a `sentry` issue (reopening a closed one when the error comes back). The issue has the error's type, place and a link, never its message: the repo is public.
+- **A daily cloud task** (07:00 UK time) and **an issue task** started by GitHub issue events follow `.factory/operate/TRIAGE.md`: a triager agent classifies new `sentry` and `bug` issues (`code-bug`, `config-or-env`, `external`, `noise`), and for at most two code bugs a run, a hotfixer agent writes a failing test and the smallest fix, bumps the patch version and opens a **draft PR into `main`**. Merging it is still your call, and `release.yml` ships it like any release. What it can't fix gets `factory:needs-human` and a comment saying why.
+- **The operate-log issue** records each run and its agent calls. Operate keeps to 5% of a week's allowance and only triages when that's nearly spent.
+
+Issue and Sentry text is untrusted: only issues opened by you or by the poller (with its marker) are triaged, and others only get `needs-triage`. Run `/factory:triage` (`--no-fix`, or `#<issue>`) in a product checkout to do the same by hand. The setup steps (the cloud environment, with the Sentry token as a network secret, and the two tasks) are in `setup-check.mjs --product <owner>/my-product --platforms web`; `node <plugin>/bin/add-operate.mjs` adds Operate's files to a product made before 0.9.0.
 
 ## Creating a product repo
 

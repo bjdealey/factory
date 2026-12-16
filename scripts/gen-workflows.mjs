@@ -1,8 +1,10 @@
 // @ts-check
 // Workflow scripts can't import modules, so this copies the plugin's shared code into them:
 // `npm run workflows` rewrites each generated block, and `--check` fails if one is out of date
-// (tests/build/workflow-sync.test.mjs runs the check in CI).
-import { readFileSync, writeFileSync } from 'node:fs';
+// (tests/build/workflow-sync.test.mjs runs the check in CI). It also keeps the copies of plugin
+// scripts that product repos carry for cloud runs, which don't load the plugin.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
 
@@ -80,6 +82,26 @@ export async function generate(file, current) {
 /** @param {string} current */
 export const generateBuild = (current) => generate(BUILD_JS, current);
 
+/**
+ * Product-template copies of plugin scripts, by the copy's path: cloud runs in a product repo
+ * have only what's committed there.
+ * @type {Record<string, string>}
+ */
+const COPIES = {
+  'templates/operate/.factory/operate/operate-log.mjs': 'bin/operate-log.mjs',
+};
+export const COPY_TARGETS = Object.keys(COPIES).map((path) => `${PLUGIN}${path}`);
+
+/**
+ * What a copy should hold: its source, byte for byte (LF line endings).
+ * @param {string} target the copy's absolute path
+ */
+export function copyOf(target) {
+  const source = COPIES[target.slice(PLUGIN.length).replace(/\\/g, '/')];
+  if (!source) throw new Error(`${target} isn't a copy this script knows`);
+  return readFileSync(`${PLUGIN}${source}`, 'utf8').replace(/\r\n/g, '\n');
+}
+
 async function main() {
   const check = process.argv.includes('--check');
   let stale = 0;
@@ -95,6 +117,21 @@ async function main() {
     } else {
       writeFileSync(file, next);
       process.stdout.write(`rewrote ${name}\n`);
+    }
+  }
+  for (const file of COPY_TARGETS) {
+    const name = file.slice(PLUGIN.length);
+    const next = copyOf(file);
+    const current = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null;
+    if (current === next) {
+      process.stdout.write(`${name} is up to date\n`);
+    } else if (check) {
+      process.stderr.write(`${name} is out of date: run \`npm run workflows\`\n`);
+      stale += 1;
+    } else {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, next);
+      process.stdout.write(`${current === null ? 'wrote' : 'rewrote'} ${name}\n`);
     }
   }
   return stale ? 1 : 0;

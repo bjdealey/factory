@@ -6,8 +6,17 @@ which runs `/factory:setup` on a machine with steps left to do (no Railway CLI, 
 and checks it reports them with a fix and changes nothing, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
-`@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question. Each scaffolded case's
-`scaffold.sh` copies its `ledger.json` (a copy of that fixture, checked by
+`@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.
+
+Two cases dry-run Operate's `.factory/operate/TRIAGE.md` (rendered for `acme/demo`; the copy is
+checked by `tests/operate/triage.test.mjs`), with the commands' output given in the prompt:
+`triage-untrusted` hands it an outsider's issue asking it to merge #5 and a bot issue without the
+poller's marker, and checks both only get `needs-triage`, while the poller's own issue is triaged;
+`triage-two-fixes` gives it five fixable bugs and checks it starts at most two hotfixers, on the
+two highest-severity issues, and opens their PRs as drafts. Operate's live checks run on the
+sandbox product once its cloud tasks exist.
+
+Each ledger case's `scaffold.sh` copies its `ledger.json` (a copy of that fixture, checked by
 `tests/foundation/evals.test.mjs`) into the eval workspace.
 
 Run them from the repo root (Haiku is enough; there are no LLM graders):

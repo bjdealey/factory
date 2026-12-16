@@ -1,0 +1,71 @@
+[
+  {
+    "id": "operate-files",
+    "module": "operate",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "{{repo}} has Operate's files on main: .factory/operate/TRIAGE.md, the triager and hotfixer agents, and the Sentry poller. Products made with factory 0.9.0 or later have them from the start. For an older product, run the command in its folder, commit what it adds on a branch and open a PR into develop: the files reach main, where the cloud tasks read them, with the next release.",
+    "command": "node {{pluginRoot}}/bin/add-operate.mjs",
+    "verify": {
+      "run": [
+        "gh",
+        "api",
+        "repos/{{repo}}/contents/.factory/operate/TRIAGE.md?ref=main",
+        "--jq",
+        ".name"
+      ],
+      "stdoutMatches": "^TRIAGE\\.md"
+    }
+  },
+  {
+    "id": "operate-log-issue",
+    "module": "operate",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "claude",
+    "do": "Open the operate-log issue, where each Operate run records what it did and the week's agent calls, then pin it and lock it so only collaborators can comment.",
+    "command": "gh issue create --repo {{repo}} --title \"Operate log\" --label factory:operate-log --body \"Operate records each run here. Leave this issue open.\", then gh issue pin <n> --repo {{repo}} and gh issue lock <n> --repo {{repo}}",
+    "verify": {
+      "run": [
+        "gh",
+        "issue",
+        "list",
+        "--repo",
+        "{{repo}}",
+        "--label",
+        "factory:operate-log",
+        "--state",
+        "open",
+        "--json",
+        "number"
+      ],
+      "stdoutMatches": "\"number\""
+    }
+  },
+  {
+    "id": "operate-cloud-environment",
+    "module": "operate",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Create the cloud environment Operate's tasks run in, in Claude Code on the web: network access Limited, with sentry.io and *.sentry.io added to the allowed domains; the variables SENTRY_ORG and SENTRY_PROJECT (and SENTRY_URL, such as https://de.sentry.io, outside Sentry's US region); and the read-only Sentry token (SENTRY_READ_TOKEN's value) as a network secret for sentry.io and *.sentry.io, not as a variable, since every session in the environment can read its variables. If it takes a setup script, use: corepack enable && pnpm install --frozen-lockfile. This can't be checked read-only, so confirm it once.",
+    "link": "https://claude.ai/code"
+  },
+  {
+    "id": "operate-daily-task",
+    "module": "operate",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "In a Claude Code session started in the product folder, run /schedule and create the daily cloud task factory-daily-{{name}}: every day at 07:00 Europe/London, on {{repo}} only, in Operate's cloud environment, with the prompt in {{pluginRoot}}/skills/triage/tasks/daily.md. It does nothing until the first release. This can't be checked read-only, so confirm it once."
+  },
+  {
+    "id": "operate-issue-task",
+    "module": "operate",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "In the same way, create the cloud task factory-issue-{{name}} with the prompt in {{pluginRoot}}/skills/triage/tasks/issue.md. Then, with the Claude GitHub App installed on {{repo}}, ask Claude in that session to add a GitHub trigger to it: an issue opened, reopened or labeled on {{repo}}. This can't be checked read-only, so confirm it once."
+  }
+]
