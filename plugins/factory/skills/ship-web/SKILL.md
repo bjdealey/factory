@@ -49,9 +49,16 @@ deploys with `railway up` using the production-only token, smoke-tests `PRODUCTI
 tags `v<version>`, publishes the GitHub Release (notes are the merged PR's body) and records
 the deploy in Sentry.
 
-- Never run a Railway write against production (`railway up`, `redeploy`, `variables` and so
-  on), `gh workflow run release.yml`, or anything that sets production secrets. The guard blocks
-  these; don't look for another way.
+- Never run a Railway write against production (`railway up`, `redeploy`, `variables`,
+  `config apply` and so on), `gh workflow run release.yml`, or anything that sets production
+  secrets. The guard blocks these; don't look for another way.
+- The app service's settings (build, start, health check, pre-deploy, and staging's GitHub
+  source) live in `.railway/railway.ts`, not `railway.json`, which Railway no longer reads for
+  `railway up`. Railway doesn't read the file during deploys either: `railway config apply` writes
+  it to an environment, in setup. If you change it, apply it to staging yourself
+  (`railway config apply --environment staging --yes`) and tell the user to apply it to
+  production before the next release. `railway config plan --environment <name>
+  --detailed-exit-code` exits 0 when Railway matches the file, 2 when it doesn't.
 - The version is `package.json`'s. `release.yml` refuses a version that's already released, so
   Verify's `chore/release-v<x>` PR must bump it, and so must a hotfix PR (patch).
 - Merges that touch only `spec/`, `docs/`, `tasks/` or `CONSTRAINTS.md` don't deploy.

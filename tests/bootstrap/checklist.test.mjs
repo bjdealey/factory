@@ -45,6 +45,36 @@ describe('setup.json files', () => {
     assert.equal(new Set(steps.map((s) => s.id)).size, steps.length);
   });
 
+  it('have Claude apply the Railway config to staging, and the user apply it to production', () => {
+    const byId = (/** @type {string} */ id) => steps.find((s) => s.id === id);
+    const staging = byId('railway-config-staging');
+    const production = byId('railway-config-production');
+    assert.equal(staging?.who, 'claude');
+    assert.equal(production?.who, 'you');
+    for (const [step, env] of /** @type {const} */ ([
+      [staging, 'staging'],
+      [production, 'production'],
+    ])) {
+      assert.deepEqual(step?.verify?.run, [
+        'railway',
+        'config',
+        'plan',
+        '--environment',
+        env,
+        '--detailed-exit-code',
+      ]);
+    }
+    // The guard lets Claude run the staging command and stops it running the production one.
+    /** @type {{ expect: string, input: { command?: string } }[]} */
+    const cases = JSON.parse(
+      readFileSync(new URL('../guard/cases.json', import.meta.url), 'utf8'),
+    ).cases;
+    const expected = (/** @type {string | undefined} */ command) =>
+      cases.find((c) => c.input.command === command)?.expect;
+    assert.equal(expected(staging?.command), 'allow');
+    assert.equal(expected(`${production?.command} --yes`), 'deny');
+  });
+
   it('cover the machine checks in SPEC-bootstrap', () => {
     const machine = steps.filter((s) => s.scope === 'machine').map((s) => s.id);
     for (const id of [

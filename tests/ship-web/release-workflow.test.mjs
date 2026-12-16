@@ -1,12 +1,16 @@
 // @ts-check
-// T28–T29: the shape of the web template's release.yml and railway.json. actionlint (in the
+// T28–T29: the shape of the web template's release.yml and .railway/railway.ts. actionlint (in the
 // plugin-ci `templates` job) checks the workflow's syntax and expressions; this checks that it
 // does what SPEC-ship-web says, in the right order, with secrets only where they belong.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
+import {
+  renderText,
+  TEMPLATES_DIR,
+  templateValues,
+} from '../../plugins/factory/bin/lib/templates.mjs';
 
 const WEB = join(TEMPLATES_DIR, 'web');
 const workflow = readFileSync(join(WEB, '.github', 'workflows', 'release.yml'), 'utf8');
@@ -149,20 +153,74 @@ describe('release.yml', () => {
   });
 });
 
-describe('railway.json', () => {
-  const railway = JSON.parse(readFileSync(join(WEB, 'railway.json'), 'utf8'));
+describe('.railway/railway.ts', () => {
+  const values = templateValues({
+    name: 'screen-compiler',
+    owner: 'someone',
+    factoryRepo: 'someone/factory',
+  });
+  const text = renderText(
+    readFileSync(join(WEB, '.railway', 'railway.ts'), 'utf8'),
+    values,
+    'railway.ts',
+  );
 
-  it('builds and starts the app, gates traffic on /healthz and migrates before deploying', () => {
-    assert.equal(railway.build.builder, 'RAILPACK');
-    assert.equal(railway.build.buildCommand, 'pnpm build');
-    assert.equal(railway.deploy.startCommand, 'node apps/api/src/index.ts');
-    assert.equal(railway.deploy.healthcheckPath, '/healthz');
-    assert.ok(railway.deploy.healthcheckTimeout <= 300);
-    // Railway's schema allows a string or a one-item array.
-    assert.deepEqual(railway.deploy.preDeployCommand, ['pnpm db:migrate']);
+  /**
+   * Runs the rendered file with stand-ins for railway/iac, as `railway config plan` would for one
+   * environment, and returns the project it declares.
+   * @param {string} environment
+   */
+  async function declared(environment) {
+    const stubs = [
+      'const defineRailway = (fn) => fn;',
+      'const github = (repo, options) => ({ github: repo, ...options });',
+      'const service = (name, settings) => ({ name, ...settings });',
+      'const project = (name, settings) => ({ name, ...settings });',
+    ].join('\n');
+    const code = text.replace(/^import .* from 'railway\/iac';$/m, stubs);
+    assert.notEqual(code, text, 'imports railway/iac');
+    const mod = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    return mod.default({
+      environment,
+      isEnvironment: (/** @type {string} */ e) => e === environment,
+    });
+  }
+
+  it('builds and starts the app, gates traffic on /healthz and migrates before deploying', async () => {
+    for (const environment of ['staging', 'production']) {
+      const { name, resources } = await declared(environment);
+      assert.equal(name, 'screen-compiler');
+      assert.equal(resources.length, 1);
+      const [app] = resources;
+      assert.equal(app.name, 'app');
+      assert.equal(app.build, 'pnpm build');
+      assert.equal(app.start, 'node apps/api/src/index.ts');
+      assert.equal(app.healthcheck, '/healthz');
+      assert.ok(app.healthcheckTimeout <= 300);
+      assert.equal(app.preDeploy, 'pnpm db:migrate');
+    }
   });
 
-  it('has no per-environment overrides, so staging and production run the same way', () => {
-    assert.equal(railway.environments, undefined);
+  it('deploys staging from develop, and gives production no source: only release.yml deploys it', async () => {
+    const staging = (await declared('staging')).resources[0];
+    assert.deepEqual(staging.source, {
+      github: 'someone/screen-compiler',
+      branch: 'develop',
+      checkSuites: true,
+    });
+    const production = (await declared('production')).resources[0];
+    assert.equal(production.source, undefined);
+  });
+
+  it('never reads or writes variables', async () => {
+    for (const environment of ['staging', 'production']) {
+      const declaredProject = await declared(environment);
+      assert.deepEqual(declaredProject.variables, { managed: false });
+      assert.equal(declaredProject.resources[0].env, undefined);
+    }
+  });
+
+  it('replaces railway.json, which Railway no longer reads for railway up', () => {
+    assert.ok(!existsSync(join(WEB, 'railway.json')));
   });
 });

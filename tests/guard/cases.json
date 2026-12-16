@@ -902,6 +902,58 @@
       "tool": "mcp__railway__deploy",
       "input": { "projectId": "p", "environment": "staging", "service": "app" }
     },
+    {
+      "id": "D5-21",
+      "rule": "D5",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "railway config apply --yes" },
+      "note": "IaC apply with no environment acts on the linked one"
+    },
+    {
+      "id": "D5-22",
+      "rule": "D5",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "railway config apply --environment production --yes" }
+    },
+    {
+      "id": "D5-23",
+      "rule": "D5",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "railway config migrate cutover" }
+    },
+    {
+      "id": "D5-24",
+      "rule": "D5",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "railway config migrate --lang ts undo -e prod" }
+    },
+    {
+      "id": "D5-25",
+      "rule": "D5",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "railway config apply --environment staging --yes" }
+    },
+    {
+      "id": "D5-26",
+      "rule": "D5",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "railway config plan --environment production --detailed-exit-code" },
+      "note": "plan only reads"
+    },
+    {
+      "id": "D5-27",
+      "rule": "D5",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "railway config migrate --apply --show" },
+      "note": "writes .railway/railway.ts only"
+    },
 
     {
       "id": "D6-01",

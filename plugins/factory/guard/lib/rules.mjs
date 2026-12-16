@@ -68,6 +68,8 @@ const MSG = {
   /** @param {string} verb */
   railwayEnv: (verb) =>
     `railway ${verb} without an explicit non-production environment can touch production — add -e staging.`,
+  railwayConfig:
+    "railway config changes a Railway environment's settings: give -e staging. Applying it to production is the owner's setup step — say what's needed and stop.",
   railwayDelete:
     "deleting Railway projects or production environments is yours to do — say what's needed and stop.",
   railwayMcp:
@@ -882,10 +884,19 @@ function checkRailway(cmd) {
   ) {
     return deny('D5', MSG.railwayDelete);
   }
-  if (!RAILWAY_ENV_VERBS.has(sub)) return ALLOW;
+  // `railway config apply` writes a service's settings (start command, pre-deploy, source) to an
+  // environment, and `config migrate cutover` / `undo` switch its config file path; with no -e
+  // they act on the linked environment, which may be production. Plan, pull and the like only
+  // read, and partial release / transfer change only ownership records.
+  const configWrite =
+    sub === 'config' &&
+    (pos[1]?.text === 'apply' ||
+      (pos[1]?.text === 'migrate' &&
+        pos.slice(2).some((w) => w.text === 'cutover' || w.text === 'undo')));
+  if (!configWrite && !RAILWAY_ENV_VERBS.has(sub)) return ALLOW;
   const env = optionWord(cmd, ['-e', '--environment']);
   if (!env || !env.text || env.dynamic || /prod/i.test(env.text))
-    return deny('D5', MSG.railwayEnv(sub));
+    return deny('D5', configWrite ? MSG.railwayConfig : MSG.railwayEnv(sub));
   return ALLOW;
 }
 
