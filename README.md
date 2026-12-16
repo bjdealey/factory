@@ -22,6 +22,8 @@ Install both plugins for your user (not just one project), so they load in every
 
 Then run `/factory:setup`. It checks Node, pnpm, git, the `gh`, Claude and Railway sign-ins and these plugins, and gives one command to fix each thing that's missing.
 
+To use the skills in ChatGPT (Work mode, the desktop app or Codex), install from the `chatgpt` branch of this repo instead. [docs/chatgpt.md](docs/chatgpt.md) explains how, and which Claude Code features the skills depend on.
+
 ## Starting a product
 
 ```text
@@ -97,6 +99,7 @@ The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are cop
 
 ```text
 .claude-plugin/marketplace.json   the marketplace (lists ./plugins/factory)
+.agents/plugins/marketplace.json  the same marketplace for ChatGPT (chatgpt branch only)
 plugins/factory/                  the plugin itself
 scripts/gen-workflows.mjs         copies shared code into workflow scripts (`npm run workflows`)
 tests/                            node:test suites

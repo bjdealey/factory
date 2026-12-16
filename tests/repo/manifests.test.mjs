@@ -38,6 +38,34 @@ test('plugin.json matches the marketplace entry and has a semver version', () =>
   assert.ok(plugin.author?.name, 'plugin.json needs an author');
 });
 
+// ChatGPT (Work mode, the desktop app's Plugins Directory, Codex) reads
+// .agents/plugins/marketplace.json before .claude-plugin/marketplace.json, and
+// .codex-plugin/plugin.json before .claude-plugin/plugin.json. When a manifest lists `skills`,
+// ChatGPT scans only those paths, not the default ./skills/, so both folders must be listed.
+test('ChatGPT marketplace points at the same plugin folder as the Claude one', () => {
+  const chatgpt = readJson('.agents/plugins/marketplace.json');
+  const claude = readJson('.claude-plugin/marketplace.json');
+  assert.equal(chatgpt.name, claude.name);
+  const entry = chatgpt.plugins.find((/** @type {{ name: string }} */ p) => p.name === 'factory');
+  assert.ok(entry, '.agents/plugins/marketplace.json has no "factory" plugin entry');
+  const claudeEntry = claude.plugins.find(
+    (/** @type {{ name: string }} */ p) => p.name === 'factory',
+  );
+  assert.deepEqual(entry.source, { source: 'local', path: claudeEntry.source });
+});
+
+test('ChatGPT plugin manifest matches plugin.json and lists both skill folders', () => {
+  const codex = readJson('plugins/factory/.codex-plugin/plugin.json');
+  const claude = readJson('plugins/factory/.claude-plugin/plugin.json');
+  for (const field of ['name', 'version', 'description', 'license', 'keywords']) {
+    assert.deepEqual(codex[field], claude[field], `.codex-plugin/plugin.json ${field} differs`);
+  }
+  assert.deepEqual(codex.skills, ['./skills/', './skills/vendor/']);
+  for (const path of codex.skills) {
+    assert.ok(statSync(join(repoRoot, 'plugins/factory', path)).isDirectory(), `${path} missing`);
+  }
+});
+
 test('hooks.json parses and declares a hooks object', () => {
   const hooks = readJson('plugins/factory/hooks/hooks.json');
   assert.equal(typeof hooks.hooks, 'object');

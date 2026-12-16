@@ -1,0 +1,19 @@
+{
+  "name": "factory",
+  "version": "0.9.3",
+  "description": "Takes a web product from idea to production with two human gates: merge the spec PR, merge the release PR.",
+  "author": { "name": "bjdealey" },
+  "homepage": "https://github.com/bjdealey/factory",
+  "repository": "https://github.com/bjdealey/factory",
+  "license": "MIT",
+  "keywords": ["workflow", "ci-cd", "spec-driven", "railway", "sentry"],
+  "skills": ["./skills/", "./skills/vendor/"],
+  "interface": {
+    "displayName": "Factory",
+    "shortDescription": "Idea to production with two human gates: the spec PR and the release PR.",
+    "developerName": "bjdealey",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Write"],
+    "websiteURL": "https://github.com/bjdealey/factory"
+  }
+}
