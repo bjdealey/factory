@@ -1,5 +1,5 @@
 export const meta = {
-  name: 'build',
+  name: 'build-workflow',
   description:
     'Build every ready factory issue: implement, review, fix CI and merge each into develop',
   whenToUse:

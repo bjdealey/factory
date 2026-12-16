@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Runs one factory Verify check against the real staging deployment of develop - end-to-end tests, a live browser sweep, observability or docs - and returns JSON findings with evidence. Changes no code. Used by the factory:verify workflow, which sets the model per check.
+description: Runs one factory Verify check against the real staging deployment of develop - end-to-end tests, a live browser sweep, observability or docs - and returns JSON findings with evidence. Changes no code. Used by the Verify workflow (factory:verify-workflow), which sets the model per check.
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep, Bash, Skill

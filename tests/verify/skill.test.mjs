@@ -65,7 +65,7 @@ describe('the verify skill', () => {
   });
 
   it('launches the factory:verify workflow and runs the long waits in the background', () => {
-    assert.match(SKILL, /`name: "factory:verify"`/);
+    assert.match(SKILL, /`name: "factory:verify-workflow"`/);
     assert.match(SKILL, /Run this \*\*in the background\*\*/);
     assert.equal((SKILL.match(/as a \*\*background\*\* shell command/g) ?? []).length, 2);
     assert.match(SKILL, /never run or re-run `release\.yml`/);

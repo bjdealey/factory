@@ -1,5 +1,5 @@
 export const meta = {
-  name: 'verify',
+  name: 'verify-workflow',
   description: 'Verify develop on staging with six checks in parallel, then prepare the release',
   whenToUse:
     'Launched by /factory:verify with the args object verify-plan.mjs prints; not for direct use.',

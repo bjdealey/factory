@@ -12,11 +12,15 @@ the release PR (merging it is **Gate 2**) or a reported block. The checks are in
 [fix-loop.md](references/fix-loop.md), and the release PR's body in
 [dossier.md](references/dossier.md).
 
+These steps are the whole skill: don't invoke it again or search for its files. Begin with step
+1, before any other tool call; its script decides everything that follows.
+
 ## Rules
 
 - **The guard must be on**, as for Build: work only in a session started inside the product
-  repo. If you aren't in one, ask the user to open a new Claude Code session in the product
-  folder and run `/factory:verify` there, and stop.
+  repo. Don't judge that yourself: step 1's script checks it first. If its `guard` check failed,
+  tell the user to open a new Claude Code session in the product folder and run
+  `/factory:verify` there, and stop.
 - **Test the real staging deployment of `develop` HEAD**, never a local build.
 - **Never merge into `main`**, never run or re-run `release.yml`, and never open the release PR
   while a blocking finding stands. The only merge here is the version bump into `develop`, which
@@ -54,10 +58,10 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage verify
 node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start verify
 ```
 
-The second prints the run id. Call the **Workflow** tool with `name: "factory:verify"` and
-`args` set to step 1's `args` object (a JSON **object**, never a string). Tell the user in one
-line which checks run against which staging URL, and that `/workflows` shows progress. End your
-turn: you're woken when it finishes. Don't poll it.
+The second prints the run id. Call the **Workflow** tool with `name: "factory:verify-workflow"`
+and `args` set to step 1's `args` object (a JSON **object**, never a string). Tell the user in
+one line which checks run against which staging URL, and that `/workflows` shows progress. End
+your turn: you're woken when it finishes. Don't poll it.
 
 ## 3. When the workflow finishes
 

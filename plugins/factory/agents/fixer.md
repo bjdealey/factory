@@ -1,6 +1,6 @@
 ---
 name: fixer
-description: Gets one factory Build PR's CI green - waits for the checks, fixes failures - and merges it into develop once green with no blocking findings. Used by the factory:build workflow, with isolation worktree.
+description: Gets one factory Build PR's CI green - waits for the checks, fixes failures - and merges it into develop once green with no blocking findings. Used by the Build workflow (factory:build-workflow), with isolation worktree.
 model: sonnet
 effort: high
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill
