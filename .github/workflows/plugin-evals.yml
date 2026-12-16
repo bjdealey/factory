@@ -52,21 +52,40 @@ jobs:
           node-version: 22
 
       # Every Bash command in an eval runs in Claude Code's OS sandbox, which needs bubblewrap
-      # and socat on Linux (docs: sandbox-setup). Ubuntu 24.04's AppArmor rule on unprivileged
-      # user namespaces breaks bubblewrap; the documented fix is a profile for bwrap
-      # (docs: sandbox-troubleshooting).
+      # and socat on Linux (docs: sandbox-setup). On Ubuntu 26.04 (ubuntu-latest), the distro's
+      # bwrap-userns-restrict AppArmor profile confines bwrap's children to unpriv_bwrap, which
+      # denies the capability the sandbox's seccomp helper needs for its nested user namespace,
+      # so every command fails before it runs with "apply-seccomp: write /proc/self/setgroups
+      # ... Permission denied" (anthropics/claude-code#101946 and #99269). The docs' profile for
+      # bwrap (docs: sandbox-troubleshooting) has the same name, so it only applies once Ubuntu's
+      # is unloaded. This runner is thrown away after the job.
       - name: Install the sandbox's dependencies
         if: steps.token.outputs.present == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap socat
-          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
-            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-              'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' \
-              '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
-            sudo systemctl reload apparmor
+          if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo mkdir -p /etc/apparmor.d/disable
+            sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true
           fi
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' \
+            '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
           git --version
+
+      # Fail here, before any run is paid for, if a nested user namespace still can't be made
+      # inside bubblewrap: the sandbox's seccomp helper does that before every command, and
+      # otherwise each case would just score low with no sign that no command ran.
+      - name: Check the sandbox can start
+        if: steps.token.outputs.present == 'true'
+        run: |
+          if ! bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user \
+            unshare --user --map-root-user true; then
+            echo "::error::bubblewrap can't nest a user namespace here, so every sandboxed Bash command in the evals would fail."
+            exit 1
+          fi
 
       - name: Install Claude Code CLI
         if: steps.token.outputs.present == 'true'
@@ -84,7 +103,7 @@ jobs:
             --model claude-haiku-5-5 --runs 1 --concurrency 2 \
             --scaffold --trust-plugin --ablation none --no-publish \
             --allow-tools "Bash(node:*)" \
-            --threshold 1 --max-cost-usd 1 \
+            --threshold 1 --max-cost-usd 1 --keep-temp \
             --json eval-results.json --report eval-report.html
 
       - name: Keep the results
@@ -95,4 +114,15 @@ jobs:
           path: |
             eval-results.json
             eval-report.html
+          if-no-files-found: ignore
+
+      # --keep-temp leaves each run's sandbox in /tmp/claude-eval-*/; its out/trace.jsonl is the
+      # transcript, and eval-results.json names each run's tracePath.
+      - name: Keep the transcripts
+        if: always() && steps.token.outputs.present == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: eval-traces
+          path: /tmp/claude-eval-*/out/
+          retention-days: 7
           if-no-files-found: ignore
