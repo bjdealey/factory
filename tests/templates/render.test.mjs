@@ -1,13 +1,16 @@
 // @ts-check
-// T21–T22: rendering templates/common. The toolchain test (pnpm install + factory:check on the
-// rendered repo) needs the network and pnpm, so it runs only with FACTORY_TEST_TOOLCHAIN=1, as
-// the plugin-ci `templates` job does.
+// T21–T22, T27: rendering templates/common and templates/web. The toolchain tests (pnpm install
+// + factory:check on the rendered repo, and for web a build, a running server and the smoke
+// script) need the network and pnpm, so they run only with FACTORY_TEST_TOOLCHAIN=1, as the
+// plugin-ci `templates` job does.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { promisify } from 'node:util';
 import {
   TEMPLATES_DIR,
   TemplateError,
@@ -25,6 +28,7 @@ const VALUES = templateValues({
   factoryRepo: 'someone/factory',
 });
 const COMMON = join(TEMPLATES_DIR, 'common');
+const WEB = join(TEMPLATES_DIR, 'web');
 
 describe('renderText', () => {
   it('fills placeholders and leaves GitHub expressions alone', () => {
@@ -164,6 +168,84 @@ describe('templates/common', () => {
   });
 });
 
+describe('templates/web', () => {
+  const plan = planRender([COMMON, WEB], join(tmpdir(), 'factory-nonexistent-dir'), VALUES);
+  /** @param {string} file */
+  const text = (file) => {
+    const contents = plan.get(file);
+    assert.ok(contents !== undefined, `${file} is rendered`);
+    return String(contents);
+  };
+
+  it('only adds files, so it never silently replaces one from common', () => {
+    const common = planRender([COMMON], join(tmpdir(), 'factory-nonexistent-dir'), VALUES);
+    const web = planRender([WEB], join(tmpdir(), 'factory-nonexistent-dir'), VALUES);
+    assert.deepEqual(
+      [...web.keys()].filter((f) => common.has(f)),
+      [],
+    );
+  });
+
+  it('has the app, the API, Railway config, the release workflow and the ship scripts', () => {
+    for (const file of [
+      'apps/web/index.html',
+      'apps/web/src/main.tsx',
+      'apps/web/src/sentry.ts',
+      'apps/web/vite.config.ts',
+      'apps/api/src/index.ts',
+      'apps/api/src/app.ts',
+      'apps/api/src/app.test.ts',
+      'apps/api/src/sentry.ts',
+      'scripts/release.ts',
+      'scripts/release-plan.mjs',
+      'scripts/smoke-web.mjs',
+      'e2e/smoke.spec.ts',
+      'railway.json',
+      'sentry.config.json',
+      '.github/workflows/release.yml',
+    ]) {
+      assert.ok(plan.has(file), file);
+    }
+  });
+
+  it('leaves no placeholder unfilled, and names everything after the product', () => {
+    for (const [file, contents] of plan) {
+      assert.doesNotMatch(String(contents), /(?<!\$)\{\{/, file);
+    }
+    assert.match(text('apps/web/index.html'), /<title>Screen Compiler<\/title>/);
+    assert.equal(JSON.parse(text('apps/web/package.json')).name, '@screen-compiler/web');
+    assert.equal(
+      JSON.parse(text('apps/api/package.json')).dependencies['@screen-compiler/shared'],
+      'workspace:*',
+    );
+    assert.match(text('e2e/smoke.spec.ts'), /toHaveTitle\('Screen Compiler'\)/);
+  });
+
+  it('commits no Sentry DSN until setup adds one, and tags source maps for Sentry', () => {
+    assert.deepEqual(JSON.parse(text('sentry.config.json')), { dsn: '' });
+    assert.match(
+      JSON.parse(text('apps/web/package.json')).scripts.build,
+      /sentry-cli sourcemap inject dist/,
+    );
+    assert.match(text('apps/web/vite.config.ts'), /sourcemap: 'hidden'/);
+  });
+
+  it('keeps build-info.json uploadable by railway up, and out of Prettier’s way', () => {
+    assert.ok(!text('.gitignore').split('\n').includes('build-info.json'));
+    assert.ok(text('.prettierignore').split('\n').includes('build-info.json'));
+  });
+});
+
+/** @returns {Promise<number>} a port that was free a moment ago */
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const address = server.address();
+  await new Promise((resolve) => server.close(() => resolve(undefined)));
+  assert.ok(address && typeof address === 'object');
+  return address.port;
+}
+
 describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1' }, () => {
   it('installs and passes pnpm factory:check, and fails it on a type error', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-'));
@@ -191,6 +273,55 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       assert.ok(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8').length > 0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('web: installs, passes factory:check, builds, serves /healthz and passes its smoke check', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-web-'));
+    /** @param {string} command */
+    const run = (command) =>
+      spawnSync(command, { cwd: dir, shell: true, encoding: 'utf8', timeout: 300_000 });
+    /** @type {import('node:child_process').ChildProcess | undefined} */
+    let server;
+    try {
+      renderTemplates([COMMON, WEB], dir, VALUES);
+      for (const command of [
+        'git init -q -b main',
+        'pnpm install --no-frozen-lockfile',
+        'pnpm -s factory:check',
+        'pnpm -s build',
+      ]) {
+        const r = run(command);
+        assert.equal(r.status, 0, `${command}\n${r.stdout}\n${r.stderr}`);
+      }
+      const sha = 'abcdef1234567890abcdef1234567890abcdef12';
+      writeFileSync(
+        join(dir, 'build-info.json'),
+        JSON.stringify({ sha, version: '0.1.0', environment: 'production' }),
+      );
+      const port = await freePort();
+      server = spawn(process.execPath, ['apps/api/src/index.ts'], {
+        cwd: dir,
+        env: { ...process.env, PORT: String(port) },
+        stdio: 'ignore',
+      });
+      const url = `http://127.0.0.1:${port}`;
+      const smoke = await promisify(execFile)(
+        process.execPath,
+        ['scripts/smoke-web.mjs', url, sha, '--no-e2e', '--timeout', '60', '--interval', '0.5'],
+        { cwd: dir },
+      );
+      const result = JSON.parse(smoke.stdout);
+      assert.equal(result.ok, true, smoke.stdout);
+      assert.deepEqual(
+        result.checks.map((/** @type {{ name: string }} */ c) => c.name),
+        ['healthz', 'home'],
+      );
+      const hello = await fetch(`${url}/api/hello`).then((r) => r.json());
+      assert.deepEqual(hello, { message: 'Hello from Screen Compiler' });
+    } finally {
+      server?.kill();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     }
   });
 });
