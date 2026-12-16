@@ -99,7 +99,8 @@ export function changelogEntry(version, date, commits) {
       if (/^chore: release v/.test(c.subject)) return [];
       return [`- ${m ? m[4] : c.subject}`];
     });
-    if (items.length) lines.push('', `### ${group.heading}`, ...items);
+    // Markdown formatters (the product's Prettier) want a blank line under every heading.
+    if (items.length) lines.push('', `### ${group.heading}`, '', ...items);
   }
   if (lines.length === 1) lines.push('', '- Maintenance only.');
   return `${lines.join('\n')}\n`;
@@ -155,18 +156,43 @@ function latestTag(cwd) {
   return result.status === 0 ? result.stdout.trim() : '';
 }
 
+const PR_MERGE = /^Merge pull request #(\d+) from \S+$/;
+const BRANCH_MERGE = /^Merge (?:remote-tracking )?branch '[^']+'(?: of \S+)? into \S+$/;
+
+/**
+ * Commits as the changelog should see them. Build squash-merges, so each commit on develop is
+ * already one PR with its title as the subject. A PR merged with a merge commit instead is read
+ * by its title (the first line of the merge commit's body). A branch merge, such as
+ * sync-develop bringing a release back from main, changes nothing that ships, so it's left out.
+ * @param {Commit[]} commits
+ * @returns {Commit[]}
+ */
+export function fromMerges(commits) {
+  return commits.flatMap((c) => {
+    if (BRANCH_MERGE.test(c.subject)) return [];
+    const pr = PR_MERGE.exec(c.subject);
+    if (!pr) return [c];
+    const [title = '', ...rest] = c.body.trim().split('\n');
+    if (!title.trim()) return [c];
+    const subject = title.includes(`#${pr[1]}`) ? title.trim() : `${title.trim()} (#${pr[1]})`;
+    return [{ subject, body: rest.join('\n') }];
+  });
+}
+
 /** @param {string} previousTag @param {string} cwd @returns {Commit[]} */
 function commitsSince(previousTag, cwd) {
   const range = previousTag ? [`${previousTag}..HEAD`] : ['HEAD'];
   const out = git(['log', '--first-parent', '--format=%s%x1f%b%x1e', ...range], cwd);
-  return out
-    .split('\x1e')
-    .map((record) => record.trim())
-    .filter(Boolean)
-    .map((record) => {
-      const [subject = '', body = ''] = record.split('\x1f');
-      return { subject: subject.trim(), body };
-    });
+  return fromMerges(
+    out
+      .split('\x1e')
+      .map((record) => record.trim())
+      .filter(Boolean)
+      .map((record) => {
+        const [subject = '', body = ''] = record.split('\x1f');
+        return { subject: subject.trim(), body };
+      }),
+  );
 }
 
 /** @param {string[]} argv */

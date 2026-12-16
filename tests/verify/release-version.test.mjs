@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   bumpFor,
   changelogEntry,
+  fromMerges,
   nextVersion,
   setPackageVersion,
   updateChangelog,
@@ -78,12 +79,15 @@ describe('CHANGELOG', () => {
         '## [0.1.0] - 2026-12-16',
         '',
         '### Added',
+        '',
         '- compile a screen (#12)',
         '',
         '### Fixed',
+        '',
         '- handle an empty screen (#14)',
         '',
         '### Changed',
+        '',
         '- cache parsed components',
         '',
       ].join('\n'),
@@ -103,6 +107,53 @@ describe('CHANGELOG', () => {
     assert.ok(second.indexOf('## [0.2.0]') < second.indexOf('## [0.1.0]'));
     assert.equal(updateChangelog(second, '0.2.0', 'anything'), second);
   });
+
+  it('reads a PR merged with a merge commit by its title, and leaves branch merges out', () => {
+    const merged = fromMerges([
+      c('Merge pull request #7 from acme/feat/tags', 'feat: tag a todo\n\nLong description'),
+      c('Merge pull request #8 from acme/fix/x', 'fix: empty tags (#8)'),
+      c("Merge branch 'main' into develop"),
+      c("Merge remote-tracking branch 'origin/main' into develop"),
+      c('Merge pull request #9 from acme/y'),
+      c('fix: squash-merged as usual (#10)'),
+    ]);
+    assert.deepEqual(
+      merged.map((m) => m.subject),
+      [
+        'feat: tag a todo (#7)',
+        'fix: empty tags (#8)',
+        'Merge pull request #9 from acme/y',
+        'fix: squash-merged as usual (#10)',
+      ],
+    );
+    assert.equal(bumpFor(merged.slice(0, 1), 0), 'minor');
+    assert.equal(bumpFor(fromMerges([c("Merge branch 'main' into develop")]), 0), 'none');
+  });
+
+  it(
+    "writes a CHANGELOG that passes the product's Prettier",
+    { skip: process.env.FACTORY_TEST_TOOLCHAIN === '1' },
+    async () => {
+      const prettier = await import('prettier');
+      const config = JSON.parse(
+        readFileSync(
+          fileURLToPath(
+            new URL('../../plugins/factory/templates/common/.prettierrc.json', import.meta.url),
+          ),
+          'utf8',
+        ),
+      );
+      const first = updateChangelog(null, '0.1.0', changelogEntry('0.1.0', '2026-12-16', commits));
+      const second = updateChangelog(
+        first,
+        '0.1.1',
+        changelogEntry('0.1.1', '2026-12-20', [c('chore: x')]),
+      );
+      for (const text of [first, second]) {
+        assert.ok(await prettier.check(text, { ...config, filepath: 'CHANGELOG.md' }), text);
+      }
+    },
+  );
 
   it('sets package.json version without reformatting it', () => {
     const text = '{\n  "name": "demo",\n  "version": "0.0.0",\n  "private": true\n}\n';
@@ -154,7 +205,7 @@ describe('release-version.mjs in a git checkout', () => {
     assert.equal(wrote.status, 0, wrote.stderr);
     assert.match(readFileSync(join(dir, 'package.json'), 'utf8'), /"version": "0\.1\.0"/);
     const log = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
-    assert.match(log, /## \[0\.1\.0\] - 2026-12-16\n\n### Added\n- compile a screen \(#2\)/);
+    assert.match(log, /## \[0\.1\.0\] - 2026-12-16\n\n### Added\n\n- compile a screen \(#2\)/);
 
     git(['add', '.']);
     commit('chore: release v0.1.0');
