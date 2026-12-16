@@ -1,0 +1,43 @@
+[
+  { "name": "factory:spec", "color": "5319E7", "description": "Gate 1: the spec PR" },
+  { "name": "factory:release", "color": "5319E7", "description": "Gate 2: the release PR" },
+  { "name": "factory:task", "color": "1D76DB", "description": "A ticket the factory builds" },
+  { "name": "factory:planned", "color": "C5DEF5", "description": "Planned, waiting for Gate 1" },
+  {
+    "name": "factory:ready",
+    "color": "0E8A16",
+    "description": "Approved at Gate 1, ready to build"
+  },
+  { "name": "factory:in-progress", "color": "FBCA04", "description": "Being built" },
+  { "name": "factory:blocked", "color": "B60205", "description": "Stopped: see the issue for why" },
+  {
+    "name": "factory:found-in-verify",
+    "color": "D93F0B",
+    "description": "Found by Verify on staging"
+  },
+  { "name": "factory:hotfix", "color": "B60205", "description": "A draft fix from Operate" },
+  { "name": "factory:triaged", "color": "C2E0C6", "description": "Operate has triaged this" },
+  {
+    "name": "factory:needs-human",
+    "color": "E99695",
+    "description": "No confident fix: needs the owner"
+  },
+  { "name": "factory:operate-log", "color": "BFDADC", "description": "Operate's running log" },
+  { "name": "needs-triage", "color": "EDEDED", "description": "Not yet triaged" },
+  { "name": "sentry", "color": "362D59", "description": "Created from a Sentry error" },
+  { "name": "bug", "color": "D73A4A", "description": "Something isn't working" },
+  { "name": "code-bug", "color": "D73A4A", "description": "Triage: a defect in our code" },
+  {
+    "name": "config-or-env",
+    "color": "F9D0C4",
+    "description": "Triage: configuration or environment"
+  },
+  { "name": "external", "color": "FEF2C0", "description": "Triage: a third party's problem" },
+  { "name": "noise", "color": "EDEDED", "description": "Triage: not actionable" },
+  { "name": "risk:low", "color": "C2E0C6", "description": "Low-risk change" },
+  { "name": "risk:medium", "color": "FBCA04", "description": "Medium-risk change" },
+  { "name": "risk:high", "color": "B60205", "description": "High-risk change: lead review" },
+  { "name": "area:web", "color": "BFD4F2", "description": "apps/web" },
+  { "name": "area:api", "color": "BFD4F2", "description": "apps/api" },
+  { "name": "area:shared", "color": "BFD4F2", "description": "packages/shared" }
+]
