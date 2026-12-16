@@ -210,28 +210,75 @@ describe('hooks', () => {
     assert.equal(hooksStatus(repo).state, 'ahead');
   });
 
-  it('update-hooks brings a repo up to date, and says how to commit it', () => {
-    const repo = join(root, 'product');
+  /** A product repo with a bare remote whose develop has hooks at `version`. */
+  const productWithRemote = (/** @type {string} */ name, /** @type {string} */ version) => {
+    const remote = join(root, `${name}.git`);
+    const repo = join(root, name);
     mkdirSync(repo);
-    execFileSync('git', ['init', '-q'], { cwd: repo });
+    const git = (/** @type {string[]} */ args, cwd = repo) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    git(['init', '-q', '--bare', remote], root);
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.email', 'test@example.invalid']);
+    git(['config', 'user.name', 'test']);
     installHooks(repo);
-    writeFileSync(join(repo, '.factory', 'hooks', 'VERSION'), '0.1.0\n');
-    const run = (/** @type {string[]} */ args) =>
-      spawnSync(process.execPath, [join(BIN, 'update-hooks.mjs'), ...args], {
-        cwd: repo,
-        encoding: 'utf8',
-      });
-    let r = run([]);
+    writeFileSync(join(repo, '.factory', 'hooks', 'VERSION'), `${version}\n`);
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'start']);
+    git(['branch', 'develop']);
+    git(['remote', 'add', 'origin', remote]);
+    git(['push', '-q', 'origin', 'main', 'develop']);
+    return { repo, remote, git };
+  };
+  const updateHooks = (/** @type {string[]} */ args, /** @type {string} */ cwd) =>
+    spawnSync(process.execPath, [join(BIN, 'update-hooks.mjs'), ...args], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, FACTORY_GH_BIN: stub('gh-stub.mjs'), GH_STUB_DIR: root },
+    });
+
+  it('update-hooks opens a PR into develop, and leaves you on your branch', () => {
+    const { repo, remote, git } = productWithRemote('behind', '0.1.0');
+    const want = readVersion(GUARD_DIR);
+    const r = updateHooks([], repo);
     assert.equal(r.status, 0, r.stderr);
     assert.match(
       r.stdout,
-      new RegExp(`0\\.1\\.0 → ${readVersion(GUARD_DIR)?.replace(/\./g, '\\.')}`),
+      new RegExp(`0\\.1\\.0 → ${want?.replace(/\./g, '\\.')}: https://github\\.com/`),
     );
-    assert.match(r.stdout, /git add \.factory\/hooks/);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']), 'main');
+    const branch = `chore/factory-hooks-v${want}`;
+    assert.equal(git(['show', `${branch}:.factory/hooks/VERSION`], remote), want);
+    assert.equal(
+      git(['log', '-1', '--format=%s', branch], remote),
+      `chore: factory guard hooks v${want}`,
+    );
+    const pr = readFileSync(join(root, 'calls.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+      .find((a) => a[0] === 'pr');
+    assert.deepEqual(pr?.slice(0, 6), ['pr', 'create', '--base', 'develop', '--head', branch]);
+  });
+
+  it('update-hooks refuses a dirty tree, does nothing when develop is current, and copies with --no-pr', () => {
+    const { repo, git } = productWithRemote('current', String(readVersion(GUARD_DIR)));
+    writeFileSync(join(repo, 'notes.txt'), 'x');
+    let r = updateHooks([], repo);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /working tree has changes/);
+    rmSync(join(repo, 'notes.txt'));
+    r = updateHooks([], repo);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /develop already has guard hooks/);
+    assert.equal(git(['branch', '--list', 'chore/*']), '', 'no branch left behind');
+
+    writeFileSync(join(repo, '.factory', 'hooks', 'VERSION'), '0.2.0\n');
+    r = updateHooks(['--no-pr'], repo);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /0\.2\.0 → .*Commit \.factory\/hooks yourself/);
     assert.equal(hooksStatus(repo).state, 'current');
-    r = run([]);
-    assert.match(r.stdout, /already current/);
-    assert.equal(run(['--force']).status, 2);
+    assert.equal(updateHooks(['--force'], repo).status, 2);
   });
 
   it('doctor warns when a repo is behind', () => {

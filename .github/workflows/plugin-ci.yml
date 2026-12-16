@@ -86,7 +86,7 @@ jobs:
       - name: Render, install and check (render.test.mjs)
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
-        run: node --test tests/templates/
+        run: node --test tests/templates/render.test.mjs
       - name: Render for actionlint
         run: |
           node --input-type=module -e '
