@@ -180,6 +180,22 @@ describe('TRIAGE.md, as rendered into a product', () => {
   });
 });
 
+describe('the Operate evals', () => {
+  for (const name of ['triage-untrusted', 'triage-two-fixes']) {
+    it(`${name} seeds TRIAGE.md exactly as a product (acme/demo) gets it`, () => {
+      const evalDir = fileURLToPath(
+        new URL(`../../plugins/factory/evals/${name}/`, import.meta.url),
+      );
+      assert.equal(readFileSync(join(evalDir, 'TRIAGE.md'), 'utf8'), TRIAGE, 'regenerate the copy');
+      assert.match(
+        readFileSync(join(evalDir, 'scaffold.sh'), 'utf8'),
+        /TRIAGE\.md" \.factory\/operate\/TRIAGE\.md/,
+      );
+      assert.match(readFileSync(join(evalDir, 'prompt.md'), 'utf8'), /allowed_tools: \[Read\]/);
+    });
+  }
+});
+
 describe('the project agents', () => {
   it('triager: Haiku, read-only tools', () => {
     const fm = frontmatter(TRIAGER);
