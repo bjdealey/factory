@@ -154,7 +154,15 @@ export function defaultExec(env = process.env) {
     const file = which(name, env);
     if (!file) return { status: null, stdout: '', missing: true };
     /** @type {import('node:child_process').SpawnSyncOptionsWithStringEncoding} */
-    const options = { encoding: 'utf8', env, timeout: 30_000, windowsHide: true };
+    // A shell sets `_` to the command it runs, and some tools find themselves through it: the
+    // Railway IaC SDK runs `$_ --version`, and refuses to run when `_` is still the node that
+    // started this script. So set it the same way.
+    const options = {
+      encoding: 'utf8',
+      env: { ...env, _: file },
+      timeout: 30_000,
+      windowsHide: true,
+    };
     const viaShell = ['.cmd', '.bat'].includes(extname(file).toLowerCase());
     if (viaShell && args.some((a) => SHELL_UNSAFE.test(a))) {
       return { status: null, stdout: '', missing: false };
