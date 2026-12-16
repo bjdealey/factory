@@ -14,7 +14,8 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs"
 
 If the user named platforms (for example "only web"), add `--platforms web`.
 
-- Use the Bash tool, and run the command exactly as written.
+- Use the Bash tool (not PowerShell), and run the command exactly as written, with nothing
+  else added such as `echo $?`: the tool result already shows a non-zero exit code.
 - Every check is read-only. **Don't run the fix commands yourself**: sign-ins, installs and
   secrets are the user's to do, in their own terminal. Secrets never pass through you.
 - For a ❓ step (one that can't be checked read-only, such as the Claude GitHub App), ask the

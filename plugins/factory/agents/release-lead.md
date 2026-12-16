@@ -1,6 +1,6 @@
 ---
 name: release-lead
-description: The factory's release lead. Reviews a release candidate's migrations or its whole diff for security and performance and returns JSON findings, or prepares the release - the version bump PR into develop and launch notes. Used by the factory:verify workflow.
+description: The factory's release lead. Reviews a release candidate's migrations or its whole diff for security and performance and returns JSON findings, or prepares the release - the version bump PR into develop and launch notes. Used by the Verify workflow (factory:verify-workflow).
 model: opus
 effort: high
 tools: Read, Glob, Grep, Bash, Skill, Edit

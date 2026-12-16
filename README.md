@@ -34,7 +34,7 @@ It opens all of that as one **spec PR**: merging it is gate 1. The session waits
 
 ## Building
 
-Merging the spec PR starts `/factory:build` in the same session, and from there nothing asks you anything. It checks the preconditions (the guard is on, `develop` is green and contains `main`, the repo is protected, the skills are installed), then launches the `factory:build` workflow. The workflow takes every `factory:ready` issue in dependency order, at most six at a time:
+Merging the spec PR starts `/factory:build` in the same session, and from there nothing asks you anything. It checks the preconditions (the guard is on, `develop` is green and contains `main`, the repo is protected, the skills are installed), then launches the `factory:build-workflow` workflow. The workflow takes every `factory:ready` issue in dependency order, at most six at a time:
 
 - an implementer agent builds it test-first in its own worktree and opens a PR into `develop`;
 - a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);
@@ -44,7 +44,7 @@ An issue that runs out of attempts is labelled `factory:blocked` with a comment 
 
 ## Verifying
 
-When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit, then the `factory:verify` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
+When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit, then the `factory:verify-workflow` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
 
 Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice. When everything passes, a release lead agent bumps the version and `CHANGELOG.md` through a PR into `develop`, and Verify opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
 

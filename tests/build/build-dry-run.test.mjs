@@ -130,7 +130,7 @@ const count = (calls, match) =>
 
 describe('build.js, the script itself', () => {
   it('has a literal meta and none of what a workflow script cannot use', () => {
-    assert.match(SOURCE, /^export const meta = \{\n {2}name: 'build',/);
+    assert.match(SOURCE, /^export const meta = \{\n {2}name: 'build-workflow',/);
     for (const banned of ['Date.now(', 'Math.random(', 'new Date()', 'require(', /^import /m]) {
       assert.ok(
         typeof banned === 'string' ? !SOURCE.includes(banned) : !banned.test(SOURCE),

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews one factory Build PR through the lenses the prompt names and returns JSON findings (blocking and nits). Read-only. Used by the factory:build workflow, which sets the model per call by the issue's risk.
+description: Reviews one factory Build PR through the lenses the prompt names and returns JSON findings (blocking and nits). Read-only. Used by the Build workflow (factory:build-workflow), which sets the model per call by the issue's risk.
 tools: Read, Glob, Grep, Skill, Bash(git:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh issue view:*), Bash(node:*)
 ---
 

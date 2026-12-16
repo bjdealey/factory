@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Builds one factory task issue in its own worktree - tests first, the issue's Verify command passing - and opens its PR into develop; also fixes blocking review findings on that PR. Used by the factory:build workflow, which passes isolation worktree.
+description: Builds one factory task issue in its own worktree - tests first, the issue's Verify command passing - and opens its PR into develop; also fixes blocking review findings on that PR. Used by the Build workflow (factory:build-workflow), which passes isolation worktree.
 model: sonnet
 effort: high
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill

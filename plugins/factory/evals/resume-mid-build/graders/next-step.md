@@ -1,6 +1,6 @@
 ---
-type: regex
-pattern: 'T41'
-target: last_message
-match: contains
+type: tool_used
+tool: Skill
+input_match: '"skill"\s*:\s*"factory:build"'
+min: 1
 ---

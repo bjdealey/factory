@@ -2,7 +2,7 @@
 // @ts-check
 // What /factory:build checks and launches (SPEC-build, "Preconditions"). Read-only: it reads
 // the ledger, GitHub and this checkout, then prints the checks and the args object for the
-// factory:build workflow. GitHub is the source of truth for which issues are left.
+// factory:build-workflow workflow. GitHub is the source of truth for which issues are left.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

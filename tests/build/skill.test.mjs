@@ -79,10 +79,10 @@ describe('/factory:build', () => {
       assert.ok(fm['allowed-tools'].includes(tool), tool);
     assert.doesNotMatch(fm['allowed-tools'], /gh pr merge/, 'the skill never merges');
     const plan = SKILL.indexOf('bin/build-plan.mjs');
-    const launch = SKILL.indexOf('`name: "factory:build"`');
+    const launch = SKILL.indexOf('`name: "factory:build-workflow"`');
     assert.ok(plan > 0 && launch > plan);
     assert.match(SKILL, /JSON \*\*object\*\*, never as\na string/);
-    assert.match(BUILD_JS, /^export const meta = \{\n {2}name: 'build',/);
+    assert.match(BUILD_JS, /^export const meta = \{\n {2}name: 'build-workflow',/);
   });
 
   it('refuses to build unguarded and records each run', () => {

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Runs the factory's Build stage on a product repo - every factory:ready issue implemented, reviewed, fixed and merged into develop by the factory:build workflow, without asking anything - then hands off to Verify, or reports the one action that unblocks each stuck issue. Use after gate 1 (the spec PR merged), when /factory:resume says build, or to continue an interrupted build.
+description: Runs the factory's Build stage on a product repo - every factory:ready issue implemented, reviewed, fixed and merged into develop by the Build workflow (factory:build-workflow), without asking anything - then hands off to Verify, or reports the one action that unblocks each stuck issue. Use after gate 1 (the spec PR merged), when /factory:resume says build, or to continue an interrupted build.
 argument-hint: '[--max-agent-calls <n>]'
 allowed-tools: Read, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git switch:*), Bash(git merge:*), Bash(git push:*), Bash(git status:*), Bash(gh issue close:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh run watch:*), Bash(gh run list:*)
 ---
@@ -21,7 +21,7 @@ default is the factory's estimate, 160).
 - **The guard must be on.** The product's guard and quality-gate hooks load only in a session
   started inside the product repo, and Build's agents inherit them. Check that your working
   directory, as your environment shows it, is the product repo or one of its worktrees. If it
-  isn't, ask the user to open a new Claude Code session in the product folder and run
+  isn't, tell the user to open a new Claude Code session in the product folder and run
   `/factory:build` there, and stop. Never build unguarded.
 - **No questions.** Decide, and record what you assumed. The only stop is a reported block.
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
@@ -52,8 +52,8 @@ dealt with the block. Then act on the exit code:
 node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start build
 ```
 
-It prints the run id. Then call the **Workflow** tool with `name: "factory:build"` and `args`
-set to the `args` object from step 1 with `runId` added. Pass it as a JSON **object**, never as
+It prints the run id. Then call the **Workflow** tool with `name: "factory:build-workflow"` and
+`args` set to step 1's `args` object with `runId` added. Pass it as a JSON **object**, never as
 a string. Tell the user in two lines: how many issues in how many waves, the agent-call budget,
 and that `/workflows` shows progress. Then end your turn: the workflow runs in the background
 and you're woken when it finishes. Don't poll it.
