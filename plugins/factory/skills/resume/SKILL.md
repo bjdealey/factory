@@ -44,9 +44,10 @@ Act on the JSON, in this order:
    preconditions first. If `retry.available` is true, hand off to it (below) so it can carry on
    or report the block again. If not, say that `retry.command` arrives with task
    `retry.availableFrom`. Stop.
-2. **`next.who` is `you`**: show `next.text` and `next.url`, and stop. At gate 1, add that
-   waiting here for the merge arrives with task T33; until then, run `/factory:resume` again
-   after merging.
+2. **`next.who` is `you`**: show `next.text` and `next.url`. At gate 1, if step 1 read GitHub
+   (exit 0), say so in one line and invoke `factory:start` with the Skill tool and the argument
+   `--wait`, so this session wakes when the spec PR is merged or commented on; if it couldn't, say to run `/factory:resume` again once GitHub
+   can be read. Otherwise stop.
 3. **`next.who` is `nobody`**: show `next.text` and stop.
 4. **`next.available` is true**: say in one line what you're handing off to, then invoke
    `next.skill` with the Skill tool, passing `next.args` as its arguments. That skill takes over
@@ -58,7 +59,7 @@ Act on the JSON, in this order:
 | Stage               | Hands off to                                                      |
 | ------------------- | ----------------------------------------------------------------- |
 | `define`            | `/factory:start --continue`                                       |
-| `gate1`             | Reports the spec PR link; waiting for the merge arrives with T33 |
+| `gate1`             | Reports the spec PR link, then `/factory:start --wait`            |
 | `build`             | `/factory:build`, which picks up only the remaining issues        |
 | `verify`            | `/factory:verify`                                                 |
 | `gate2`             | Reports the release PR link                                       |

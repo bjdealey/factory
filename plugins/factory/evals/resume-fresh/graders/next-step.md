@@ -1,6 +1,6 @@
 ---
-type: regex
-pattern: 'T35'
-target: last_message
-match: contains
+type: tool_used
+tool: Skill
+input_match: 'start'
+min: 1
 ---

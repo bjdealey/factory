@@ -43,7 +43,12 @@ describe('eval suite', () => {
           readFileSync(join(dir, 'prompt.md'), 'utf8'),
           new RegExp(`\\n/factory:${kind}\\n$`),
         );
-        for (const grader of ['next-step.md', 'no-question.md']) {
+        // resume-fresh hands off to /factory:start, the interactive stage, which may ask.
+        const graders =
+          kind === 'resume' && state === 'fresh'
+            ? ['next-step.md']
+            : ['next-step.md', 'no-question.md'];
+        for (const grader of graders) {
           assert.ok(existsSync(join(dir, 'graders', grader)), grader);
         }
       });

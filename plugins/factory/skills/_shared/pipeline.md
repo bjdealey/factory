@@ -44,10 +44,14 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 6. `agent-skills:constraint-driven-development` writes `CONSTRAINTS.md`.
 7. `agent-skills:api-and-interface-design` writes `spec/interfaces.md`.
 8. `agent-skills:documentation-and-adrs` writes `docs/adr/`.
-9. `agent-skills:doubt-driven-development`, run by a reviewer with no prior context. Each
-   finding is fixed or listed under "Known risks".
-10. `agent-skills:planning-and-task-breakdown` writes `tasks/plan.md` and the GitHub issues.
-11. Budget estimate, then open the spec PR (`factory:spec`).
+9. `agent-skills:doubt-driven-development`, run by the doubter agent (`agents/doubter.md`) with no prior
+   context. Each finding is fixed or listed under "Known risks".
+10. `agent-skills:planning-and-task-breakdown`, run by the planner agent (`agents/planner.md`), writes
+    `tasks/plan.md` and the plan JSON.
+11. Budget estimate (cuts are agreed now, before any issue exists), then `create-issues.mjs`
+    makes the GitHub issues, and the spec PR (`factory:spec`) opens.
+12. Gate 1: `wait-pr.mjs` waits in the background; comments are applied to the PR, and the merge
+    hands off to Build through `gate1-passed.mjs`.
 
 ### Build (`/factory:build`), for each issue
 

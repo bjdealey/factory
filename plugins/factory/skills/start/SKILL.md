@@ -1,0 +1,198 @@
+---
+name: start
+description: Starts a new factory product from an idea and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start "<idea>", or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
+argument-hint: '"<idea>" | --continue | --wait'
+allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(gh pr create:*), Bash(gh pr view:*), Bash(gh pr edit:*), Bash(gh pr comment:*), Bash(gh issue view:*), Bash(gh issue list:*), Bash(gh issue edit:*), Bash(gh issue close:*), Bash(gh repo view:*), Bash(pnpm:*)
+---
+
+# Define: from an idea to the spec PR
+
+`/factory:start` is the factory's **only interactive stage**. Every question the product will
+ever need is asked here; after the spec PR merges, nothing asks the user anything until the
+release PR. The stage order and skill names are in [pipeline.md](../_shared/pipeline.md).
+
+Arguments: `$ARGUMENTS`
+
+- `"<idea>"`: a new product. Start at step 0.
+- `--continue`: Define was interrupted. In the product repo, work out the first step whose
+  output is missing ([sequence.md](references/sequence.md)) and carry on from there.
+- `--wait`: the spec PR is open. Go straight to step 12.
+
+## Rules for the whole stage
+
+- **Call each skill by its full name** with the Skill tool, in the order below. Never skip a
+  step because it seems unnecessary; step 8 (the doubt review) is never skipped.
+- **The agent-skills approval stops are folded into gate 1.** Where a skill says to stop and wait
+  for approval of a spec, plan or task list, carry on instead: the user approves everything at
+  once by merging the spec PR. The interview (step 1) is the exception: it needs the user's
+  explicit yes.
+- **Who may stop for the user's input:** the interview (step 1), clarifying questions while
+  writing the spec (step 4), the product setup checklist (step 3), and budget cuts (step 10).
+  Nothing else asks; decide, and record the assumption.
+- **The guard must be on.** The product's guard and quality-gate hooks load only in a session
+  started inside the product repo. From step 3 on (and for `--continue` and `--wait`), check
+  that your working directory, as your environment shows it, is the product repo or one of its
+  worktrees. If it isn't, ask the user to open a new Claude Code session in the product folder
+  and run `/factory:start --continue` there, and stop. Never carry on unguarded.
+- **Paths:** after step 3 every file lives in the product repo, on the `factory/spec` branch.
+- **Commit after each step** on `factory/spec` (`spec: <step>`), so `--continue` can tell what's
+  done. Push the branch whenever you commit.
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
+- Run each command below with the Bash tool, exactly as written, on its own.
+
+## 0. Machine setup
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs"
+```
+
+If it isn't all done, invoke `factory:setup` and help the user finish it here.
+
+## 1. Interview → `spec/INTENT.md`
+
+Invoke `agent-skills:interview-me` on the idea. Besides its own restate lines, settle these,
+one question at a time like the rest:
+
+- **Name:** the repo name, lowercase words joined by hyphens (guess one from the idea).
+- **Title:** how the product is shown to people.
+- **Platforms:** `web` and `api` in Milestone 1. Record mobile or desktop requests under "Out of
+  scope" as later milestones.
+
+**Factory override:** when the user gives an explicit yes, don't stop. Write the confirmed
+intent to `./<name>.intent.md` in the current folder (the repo doesn't exist yet) and go on.
+
+## 2. Refine (only sometimes)
+
+Only if the interview ended below about 80% confidence, or the user asked to explore options:
+invoke `agent-skills:idea-refine`, add its outcome to the intent file, and confirm the changed
+lines with the user.
+
+## 3. The product repo and its setup
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/new-repo.mjs" --name <name> --platforms web,api --title "<title>" --description "<one line from the intent>"
+```
+
+In the new repo: `git switch -c factory/spec`, move the intent file to `spec/INTENT.md`,
+commit, and push the branch.
+
+It also prints a `protect-repo.mjs` command: **the user runs it, not you** (the guard blocks
+you). Ask them to, in their own terminal.
+
+This session started before the repo existed, so the product's guard isn't on here (see the
+rules). Ask the user to open a new Claude Code session in the product folder and run
+`/factory:start --continue` there, and stop. Everything from here on runs in that session.
+
+There, run the product checklist and work through it with the user: run the steps marked for
+Claude yourself, and walk them through theirs. Every required step must be ✅ before step 11.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --product <owner>/<name> --platforms web
+```
+
+## 4. Spec → `spec/SPEC.md`
+
+Invoke `agent-skills:spec-driven-development` and write the product spec, V1, from
+`spec/INTENT.md`. Clarifying questions are allowed here. Its stops for approval are folded into
+gate 1 (see the rules above). The stack is the template's: React + Vite in `apps/web`, Hono in
+`apps/api`, `packages/shared`, Railway, Sentry. Anything left for later goes under "Out of
+scope".
+
+## 5. Constraints → `CONSTRAINTS.md`
+
+Invoke `agent-skills:constraint-driven-development` and extend the template's `CONSTRAINTS.md`
+for this product. Use the skill's defaults wherever the user gave no number.
+
+## 6. Interfaces → `spec/interfaces.md`
+
+Invoke `agent-skills:api-and-interface-design` for the contracts between `apps/web`,
+`apps/api` and `packages/shared`: endpoints, types, errors.
+
+## 7. Decisions → `docs/adr/`
+
+Invoke `agent-skills:documentation-and-adrs`. Write at least: the stack, data storage, the
+auth approach (if any) and hosting, as `docs/adr/0001-<slug>.md` onward.
+
+## 8. Doubt review (never skipped)
+
+Use the Agent tool with `subagent_type: "factory:doubter"`. Its prompt names only the files and
+the product folder: never your own summary or opinion of them.
+
+> Review the product spec in `<product dir>`: `spec/INTENT.md`, `spec/SPEC.md`,
+> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`.
+
+For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
+"Known risks" with the reason. Every `blocking` finding is fixed. Save the findings and what
+you did with each to `.factory/doubt.json` (`[{id, severity, problem, resolution}]`), then
+commit the fixes.
+
+## 9. Plan → `.factory/plan.json` and `tasks/plan.md`
+
+Use the Agent tool with `subagent_type: "factory:planner"`:
+
+> Plan the product in `<product dir>` from `spec/INTENT.md`, `spec/SPEC.md`,
+> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`. `<plugin>` is
+> `${CLAUDE_PLUGIN_ROOT}`.
+
+Then check its plan yourself; on exit 1, send the `problems` back to the planner (or fix the plan
+JSON) until it passes:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan .factory/plan.json --check
+```
+
+## 10. Budget
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan .factory/plan.json
+```
+
+If `over` is true, put the proposed `cuts` to the user now: leave them out (move them to the
+spec's "Out of scope", drop them from the plan, run this again), or keep the plan as it is. This
+runs before any issue exists, so a cut never leaves an orphan issue.
+
+Then create the issues. It's safe to run again if it stops part-way:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan .factory/plan.json
+```
+
+In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit.
+
+## 11. Open the spec PR
+
+Re-run the product checklist from step 3: everything required must be ✅. Then write the body
+from [pr-body.md](references/pr-body.md), using `table` from create-issues and `markdown` from
+budget, push, and open it:
+
+```bash
+gh pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
+```
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" gate gate1 pending --pr <number>
+```
+
+## 12. Gate 1: wait for the merge
+
+Start the wait as a **background** Bash command (`run_in_background: true`). It uses no tokens
+while it waits, and you're woken when it exits:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <number>
+```
+
+Then end your turn: give the PR link, and say that merging it approves the spec, the plan and the
+issues and starts the build; commenting on it changes anything first. When the wait exits,
+read its JSON and act on `event`:
+
+| `event` | What you do |
+| --- | --- |
+| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, hand off to `/factory:build` (invoke `factory:build` with the Skill tool); if this plugin has no build skill yet, say that Build arrives with task T41 and stop. On exit 1, report its `error` and start the wait again. |
+| `comment` | Apply each comment in `comments` to `factory/spec`: this is still Define, so questions are allowed. If the plan changes, update `.factory/plan.json`, re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh issue edit`, close removed ones with `gh issue close --reason "not planned"`), and update the PR body. Commit, push, reply on the PR with what changed, ending the reply with `<!-- factory:reply -->`, then start the wait again with `--since <since from the JSON>`. |
+| `closed` | `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. |
+| `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |
+
+`ignored` counts comments from people without write access to the repo. Never act on those;
+mention the count if it isn't 0. If the session closes while waiting, `/factory:resume` brings
+you back here with `--wait`.

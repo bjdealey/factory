@@ -18,10 +18,10 @@ const GH_FIXTURES = fileURLToPath(new URL('../fixtures/gh/', import.meta.url));
 
 /**
  * The documented next step for each fixture: who acts, and the command or link to show.
- * @type {Record<string, { stage: string, who: string, shows: string, from?: string }>}
+ * @type {Record<string, { stage: string, who: string, shows: string, from?: string, available?: boolean }>}
  */
 const EXPECTED = {
-  fresh: { stage: 'define', who: 'claude', shows: '/factory:start --continue', from: 'T35' },
+  fresh: { stage: 'define', who: 'claude', shows: '/factory:start --continue', available: true },
   'gate1-pending': { stage: 'gate1', who: 'you', shows: 'https://github.com/octo/demo/pull/3' },
   'mid-build': { stage: 'build', who: 'claude', shows: '/factory:build', from: 'T41' },
   'gate2-pending': { stage: 'gate2', who: 'you', shows: 'https://github.com/octo/demo/pull/41' },
@@ -79,7 +79,7 @@ describe('status', () => {
       assert.equal(json.stage, expected.stage);
       assert.equal(json.next.who, expected.who);
       assert.equal(json.next.availableFrom, expected.from ?? null);
-      assert.equal(json.next.available, expected.from ? false : null);
+      assert.equal(json.next.available, expected.available ?? (expected.from ? false : null));
       if (state !== 'blocked') assert.equal(json.retry, null);
     });
   }
