@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bjdealey/factory/schemas/contract.schema.json",
+  "title": "Factory ship contract",
+  "description": "How one platform previews, releases, smoke-tests and rolls back (SPEC-ship-web). Verify and Operate call only these four steps, through the platform's skill. `run` lists are argv: <sha>, <url> and <tag> are filled in by the caller, and ${CLAUDE_PLUGIN_ROOT} is the plugin's folder.",
+  "type": "object",
+  "required": ["platform", "skill", "preview", "release", "smoke", "rollback"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "platform": { "enum": ["web", "mobile", "desktop"] },
+    "skill": { "type": "string", "pattern": "^ship-[a-z]+$" },
+    "preview": {
+      "description": "Run by a Claude agent; reads only. Prints a previewResult.",
+      "type": "object",
+      "required": ["runner", "run", "waitMinutes"],
+      "additionalProperties": false,
+      "properties": {
+        "runner": { "const": "agent" },
+        "run": { "$ref": "#/$defs/argv" },
+        "waitMinutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "release": {
+      "description": "Run only by GitHub Actions, in the production environment, after Gate 2.",
+      "type": "object",
+      "required": ["runner", "workflow", "job", "environment", "trigger"],
+      "additionalProperties": false,
+      "properties": {
+        "runner": { "const": "github-actions" },
+        "workflow": { "type": "string", "pattern": "^\\.github/workflows/[\\w.-]+\\.ya?ml$" },
+        "job": { "type": "string", "pattern": "^release-[a-z]+$" },
+        "environment": { "const": "production" },
+        "trigger": { "type": "string", "minLength": 1 }
+      }
+    },
+    "smoke": {
+      "description": "Run by the release job after each deploy; an agent may run it against staging. Prints a smokeResult.",
+      "type": "object",
+      "required": ["runner", "run"],
+      "additionalProperties": false,
+      "properties": {
+        "runner": { "const": "release-job-or-agent" },
+        "run": { "$ref": "#/$defs/argv" }
+      }
+    },
+    "rollback": {
+      "description": "Automatic in the release job when smoke fails; otherwise yours to run (the guard blocks Claude).",
+      "type": "object",
+      "required": ["automatic", "manual", "who"],
+      "additionalProperties": false,
+      "properties": {
+        "automatic": { "type": "string", "minLength": 1 },
+        "manual": { "$ref": "#/$defs/argv" },
+        "who": { "const": "you" }
+      }
+    }
+  },
+  "$defs": {
+    "argv": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "previewResult": {
+      "type": "object",
+      "required": ["kind", "url", "sha", "ready"],
+      "properties": {
+        "kind": { "const": "url" },
+        "url": { "type": "string", "pattern": "^https?://" },
+        "sha": { "type": "string" },
+        "ready": { "type": "boolean" },
+        "detail": { "type": "string" }
+      }
+    },
+    "smokeResult": {
+      "type": "object",
+      "required": ["ok", "checks"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "ok", "detail"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "ok": { "type": "boolean" },
+              "detail": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

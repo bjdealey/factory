@@ -85,8 +85,12 @@ describe('selectSteps', () => {
   it('fills product placeholders, and fails without them', () => {
     const product = selectSteps(steps, {
       scope: 'product',
-      values: { repo: 'o/p', pluginRoot: '/plug' },
+      values: { repo: 'o/p', name: 'p', pluginRoot: '/plug' },
     });
+    assert.match(
+      product.find((s) => s.id === 'railway-staging')?.command ?? '',
+      /^railway init --name p && /,
+    );
     const protect = product.find((s) => s.id === 'protect-repo');
     assert.equal(protect?.command, 'node "/plug/bin/protect-repo.mjs" o/p');
     assert.deepEqual(protect?.verify?.run, ['gh', 'api', 'repos/o/p/rulesets']);
@@ -262,6 +266,33 @@ describe('setup-check CLI', () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  it('records a product step’s confirmation for that product only', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    try {
+      const without = cli(['--confirm', 'railway-github-staging'], home);
+      assert.equal(without.status, 2);
+      assert.match(without.stderr, /add --product/);
+      assert.equal(cli(['--confirm', 'claude-github-app', '--product', 'o/a'], home).status, 2);
+
+      const ok = cli(['--confirm', 'railway-github-staging', '--product', 'o/a'], home);
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout, /railway-github-staging confirmed for o\/a/);
+      const state = JSON.parse(readFileSync(join(home, 'setup.json'), 'utf8'));
+      assert.deepEqual(Object.keys(state.confirmed), ['railway-github-staging@o/a']);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('prints the product in a product step’s confirm command', () => {
+    const step = { ...stepWith({}), id: 'p', scope: /** @type {const} */ ('product') };
+    delete step.verify;
+    const text = formatResults([{ step, state: /** @type {const} */ ('confirm') }], {
+      product: 'o/a',
+    });
+    assert.match(text, /then confirm: node setup-check\.mjs --confirm p --product o\/a/);
   });
 
   it('rejects a malformed product', () => {

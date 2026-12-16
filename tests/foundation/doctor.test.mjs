@@ -243,7 +243,7 @@ describe('doctor: the command', () => {
     assert.equal(result.code, 0, result.stdout + result.stderr);
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
-    assert.match(result.stdout, /Result: ready\. 27 found, 0 missing, 3 planned/);
+    assert.match(result.stdout, /Result: ready\. 28 found, 0 missing, 3 planned/);
   });
 
   test('gh signed out or skills missing: exit 1, with the fixes, and no account details', () => {

@@ -19,11 +19,19 @@ import { PLUGIN_ROOT } from './lib/plugin.mjs';
 
 const USAGE = `usage: node setup-check.mjs [--platforms web,api] [--json]
        node setup-check.mjs --product <owner/name> [--platforms web,api] [--json]
-       node setup-check.mjs --confirm <step-id>
+       node setup-check.mjs --confirm <step-id> [--product <owner/name>]
+  (a product step's confirmation counts for that product only, so it needs --product)
 exit codes: 0 all done, 1 something to do, 2 bad usage`;
 
 /** Where confirmations live: FACTORY_HOME (tests) or ~/.factory. */
 const stateFile = () => join(process.env.FACTORY_HOME || join(homedir(), '.factory'), 'setup.json');
+
+/**
+ * Machine steps are confirmed once per machine; product steps once per product.
+ * @param {string} id
+ * @param {string} [product]
+ */
+const confirmKey = (id, product) => (product ? `${id}@${product}` : id);
 
 /** @returns {{ confirmed: Record<string, string> }} */
 function readState() {
@@ -58,6 +66,11 @@ function main(argv) {
     return 2;
   }
   const steps = allSteps();
+  const product = values.product;
+  if (product !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(product)) {
+    process.stderr.write(`--product must be owner/name\n${USAGE}\n`);
+    return 2;
+  }
 
   if (values.confirm) {
     const step = steps.find((s) => s.id === values.confirm);
@@ -65,27 +78,42 @@ function main(argv) {
       process.stderr.write(`"${values.confirm}" isn't a step that needs confirming\n`);
       return 2;
     }
+    if ((step.scope === 'product') !== (product !== undefined)) {
+      process.stderr.write(
+        step.scope === 'product'
+          ? `"${step.id}" is done per product: add --product <owner/name>\n`
+          : `"${step.id}" is a machine step: leave out --product\n`,
+      );
+      return 2;
+    }
     const state = readState();
-    state.confirmed[step.id] = process.env.FACTORY_NOW || new Date().toISOString();
+    state.confirmed[confirmKey(step.id, product)] =
+      process.env.FACTORY_NOW || new Date().toISOString();
     mkdirSync(dirname(stateFile()), { recursive: true });
     writeFileSync(stateFile(), `${JSON.stringify(state, null, 2)}\n`);
-    process.stdout.write(`✅ ${step.id} confirmed\n`);
+    process.stdout.write(`✅ ${step.id} confirmed${product ? ` for ${product}` : ''}\n`);
     return 0;
   }
 
-  const product = values.product;
-  if (product !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(product)) {
-    process.stderr.write(`--product must be owner/name\n${USAGE}\n`);
-    return 2;
-  }
   const platforms = values.platforms ? values.platforms.split(',').map((p) => p.trim()) : undefined;
   const selected = selectSteps(steps, {
     scope: product ? 'product' : 'machine',
     ...(platforms ? { platforms } : {}),
-    values: { repo: product ?? '', pluginRoot: PLUGIN_ROOT.replace(/\\/g, '/').replace(/\/$/, '') },
+    values: {
+      repo: product ?? '',
+      name: product?.split('/')[1] ?? '',
+      pluginRoot: PLUGIN_ROOT.replace(/\\/g, '/').replace(/\/$/, ''),
+    },
   });
   const exec = defaultExec();
-  const { confirmed } = readState();
+  const state = readState();
+  // Only this product's confirmations (or only machine ones), under their plain step ids.
+  /** @type {Record<string, string>} */
+  const confirmed = {};
+  for (const step of selected) {
+    const at = state.confirmed[confirmKey(step.id, product)];
+    if (at) confirmed[step.id] = at;
+  }
   const results = selected.map((step) => checkStep(step, { exec, confirmed }));
   const done = allDone(results);
 
@@ -99,7 +127,7 @@ function main(argv) {
     process.stdout.write(`${JSON.stringify({ done, steps: out }, null, 2)}\n`);
   } else {
     const title = product ? `Setup for ${product}` : 'Setup for this machine';
-    process.stdout.write(`${title}\n\n${formatResults(results)}\n\n`);
+    process.stdout.write(`${title}\n\n${formatResults(results, product ? { product } : {})}\n\n`);
     process.stdout.write(
       done
         ? 'Result: all done.\n'

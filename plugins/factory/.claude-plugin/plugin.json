@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Takes a web product from idea to production with two human gates: merge the spec PR, merge the release PR.",
   "author": { "name": "bjdealey" },
   "homepage": "https://github.com/bjdealey/factory",

@@ -1,0 +1,26 @@
+{
+  "$schema": "../../schemas/contract.schema.json",
+  "platform": "web",
+  "skill": "ship-web",
+  "preview": {
+    "runner": "agent",
+    "run": ["node", "${CLAUDE_PLUGIN_ROOT}/bin/preview-web.mjs", "--sha", "<sha>"],
+    "waitMinutes": 15
+  },
+  "release": {
+    "runner": "github-actions",
+    "workflow": ".github/workflows/release.yml",
+    "job": "release-web",
+    "environment": "production",
+    "trigger": "a push to main: your merge of the release PR (Gate 2) or a hotfix"
+  },
+  "smoke": {
+    "runner": "release-job-or-agent",
+    "run": ["node", "scripts/smoke-web.mjs", "<url>", "<sha>"]
+  },
+  "rollback": {
+    "automatic": "release.yml redeploys the previous tag when the smoke check fails, then opens an issue",
+    "manual": ["gh", "workflow", "run", "release.yml", "-f", "ref=<tag>"],
+    "who": "you"
+  }
+}

@@ -314,7 +314,7 @@ function main(argv) {
     const steps = selectSteps(allSteps(), {
       scope: 'product',
       platforms,
-      values: { repo, pluginRoot: root },
+      values: { repo, name: repo.split('/')[1] ?? '', pluginRoot: root },
     });
     const exec = defaultExec(env);
     say('');
@@ -324,7 +324,12 @@ function main(argv) {
     say(`  node "${root}/bin/protect-repo.mjs" ${repo}`);
     say('');
     say(`Setup checklist for ${repo}:`);
-    say(formatResults(steps.map((s) => checkStep(s, { exec }))));
+    say(
+      formatResults(
+        steps.map((s) => checkStep(s, { exec })),
+        { product: repo },
+      ),
+    );
     say('');
     say(
       `Check it again any time: node "${root}/bin/setup-check.mjs" --product ${repo} --platforms ${platforms.join(',')}`,

@@ -1,0 +1,148 @@
+[
+  {
+    "id": "railway-staging",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "claude",
+    "do": "In the product repo, create the Railway project, its app service and a staging environment with a public domain, then save that domain as the repo's STAGING_URL variable. None of this touches production.",
+    "command": "railway init --name {{name}} && railway add --service app && railway environment new staging --duplicate production && railway domain --service app --environment staging && gh variable set STAGING_URL --repo {{repo}} --body https://<the staging domain>",
+    "verify": {
+      "run": ["gh", "variable", "get", "STAGING_URL", "--repo", "{{repo}}"],
+      "stdoutMatches": "^https://"
+    }
+  },
+  {
+    "id": "railway-github-staging",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "In the Railway dashboard, open the app service in the staging environment and connect it to {{repo}} on the develop branch, with automatic deploys on. Then check the app service in production has no GitHub trigger: production deploys only from release.yml.",
+    "link": "https://railway.com/dashboard"
+  },
+  {
+    "id": "staging-healthy",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "claude",
+    "do": "Staging answers /healthz once its first deploy from develop finishes (a few minutes after the GitHub connection).",
+    "verify": {
+      "run": ["node", "{{pluginRoot}}/bin/preview-web.mjs", "--repo", "{{repo}}", "--timeout", "0"]
+    }
+  },
+  {
+    "id": "production-url",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Give the app service a public domain in the production environment (Railway dashboard: app, then Settings, then Networking), then save it as the repo's PRODUCTION_URL variable. The release job smoke-tests this URL.",
+    "command": "gh variable set PRODUCTION_URL --repo {{repo}} --body https://<the production domain>",
+    "verify": {
+      "run": ["gh", "variable", "get", "PRODUCTION_URL", "--repo", "{{repo}}"],
+      "stdoutMatches": "^https://"
+    }
+  },
+  {
+    "id": "railway-token",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Create a Railway project token for the production environment only (project Settings, then Tokens), and store it as a secret of the production environment: gh asks you to paste it. Don't also set RAILWAY_API_TOKEN.",
+    "command": "gh secret set RAILWAY_TOKEN --env production --repo {{repo}}",
+    "verify": {
+      "run": [
+        "gh",
+        "secret",
+        "list",
+        "--env",
+        "production",
+        "--repo",
+        "{{repo}}",
+        "--json",
+        "name"
+      ],
+      "includes": { "field": "name", "values": ["RAILWAY_TOKEN"] }
+    }
+  },
+  {
+    "id": "sentry-project",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Create a Sentry project for this product (platform React: one project covers the web app and the API), then save its organization and project slugs as repo variables.",
+    "command": "gh variable set SENTRY_ORG --repo {{repo}} --body <organization slug> && gh variable set SENTRY_PROJECT --repo {{repo}} --body <project slug>",
+    "link": "https://sentry.io/",
+    "verify": {
+      "run": ["gh", "variable", "list", "--repo", "{{repo}}", "--json", "name"],
+      "includes": { "field": "name", "values": ["SENTRY_ORG", "SENTRY_PROJECT"] }
+    }
+  },
+  {
+    "id": "sentry-dsn",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "claude",
+    "do": "Ask the owner for the Sentry project's DSN (it isn't a secret), put it in sentry.config.json, and merge that into develop through a PR.",
+    "verify": {
+      "run": [
+        "gh",
+        "api",
+        "-H",
+        "Accept: application/vnd.github.raw+json",
+        "repos/{{repo}}/contents/sentry.config.json?ref=develop"
+      ],
+      "stdoutMatches": "\"dsn\":\\s*\"https://"
+    }
+  },
+  {
+    "id": "sentry-release-token",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Create a Sentry organization token (Settings, then Developer Settings, then Organization Tokens), which can create releases and upload source maps, and store it as a secret of the production environment.",
+    "command": "gh secret set SENTRY_AUTH_TOKEN --env production --repo {{repo}}",
+    "verify": {
+      "run": [
+        "gh",
+        "secret",
+        "list",
+        "--env",
+        "production",
+        "--repo",
+        "{{repo}}",
+        "--json",
+        "name"
+      ],
+      "includes": { "field": "name", "values": ["SENTRY_AUTH_TOKEN"] }
+    }
+  },
+  {
+    "id": "sentry-read-token",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) for Operate. Store it as a repo secret, and give the cloud environment Operate runs in the same value as its SENTRY_READ_TOKEN variable.",
+    "command": "gh secret set SENTRY_READ_TOKEN --repo {{repo}}",
+    "verify": {
+      "run": ["gh", "secret", "list", "--repo", "{{repo}}", "--json", "name"],
+      "includes": { "field": "name", "values": ["SENTRY_READ_TOKEN"] }
+    }
+  },
+  {
+    "id": "custom-domain",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "optional": true,
+    "do": "If you want one, point a custom domain at the production app service (Railway: app, then Settings, then Networking, then Custom Domain, and add the DNS records it shows), then set PRODUCTION_URL to it."
+  }
+]
