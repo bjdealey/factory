@@ -218,6 +218,14 @@ describe('readComments', () => {
       { body: 'y', author: 'b' },
     ]);
     assert.deepEqual(readComments(['z']), [{ body: 'z' }]);
+    assert.deepEqual(
+      readComments([[{ user: { login: 'a' }, body: '1' }], [{ user: { login: 'b' }, body: '2' }]]),
+      [
+        { body: '1', author: 'a' },
+        { body: '2', author: 'b' },
+      ],
+      'pages from gh api --paginate --slurp',
+    );
     assert.throws(() => readComments({ nope: true }), /comments must be a JSON list/);
   });
 });

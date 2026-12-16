@@ -216,13 +216,14 @@ export function parseEntry(body) {
 }
 
 /**
- * Comments as `gh issue view --json comments` prints them, as the REST API lists them, or as
- * plain strings.
+ * Comments as `gh issue view --json comments` prints them, as the REST API lists them (pages
+ * from `gh api --paginate --slurp` too), or as plain strings.
  * @param {any} json
  * @returns {Comment[]}
  */
 export function readComments(json) {
-  const list = Array.isArray(json) ? json : json?.comments;
+  const pages = Array.isArray(json) && json.length > 0 && json.every(Array.isArray);
+  const list = pages ? json.flat() : Array.isArray(json) ? json : json?.comments;
   if (!Array.isArray(list)) {
     throw new UsageError(
       'comments must be a JSON list, or {"comments": [...]} as `gh issue view --json comments` prints it',
