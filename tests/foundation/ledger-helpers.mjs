@@ -110,8 +110,8 @@ export function readJournal(dir) {
 
 /**
  * @param {string} dir
- * @returns {string[]} names of leftover temporary or lock files
+ * @returns {string[]} names of leftover temporary, lock or lock-breaking files
  */
 export function strayFiles(dir) {
-  return readdirSync(dir).filter((name) => name.endsWith('.tmp') || name.endsWith('.lock'));
+  return readdirSync(dir).filter((name) => /\.(tmp|lock|break)$/.test(name));
 }
