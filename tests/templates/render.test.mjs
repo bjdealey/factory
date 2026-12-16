@@ -247,9 +247,10 @@ async function freePort() {
   return address.port;
 }
 
-describe('rendered formatting', () => {
-  // The factory's own Prettier skips *.md and the templates, so this is the only check before CI's
-  // toolchain job that a rendered product passes its own `prettier --check .`.
+// The factory's own Prettier skips *.md and the templates, so this is the offline check that a
+// rendered product passes its own `prettier --check .`. The toolchain job runs that check for real
+// (and has no factory node_modules), so there it steps aside.
+describe('rendered formatting', { skip: process.env.FACTORY_TEST_TOOLCHAIN === '1' }, () => {
   it("every file a web + operate product formats passes the product's Prettier", async () => {
     const prettier = await import('prettier');
     const plan = planRender([COMMON, WEB, OPERATE], tmpdir(), VALUES, { overwrite: true });
