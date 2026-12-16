@@ -205,7 +205,7 @@ describe('templates/web', () => {
       'scripts/release-plan.mjs',
       'scripts/smoke-web.mjs',
       'e2e/smoke.spec.ts',
-      'railway.json',
+      '.railway/railway.ts',
       'sentry.config.json',
       '.github/workflows/release.yml',
     ]) {

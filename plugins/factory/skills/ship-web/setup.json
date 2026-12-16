@@ -22,6 +22,18 @@
     "link": "https://railway.com/dashboard"
   },
   {
+    "id": "railway-config-staging",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "claude",
+    "do": "In the product folder, apply .railway/railway.ts to staging: the app service's build, start, health check and pre-deploy commands, which Railway no longer reads from railway.json. It never touches variables. Checked from the product folder.",
+    "command": "railway config apply --environment staging --yes",
+    "verify": {
+      "run": ["railway", "config", "plan", "--environment", "staging", "--detailed-exit-code"]
+    }
+  },
+  {
     "id": "staging-healthy",
     "module": "ship-web",
     "scope": "product",
@@ -43,6 +55,18 @@
     "verify": {
       "run": ["gh", "variable", "get", "PRODUCTION_URL", "--repo", "{{repo}}"],
       "stdoutMatches": "^https://"
+    }
+  },
+  {
+    "id": "railway-config-production",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "who": "you",
+    "do": "In the product folder, in your own terminal, apply .railway/railway.ts to production: the same commands, and no source, because only release.yml deploys production. It deploys nothing and never touches variables. Claude can't do this one: the guard keeps it out of production. Checked from the product folder.",
+    "command": "railway config apply --environment production",
+    "verify": {
+      "run": ["railway", "config", "plan", "--environment", "production", "--detailed-exit-code"]
     }
   },
   {

@@ -7,7 +7,7 @@ budget estimate uses it to count agent calls, so apply it the same way every tim
 
 | Risk | The issue touches any of these |
 | --- | --- |
-| **high** | Auth or sessions (sign-in, tokens, cookies, permissions); payments or money; deleting data, or a database migration; a security boundary (input that reaches a shell, SQL, the file system or HTML; CORS; secrets; uploads); a public API change other code or users rely on; CI, release or deploy files (`.github/workflows/`, `railway.json`, `scripts/release*`) |
+| **high** | Auth or sessions (sign-in, tokens, cookies, permissions); payments or money; deleting data, or a database migration; a security boundary (input that reaches a shell, SQL, the file system or HTML; CORS; secrets; uploads); a public API change other code or users rely on; CI, release or deploy files (`.github/workflows/`, `.railway/`, `scripts/release*`) |
 | **medium** | A new module or package boundary; an external integration (a third-party API, webhook, email, storage); shared state (a store or context used across screens, a cache, a background job); a change to `packages/shared` that both apps import |
 | **low** | UI and copy inside one screen or component; isolated logic covered by its own tests; docs; test-only changes |
 
