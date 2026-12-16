@@ -12,6 +12,7 @@ on:
       - 'plugins/factory/skills/**'
       - 'plugins/factory/bin/**'
       - 'plugins/factory/hooks/**'
+      - 'plugins/factory/agents/**'
       - 'plugins/factory/evals/**'
       - '.github/workflows/plugin-evals.yml'
   workflow_dispatch:

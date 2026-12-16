@@ -1,0 +1,43 @@
+# The spec PR
+
+- **Branch** `factory/spec`, base `main`, label `factory:spec`, title
+  `Spec: <product title> V<n>`.
+- **Files:** `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`,
+  `docs/adr/*.md` and `tasks/plan.md`. Nothing else: the release workflow ignores these paths,
+  so merging it deploys nothing.
+
+## Body
+
+Fill in every `<…>`. Keep the section order and headings: `/factory:resume` and the evals read
+them.
+
+```markdown
+**Merging this PR is Gate 1.** It approves the spec, the plan and the issues below. The build
+then starts by itself and runs until the release PR (Gate 2).
+
+## Intent
+<five lines from spec/INTENT.md: outcome, user, success, constraint, out of scope>
+
+## Issues
+<the `table` that create-issues printed>
+
+## Known risks
+<each doubt-review finding you didn't fix: what it is, and why it's acceptable for V1.
+"None." if every finding was fixed>
+
+## Budget
+<the `markdown` that budget.mjs printed>
+
+## Deferred
+<what's left for later milestones, one line each, from SPEC.md's "Out of scope". Mobile and
+desktop requests go here in Milestone 1>
+
+## How to review
+- Comment on this PR to change anything: the factory applies it here and waits again.
+- Merge it to approve. Close it to stop, and say what to change.
+```
+
+## Replying on the PR
+
+Every comment Claude posts on the spec PR ends with `<!-- factory:reply -->`. `wait-pr.mjs`
+skips comments carrying it, so Claude's own replies (posted from your account) never wake it.

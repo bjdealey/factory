@@ -3,7 +3,8 @@
 `claude plugin eval` cases for the factory's own skills: one `status-<state>` and one
 `resume-<state>` case for each ledger fixture in `tests/fixtures/ledgers/`, and `setup-missing`,
 which runs `/factory:setup` on a machine with steps left to do (no Railway CLI, nothing confirmed)
-and checks it reports them with a fix and changes nothing. Each case's
+and checks it reports them with a fix and changes nothing, and `planner-risk`, which has the
+planner agent label ten issues with the risk rubric and checks each label. Each scaffolded case's
 `scaffold.sh` copies its `ledger.json` (a copy of that fixture, checked by
 `tests/foundation/evals.test.mjs`) into the eval workspace.
 

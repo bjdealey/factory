@@ -1,0 +1,59 @@
+# The plan JSON
+
+The planner writes the task list as JSON, not as issues: `bin/create-issues.mjs` checks it and
+creates the issues. The schema is `schemas/plan.schema.json`; the issue body it becomes is
+described in `schemas/task-issue.md`.
+
+```json
+{
+  "issues": [
+    {
+      "key": "compiler-parse",
+      "title": "Parse a component file into the screen model",
+      "goal": "A .tsx component file becomes a ScreenModel the editor can render.",
+      "acceptance": [
+        "parse() returns a ScreenModel for each fixture in tests/fixtures/components",
+        "a file with a syntax error returns a ParseError naming the line"
+      ],
+      "verify": "pnpm --filter web test -- src/compiler/parse.test.ts",
+      "likelyFiles": ["apps/web/src/compiler/parse.ts", "apps/web/src/compiler/parse.test.ts"],
+      "spec": "spec/SPEC.md#compiler-input",
+      "dependsOn": ["screen-model"],
+      "risk": "medium",
+      "riskReason": "new compiler module",
+      "areas": ["web"]
+    }
+  ]
+}
+```
+
+## Rules for each issue
+
+- **key:** lowercase words joined by hyphens, unique in the plan. `dependsOn` lists keys.
+- **One vertical slice:** something a user or another issue can use when it's done. Never "all
+  the models", then "all the endpoints".
+- **Small:** at most 5 likely files, one focused session. Over that, split it. An issue whose
+  title needs "and" is usually two.
+- **Acceptance:** 1–5 statements a test or a person can check. No "works well", "is clean".
+- **Verify:** the one command that proves it, scoped to the issue's tests, using the product's
+  scripts (`pnpm --filter <app> test -- <file>`, `pnpm e2e -- <spec>`).
+- **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
+  an anchor.
+- **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.
+- **areas:** `web`, `api` and/or `shared`, from the likely files' folders.
+
+## Order
+
+List issues in the order you'd build them. `create-issues` keeps that order wherever the
+dependencies allow, and refuses a plan whose dependencies form a cycle.
+
+Put the riskiest slice early (fail fast), and the first issue should leave a deployable app: the
+template already runs, so start from it.
+
+## Checking it
+
+```bash
+node "<plugin>/bin/create-issues.mjs" --plan .factory/plan.json --check
+```
+
+`<plugin>` is the factory plugin's folder. Exit 0 prints the build order. Exit 1 prints `problems`: fix each one and check again.
