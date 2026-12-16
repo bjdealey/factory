@@ -84,6 +84,16 @@ describe('status', () => {
     });
   }
 
+  test('"operate": released and recorded, so nobody needs to do anything', () => {
+    const ledger = JSON.parse(readFileSync(join(LEDGERS, 'released.json'), 'utf8'));
+    const json = JSON.parse(
+      status(project({ ...ledger, stage: 'operate' }), ['--json', '--offline']).stdout,
+    );
+    assert.equal(json.stage, 'operate');
+    assert.equal(json.next.who, 'nobody');
+    assert.match(json.next.text, /^Released v0\.1\.0\./);
+  });
+
   test('while blocked, names the command resume retries once the cause is fixed', () => {
     const blocked = JSON.parse(status(project('blocked'), ['--json', '--offline']).stdout);
     assert.equal(blocked.stage, 'blocked');

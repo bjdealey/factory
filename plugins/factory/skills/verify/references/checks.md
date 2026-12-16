@@ -1,0 +1,34 @@
+# Verify's checks
+
+`workflows/verify.js` runs these in parallel against the staging deployment of `develop` HEAD.
+Each returns findings in the shape of `schemas/verify-findings.schema.json`:
+`{blocking, warnings, evidence}`. A check whose agent dies is asked once more; if it dies again,
+the run is incomplete and Verify blocks rather than release unchecked.
+
+| Check                                                          | Agent (model)                 | Skills                                                                                                                               | What blocks the release                                                                                                   |
+| -------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `e2e`                                                          | `factory:tester` (Sonnet)     | `factory:webapp-testing`                                                                                                             | Any failure of the full Playwright suite run against staging (`E2E_BASE_URL=<staging> pnpm e2e`)                          |
+| `browser-sweep`                                                | `factory:tester` (Sonnet)     | Playwright capture by default; `agent-skills:browser-testing-with-devtools` when the repo's `.mcp.json` configures `chrome-devtools` | A console error or failed request on a key page in `spec/SPEC.md`; LCP over the `CONSTRAINTS.md` budget                   |
+| `observability`                                                | `factory:tester` (Haiku)      | `agent-skills:observability-and-instrumentation`                                                                                     | No Sentry release for the SHA; a staging test event without a readable stack trace; a new feature with no error reporting |
+| `migrations` (only when migrations changed since the last tag) | `factory:release-lead` (Opus) | `agent-skills:deprecation-and-migration`                                                                                             | A migration that isn't expand/contract, so rolling back wouldn't be safe                                                  |
+| `security-performance`                                         | `factory:release-lead` (Opus) | `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, `pnpm audit --prod`                                  | A high or critical vulnerability; a `CONSTRAINTS.md` budget exceeded                                                      |
+| `docs`                                                         | `factory:tester` (Haiku)      | `agent-skills:documentation-and-adrs`                                                                                                | README run instructions that don't work; an ADR the code contradicts                                                      |
+
+## Weighing findings
+
+- **Blocking, `fixBy: "build"`:** a code change fixes it. It becomes a `found-in-verify` issue
+  ([fix-loop.md](fix-loop.md)).
+- **Blocking, `fixBy: "you"`:** only the user can fix it: a missing Sentry project, token,
+  variable or Railway setting. Verify blocks with the finding's `fix` as the action.
+- **Warnings** never block. Every one is listed in the dossier.
+- **Evidence** is what was run and seen, with links. It goes in the dossier's Evidence section.
+
+Nothing a check reports may contain a secret, personal data, or the text of a Sentry event: the
+issues and the release PR are public.
+
+## After the checks pass
+
+The release lead runs `bin/release-version.mjs --write` on a `chore/release-v<x>` branch, opens
+a PR into `develop`, waits for its checks and merges it: `package.json` and `CHANGELOG.md` carry
+the version `release.yml` will tag. If that PR can't merge, Verify blocks instead of opening the
+release PR.

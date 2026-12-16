@@ -44,41 +44,60 @@ function inlineSchema(name, path) {
 }
 
 /**
- * build.js as it should be: its generated block rewritten, the whole file formatted.
+ * What each workflow script carries: schemas as constants, modules without `export`.
+ * @type {Record<string, (() => string)[]>}
+ */
+const PARTS = {
+  'workflows/build.js': [
+    () => inlineSchema('REVIEW_SCHEMA', 'schemas/review-findings.schema.json'),
+    () => inlineModule('bin/lib/waves.mjs'),
+  ],
+  'workflows/verify.js': [
+    () => inlineSchema('VERIFY_SCHEMA', 'schemas/verify-findings.schema.json'),
+  ],
+};
+export const WORKFLOWS = Object.keys(PARTS).map((path) => `${PLUGIN}${path}`);
+
+/**
+ * A workflow script as it should be: its generated block rewritten, the whole file formatted.
+ * @param {string} file the script's absolute path
  * @param {string} current the file as it is
  */
-export async function generateBuild(current) {
+export async function generate(file, current) {
+  const path = file.slice(PLUGIN.length).replace(/\\/g, '/');
+  const parts = PARTS[path];
+  if (!parts) throw new Error(`${path} isn't a workflow this script knows`);
   const text = current.replace(/\r\n/g, '\n');
   const start = text.indexOf(START);
   const end = text.indexOf(END);
-  if (start < 0 || end < start) throw new Error('build.js lost its generated-block markers');
-  const block = [
-    START,
-    inlineSchema('REVIEW_SCHEMA', 'schemas/review-findings.schema.json'),
-    '',
-    inlineModule('bin/lib/waves.mjs'),
-    END,
-  ].join('\n');
+  if (start < 0 || end < start) throw new Error(`${path} lost its generated-block markers`);
+  const block = [START, parts.map((part) => part()).join('\n\n'), END].join('\n');
   const next = text.slice(0, start) + block + text.slice(end + END.length);
-  const options = (await prettier.resolveConfig(BUILD_JS)) ?? {};
-  return prettier.format(next, { ...options, filepath: BUILD_JS });
+  const options = (await prettier.resolveConfig(file)) ?? {};
+  return prettier.format(next, { ...options, filepath: file });
 }
+
+/** @param {string} current */
+export const generateBuild = (current) => generate(BUILD_JS, current);
 
 async function main() {
   const check = process.argv.includes('--check');
-  const current = readFileSync(BUILD_JS, 'utf8');
-  const next = await generateBuild(current);
-  if (next === current.replace(/\r\n/g, '\n')) {
-    process.stdout.write('workflows/build.js is up to date\n');
-    return 0;
+  let stale = 0;
+  for (const file of WORKFLOWS) {
+    const name = file.slice(PLUGIN.length);
+    const current = readFileSync(file, 'utf8');
+    const next = await generate(file, current);
+    if (next === current.replace(/\r\n/g, '\n')) {
+      process.stdout.write(`${name} is up to date\n`);
+    } else if (check) {
+      process.stderr.write(`${name} is out of date: run \`npm run workflows\`\n`);
+      stale += 1;
+    } else {
+      writeFileSync(file, next);
+      process.stdout.write(`rewrote ${name}\n`);
+    }
   }
-  if (check) {
-    process.stderr.write('workflows/build.js is out of date: run `npm run workflows`\n');
-    return 1;
-  }
-  writeFileSync(BUILD_JS, next);
-  process.stdout.write('rewrote workflows/build.js\n');
-  return 0;
+  return stale ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,0 +1,106 @@
+// @ts-check
+// T45: the verify skill and its references say the same things as the scripts they run.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
+const read = (/** @type {string} */ path) =>
+  readFileSync(`${PLUGIN}${path}`, 'utf8').replace(/\r\n/g, '\n');
+const SKILL = read('skills/verify/SKILL.md');
+const FRONT = /^---\n([\s\S]*?)\n---\n/.exec(SKILL)?.[1] ?? '';
+const TOOLS = (/^allowed-tools: (.*)$/m.exec(FRONT)?.[1] ?? '').split(/,\s*/);
+
+describe('the verify skill', () => {
+  it('is named verify and says it never asks anything', () => {
+    assert.match(FRONT, /^name: verify$/m);
+    assert.match(FRONT, /Never asks anything/);
+    assert.match(SKILL, /never asks the user a question/);
+  });
+
+  it('cannot merge, run a workflow on GitHub, or push', () => {
+    for (const tool of TOOLS) {
+      assert.doesNotMatch(
+        tool,
+        /gh pr merge|gh workflow|gh run rerun|git push|Bash\(gh:|Bash\(\*/,
+        tool,
+      );
+    }
+    assert.ok(TOOLS.includes('Workflow'));
+    assert.ok(TOOLS.includes('Bash(node:*)'));
+  });
+
+  it('runs every script it names, and each exists', () => {
+    const scripts = [...SKILL.matchAll(/bin\/([\w-]+\.mjs)/g)].map((m) => m[1]);
+    for (const script of [
+      'verify-plan.mjs',
+      'ledger.mjs',
+      'fix-loop.mjs',
+      'dossier.mjs',
+      'wait-pr.mjs',
+      'release-watch.mjs',
+    ]) {
+      assert.ok(scripts.includes(script), `the skill runs ${script}`);
+    }
+    for (const script of new Set(scripts)) {
+      assert.ok(existsSync(`${PLUGIN}bin/${script}`), `bin/${script} exists`);
+    }
+  });
+
+  it('handles every next step verify-plan and fix-loop can print', () => {
+    for (const next of ['verify', 'build', 'gate2', 'watch', 'nothing', 'blocked']) {
+      assert.match(SKILL, new RegExp(`\\| \`${next}\` +\\|`), `verify-plan next: ${next}`);
+    }
+    for (const next of ['release', 'fix', 'blocked']) {
+      assert.match(SKILL, new RegExp(`\\| \`${next}\` +\\|`), `fix-loop next: ${next}`);
+    }
+    for (const outcome of ['released', 'timeout']) {
+      assert.match(SKILL, new RegExp(`\\| \`${outcome}\``), `release-watch outcome: ${outcome}`);
+    }
+    assert.match(SKILL, /`rolled-back`, `failed`/);
+    for (const event of ['merged', 'closed', 'comment']) {
+      assert.match(SKILL, new RegExp(`\\| \`${event}\` +\\|`), `wait-pr event: ${event}`);
+    }
+  });
+
+  it('launches the factory:verify workflow and runs the long waits in the background', () => {
+    assert.match(SKILL, /`name: "factory:verify"`/);
+    assert.match(SKILL, /Run this \*\*in the background\*\*/);
+    assert.equal((SKILL.match(/as a \*\*background\*\* shell command/g) ?? []).length, 2);
+    assert.match(SKILL, /never run or re-run `release\.yml`/);
+    assert.match(SKILL, /<!-- factory:reply -->/);
+  });
+
+  it('links its three references, which exist', () => {
+    for (const ref of ['checks.md', 'fix-loop.md', 'dossier.md']) {
+      assert.match(SKILL, new RegExp(`\\(references/${ref.replace('.', '\\.')}\\)`));
+      assert.ok(existsSync(`${PLUGIN}skills/verify/references/${ref}`), ref);
+    }
+  });
+
+  it('checks.md lists the checks verify.js runs, with their agents and models', () => {
+    const checks = read('skills/verify/references/checks.md');
+    const workflow = read('workflows/verify.js');
+    for (const id of [
+      'e2e',
+      'browser-sweep',
+      'observability',
+      'migrations',
+      'security-performance',
+      'docs',
+    ]) {
+      assert.match(workflow, new RegExp(`id: '${id}'`), `verify.js runs ${id}`);
+      assert.match(checks, new RegExp(`\\| \`${id}\``), `checks.md lists ${id}`);
+    }
+    assert.match(checks, /`factory:tester` \(Haiku\)/);
+    assert.match(checks, /`factory:release-lead` \(Opus\)/);
+  });
+
+  it('Build hands off to it, and Verify hands back to Build for fixes', () => {
+    const build = read('skills/build/SKILL.md');
+    assert.match(build, /invoke `factory:verify` with the Skill tool/);
+    assert.doesNotMatch(build, /arrives with task T45/);
+    assert.match(SKILL, /`ledger set-stage build`, then invoke `factory:build`/);
+  });
+});

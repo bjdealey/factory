@@ -306,7 +306,7 @@ function main(argv) {
  * @param {string} repo
  * @returns {Probe}
  */
-function guardProbe(repo) {
+export function guardProbe(repo) {
   const git = (/** @type {string[]} */ args) => spawnSync('git', args, { encoding: 'utf8' });
   const top = git(['rev-parse', '--show-toplevel']);
   if (top.status !== 0) return { ok: false, detail: "this folder isn't a git checkout" };
@@ -334,7 +334,7 @@ function guardProbe(repo) {
  * @param {string} failure
  * @returns {Probe}
  */
-function probe([script, ...args], failure) {
+export function probe([script, ...args], failure) {
   const result = spawnSync(process.execPath, [join(BIN, script), ...args], { encoding: 'utf8' });
   return result.status === 0
     ? { ok: true, detail: `${script.replace('.mjs', '')} passed` }

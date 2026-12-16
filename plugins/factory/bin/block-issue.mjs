@@ -4,13 +4,10 @@
 // factory:blocked, say why and what unblocks it, turn its PR into a draft, and record it in the
 // ledger. The build workflow runs it when an issue runs out of attempts; /factory:build runs it
 // again for any block the workflow couldn't record. Safe to run twice.
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
-import { resolveFactoryDir } from './lib/paths.mjs';
+import { recordIssue } from './lib/ledger-cli.mjs';
 
 const USAGE = `usage: node block-issue.mjs <issue> --phase <implement|review|ci> --reason "<why>" --action "<what unblocks it>" [--pr <n>] [--repo <owner/name>]
   Prints JSON: {ok, issue, pr, done: [...], warnings}.
@@ -126,28 +123,11 @@ function main(argv) {
     return err instanceof GitHubUnavailableError ? 4 : 1;
   }
 
-  const ledgerWarning = recordInLedger(issue, pr);
+  const ledgerWarning = recordIssue(issue, 'blocked', pr);
   if (ledgerWarning) warnings.push(ledgerWarning);
   else done.push('recorded in the ledger');
   process.stdout.write(`${JSON.stringify({ ok: true, issue, pr, done, warnings }, null, 2)}\n`);
   return 0;
-}
-
-/**
- * `ledger issue <n> blocked`, when this repo has a ledger. A failure is a warning: GitHub is the
- * source of truth and `ledger rebuild` reads the label back.
- * @param {number} issue
- * @param {number} pr
- * @returns {string | null}
- */
-function recordInLedger(issue, pr) {
-  if (!existsSync(join(resolveFactoryDir(), 'ledger.json')))
-    return 'no ledger here, so only GitHub was updated';
-  const ledger = join(dirname(fileURLToPath(import.meta.url)), 'ledger.mjs');
-  const args = [ledger, 'issue', String(issue), 'blocked', ...(pr ? ['--pr', String(pr)] : [])];
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
-  if (result.status === 0) return null;
-  return `the ledger wasn't updated (${(result.stderr || '').trim().split('\n')[0]}); run \`ledger rebuild\` later`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

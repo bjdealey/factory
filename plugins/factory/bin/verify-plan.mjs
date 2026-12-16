@@ -1,0 +1,450 @@
+#!/usr/bin/env node
+// @ts-check
+// /factory:verify step 1 (SPEC-verify, Preconditions): reads the ledger and GitHub, then decides
+// what Verify does next, and for a run prints the verify workflow's args. It waits, without
+// spending model tokens, for ci on develop HEAD to finish and for staging to run it (up to 15
+// minutes), so run it as a background shell command. It changes nothing.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { guardProbe, probe } from './build-plan.mjs';
+import { currentLoop } from './lib/fix-loop.mjs';
+import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { resolveFactoryDir } from './lib/paths.mjs';
+import { sleepSync } from './lib/sleep.mjs';
+
+const BIN = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = join(BIN, '..');
+
+const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--interval <seconds>]
+  --ci-timeout  how long to wait for ci on develop HEAD (default 30)
+  --interval    seconds between reads while waiting (default 30)
+Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIssues}.
+  next: verify  run the verify workflow with args
+        build   factory:ready or in-progress issues are left: run /factory:build first
+        gate2   the release PR is open and describes develop HEAD: wait for Gate 2
+        watch   the release PR merged but its release isn't recorded: watch release.yml
+        nothing develop has nothing main lacks
+        blocked a check failed: each failing check has a fix
+exit codes: 0 decided, 1 blocked, 2 bad usage, 4 GitHub unreachable`;
+
+const MIGRATIONS = /(^|\/)(migrations?|drizzle|prisma\/migrations)\//;
+const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
+
+/**
+ * @typedef {{ ok: boolean, detail: string }} Probe
+ * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string }} GhRun
+ * @typedef {{ number: number, title: string, labels: { name: string }[] }} GhIssue
+ *
+ * @typedef {object} Facts
+ * @property {string} repo
+ * @property {string[]} platforms
+ * @property {{ state: string, pr: number | null, at: string | null } | null} gate1
+ * @property {string} stage the ledger's stage
+ * @property {{ pr: number, merged: boolean } | null} gate2 the ledger's release PR, and whether it merged
+ * @property {Probe} guard
+ * @property {{ number: number, url: string, body: string } | null} releasePr open, develop → main
+ * @property {string} developSha
+ * @property {number} ahead commits develop has that main lacks
+ * @property {number} mainAhead commits main has that develop lacks
+ * @property {GhIssue[]} openTasks open factory:task issues
+ * @property {{ body: string, createdAt: string }[]} found every found-in-verify issue
+ * @property {string} previousTag
+ * @property {string[]} changedSinceTag files changed on develop since previousTag (or main)
+ * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
+ * @property {Probe} skills
+ * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
+ * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ *
+ * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
+ */
+
+/** Facts not read yet: assess stops at the guard before it needs any of them. @type {Facts} */
+const UNREAD = {
+  repo: '',
+  platforms: [],
+  stage: '',
+  gate1: null,
+  gate2: null,
+  guard: { ok: false, detail: '' },
+  releasePr: null,
+  developSha: '',
+  ahead: 0,
+  mainAhead: 0,
+  openTasks: [],
+  found: [],
+  previousTag: '',
+  changedSinceTag: [],
+  devtools: false,
+  skills: { ok: false, detail: '' },
+  ci: undefined,
+  preview: undefined,
+};
+
+/** @param {GhIssue} issue @param {string} label */
+const has = (issue, label) => issue.labels.some((l) => l.name === label);
+
+/**
+ * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', which
+ * means: read them (that waits), then assess again.
+ * @param {Facts} facts
+ * @param {{ plugin: string }} options
+ */
+export function assess(facts, { plugin }) {
+  const repo = facts.repo;
+  /** @type {Check[]} */
+  const checks = [];
+  /** @param {string} id @param {boolean} ok @param {string} detail @param {string} fix */
+  const check = (id, ok, detail, fix) => {
+    checks.push({ id, ok, detail, fix: ok ? '' : fix });
+    return ok;
+  };
+  const blockedIssues = facts.openTasks
+    .filter((i) => has(i, 'factory:blocked'))
+    .map((i) => ({ number: i.number, title: i.title }));
+  const buildIssues = facts.openTasks
+    .filter((i) => has(i, 'factory:ready') || has(i, 'factory:in-progress'))
+    .filter((i) => !has(i, 'factory:blocked'))
+    .map((i) => ({ number: i.number, title: i.title }));
+  const base = {
+    checks,
+    args: null,
+    releasePr: facts.releasePr?.number ?? null,
+    buildIssues,
+    blockedIssues,
+  };
+  /** @param {string} next @param {string} detail */
+  const decided = (next, detail) => ({ ok: next !== 'blocked', next, detail, ...base });
+  const failed = () => {
+    const first = checks.find((c) => !c.ok);
+    return decided('blocked', first ? `${first.detail}: ${first.fix}` : 'a check failed');
+  };
+
+  const guarded = check(
+    'guard',
+    facts.guard.ok,
+    facts.guard.detail,
+    'Open a new Claude Code session in the product folder and run /factory:verify there: the guard only loads in a session started inside the product repo.',
+  );
+  if (!guarded) return failed();
+  if (facts.gate2?.merged && (facts.stage === 'gate2' || facts.stage === 'released')) {
+    return {
+      ...decided('watch', `release PR #${facts.gate2.pr} merged; its release isn't recorded yet`),
+      releasePr: facts.gate2.pr,
+    };
+  }
+  if (facts.releasePr) {
+    const dossierSha = DOSSIER_SHA.exec(facts.releasePr.body)?.[1] ?? '';
+    if (dossierSha && facts.developSha.startsWith(dossierSha)) {
+      return decided(
+        'gate2',
+        `release PR #${facts.releasePr.number} is open and describes develop HEAD`,
+      );
+    }
+  }
+  const ready = [
+    check(
+      'gate1',
+      facts.gate1?.state === 'passed',
+      `gate 1 is ${facts.gate1?.state ?? 'not started'}`,
+      'Merge the spec PR (gate 1) first; /factory:start --wait picks it up.',
+    ),
+    check(
+      'blocked-issues',
+      blockedIssues.length === 0,
+      blockedIssues.length
+        ? `blocked: ${blockedIssues.map((i) => `#${i.number}`).join(', ')}`
+        : 'no blocked issues',
+      'Each blocked issue has a comment saying what to do; once it is done, run /factory:build.',
+    ),
+  ].every(Boolean);
+  if (!ready) return failed();
+  if (buildIssues.length) {
+    return decided(
+      'build',
+      `${buildIssues.length} issue(s) still to build: ${buildIssues.map((i) => `#${i.number}`).join(', ')}`,
+    );
+  }
+  if (facts.ahead === 0)
+    return decided('nothing', 'develop has nothing main lacks, so there is nothing to release');
+
+  const synced = check(
+    'develop-has-main',
+    facts.mainAhead === 0,
+    facts.mainAhead === 0
+      ? 'develop contains main'
+      : `main has ${facts.mainAhead} commit(s) develop lacks`,
+    'Merge main into develop: git fetch origin && git switch develop && git merge --no-edit origin/main && git push origin develop',
+  );
+  const skills = check(
+    'skills',
+    facts.skills.ok,
+    facts.skills.detail,
+    'Run /factory:doctor and install what it lists.',
+  );
+  if (!synced || !skills) return failed();
+  if (facts.ci === undefined || facts.preview === undefined) {
+    return { ...decided('read-deploy', 'read ci and staging'), ok: true };
+  }
+  const ci = facts.ci;
+  const green = check(
+    'develop-ci',
+    ci?.status === 'completed' && ci.conclusion === 'success',
+    ci
+      ? `ci on develop ${facts.developSha.slice(0, 7)}: ${ci.status === 'completed' ? ci.conclusion : `still ${ci.status}`} (${ci.url})`
+      : `ci never ran on develop ${facts.developSha.slice(0, 7)}`,
+    ci?.status === 'completed'
+      ? 'Fix develop until ci is green (a fix PR into develop), then run /factory:verify again.'
+      : 'Run /factory:verify again once ci on develop finishes.',
+  );
+  if (!green) return failed();
+  const web = facts.platforms.includes('web');
+  const preview = facts.preview;
+  const staged = check(
+    'staging',
+    !web || Boolean(preview?.ready),
+    !web
+      ? 'no web platform'
+      : preview?.ready
+        ? `staging runs ${facts.developSha.slice(0, 7)}`
+        : (preview?.detail ?? 'staging not read'),
+    `Staging isn't running develop HEAD: look at the staging deploy logs in Railway, fix the deploy, then run /factory:verify again.`,
+  );
+  if (!staged) return failed();
+
+  const migrations = facts.changedSinceTag.filter((file) => MIGRATIONS.test(file));
+  return {
+    ...decided('verify', 'every precondition holds'),
+    args: {
+      repo,
+      plugin,
+      stagingUrl: preview?.url ?? '',
+      sha: facts.developSha,
+      previousTag: facts.previousTag,
+      migrations,
+      devtools: facts.devtools,
+      loop: currentLoop(facts.found, facts.gate1?.at ?? null),
+      ciUrl: ci?.url ?? '',
+    },
+  };
+}
+
+/** @param {string[]} args */
+function git(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+
+/**
+ * Waits for the newest ci run on develop's HEAD to finish.
+ * @param {string} repo
+ * @param {string} sha
+ * @param {number} timeoutMs
+ * @param {number} intervalMs
+ * @returns {GhRun | null}
+ */
+function waitForCi(repo, sha, timeoutMs, intervalMs) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    /** @type {GhRun[]} */
+    const runs = ghJson([
+      'run',
+      'list',
+      '--repo',
+      repo,
+      '--branch',
+      'develop',
+      '--workflow',
+      'ci.yml',
+      '--limit',
+      '10',
+      '--json',
+      'databaseId,headSha,status,conclusion,url',
+    ]);
+    const run = runs.find((r) => r.headSha === sha) ?? null;
+    if ((run && run.status === 'completed') || Date.now() >= until) return run;
+    sleepSync(intervalMs);
+  }
+}
+
+/** @param {string} repo */
+function latestTag(repo) {
+  /** @type {{ tagName: string, isDraft: boolean, publishedAt: string }[]} */
+  const releases = ghJson([
+    'release',
+    'list',
+    '--repo',
+    repo,
+    '--limit',
+    '20',
+    '--json',
+    'tagName,isDraft,publishedAt',
+  ]);
+  return (
+    releases
+      .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName))
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]?.tagName ?? ''
+  );
+}
+
+/** @param {string[]} argv */
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        'ci-timeout': { type: 'string' },
+        interval: { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
+      strict: true,
+    }));
+  } catch (err) {
+    process.stderr.write(`${/** @type {Error} */ (err).message}\n${USAGE}\n`);
+    return 2;
+  }
+  const number = (/** @type {string | undefined} */ text, /** @type {number} */ fallback) =>
+    text === undefined ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
+  const ciTimeout = number(values['ci-timeout'], 30);
+  const interval = number(values.interval, 30);
+  if (values.help || Number.isNaN(ciTimeout) || Number.isNaN(interval)) {
+    process.stderr.write(`${USAGE}\n`);
+    return values.help ? 0 : 2;
+  }
+  const ledgerPath = join(resolveFactoryDir(), 'ledger.json');
+  if (!existsSync(ledgerPath)) {
+    const error =
+      'no factory ledger here: run /factory:verify in the product repo (or /factory:resume to rebuild the ledger)';
+    process.stdout.write(`${JSON.stringify({ ok: false, next: 'blocked', detail: error })}\n`);
+    return 1;
+  }
+  const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  const repo = String(ledger.repo);
+  const r = ['--repo', repo];
+  const plugin = PLUGIN_ROOT.replace(/[\\/]+$/, '');
+  const guard = guardProbe(repo);
+  if (!guard.ok) {
+    const result = assess({ ...UNREAD, repo, guard }, { plugin });
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    return 1;
+  }
+  try {
+    git(['fetch', '--quiet', '--tags', 'origin', 'main', 'develop']);
+    const developSha = git(['rev-parse', 'origin/develop']).trim();
+    const previousTag = latestTag(repo);
+    const mcp = existsSync('.mcp.json') ? readFileSync('.mcp.json', 'utf8') : '';
+    const [releasePr = null] = ghJson([
+      'pr',
+      'list',
+      ...r,
+      '--base',
+      'main',
+      '--head',
+      'develop',
+      '--state',
+      'open',
+      '--json',
+      'number,url,body',
+    ]);
+    /** @type {Facts} */
+    const facts = {
+      repo,
+      platforms: ledger.platforms ?? [],
+      gate1: ledger.gates?.gate1 ?? null,
+      stage: String(ledger.stage),
+      gate2: ledger.gates?.gate2?.pr
+        ? {
+            pr: ledger.gates.gate2.pr,
+            merged:
+              ghJson(['pr', 'view', String(ledger.gates.gate2.pr), ...r, '--json', 'state'])
+                .state === 'MERGED',
+          }
+        : null,
+      guard,
+      releasePr,
+      developSha,
+      ahead: Number(git(['rev-list', '--count', 'origin/main..origin/develop']).trim()),
+      mainAhead: Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim()),
+      openTasks: ghJson([
+        'issue',
+        'list',
+        ...r,
+        '--label',
+        'factory:task',
+        '--state',
+        'open',
+        '--limit',
+        '500',
+        '--json',
+        'number,title,labels',
+      ]),
+      found: ghJson([
+        'issue',
+        'list',
+        ...r,
+        '--label',
+        'factory:found-in-verify',
+        '--state',
+        'all',
+        '--limit',
+        '200',
+        '--json',
+        'body,createdAt',
+      ]),
+      previousTag,
+      changedSinceTag: git([
+        'diff',
+        '--name-only',
+        `${previousTag || 'origin/main'}...origin/develop`,
+      ])
+        .split('\n')
+        .filter(Boolean),
+      devtools: /"chrome-devtools"\s*:/.test(mcp),
+      skills: probe(['doctor.mjs', '--json'], 'doctor reported missing skills or tools'),
+      ci: undefined,
+      preview: undefined,
+    };
+    let result = assess(facts, { plugin });
+    if (result.next === 'read-deploy') {
+      facts.ci = waitForCi(repo, developSha, ciTimeout * 60_000, interval * 1000);
+      facts.preview = null;
+      if (facts.ci?.conclusion === 'success' && facts.platforms.includes('web')) {
+        const out = spawnSync(
+          process.execPath,
+          [
+            join(BIN, 'preview-web.mjs'),
+            '--sha',
+            developSha,
+            ...r,
+            '--interval',
+            String(Math.max(interval, 1)),
+          ],
+          { encoding: 'utf8' },
+        );
+        try {
+          facts.preview = JSON.parse(out.stdout);
+        } catch {
+          // No staging URL, GitHub unreachable or a bad URL: staging can't be checked, which needs you.
+          const why = (out.stderr || '').trim().split('\n')[0] || `exit ${out.status}`;
+          facts.preview = { url: '', ready: false, detail: `staging couldn't be checked (${why})` };
+        }
+      }
+      result = assess(facts, { plugin });
+    }
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    return result.next === 'blocked' ? 1 : 0;
+  } catch (err) {
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, next: 'blocked', detail: /** @type {Error} */ (err).message })}\n`,
+    );
+    return err instanceof GitHubUnavailableError ? 4 : 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

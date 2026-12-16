@@ -24,6 +24,7 @@ const USAGE = `usage: node ledger.mjs <command>
   issue <n> <state> [--pr <m>] [--attempt]
   run-start <workflow>                prints the run id
   run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
+  release <tag>                       a published release, e.g. v0.1.0; stage operate
   block "<reason>" [--issue <n>]
   unblock
   rebuild [--platforms <web,api,...>] [--new]
@@ -370,6 +371,18 @@ function main(argv) {
         (ledger, at) => void core.endRun(ledger, id, status, agentCalls, note, at),
       );
       print(`run ${id}: ${status}`);
+      return EXIT.ok;
+    }
+
+    case 'release': {
+      const [tag] = parse(rest, {}, 1).positionals;
+      const ledger = mutate(
+        paths,
+        'release',
+        { tag },
+        (current) => void core.setRelease(current, tag),
+      );
+      print(`released ${tag}; stage: ${ledger.stage}`);
       return EXIT.ok;
     }
 

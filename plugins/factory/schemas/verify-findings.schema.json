@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Verify findings",
+  "description": "What one Verify check returns (SPEC-verify, Phase A). A blocking finding stops the release: fixBy build becomes a found-in-verify issue for Build, fixBy you blocks the stage until you act. Evidence goes into the release dossier, and the repo is public, so none of it may hold secrets, personal data or Sentry event text. workflows/verify.js passes this schema to agent() verbatim, so it uses no $ref.",
+  "type": "object",
+  "required": ["blocking", "warnings", "evidence"],
+  "additionalProperties": false,
+  "properties": {
+    "blocking": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title", "problem", "fix", "fixBy", "risk", "area", "verify", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+          "problem": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "fix": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "fixBy": { "type": "string", "enum": ["build", "you"] },
+          "risk": { "type": "string", "enum": ["low", "medium", "high"] },
+          "area": { "type": "string", "enum": ["web", "api", "shared"] },
+          "verify": { "type": "string", "maxLength": 300 },
+          "files": { "type": "array", "maxItems": 5, "items": { "type": "string" } }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "detail", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "maxLength": 300 }
+        }
+      }
+    }
+  }
+}

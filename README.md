@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path,, `/factory:start`, which runs Define up to gate 1, and `/factory:build`, which builds every issue into `develop` after it. Verify and Operate aren't built yet: once Build finishes, it stops and says so.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, `/factory:start`, which runs Define up to gate 1, `/factory:build`, which builds every issue into `develop` after it, and `/factory:verify`, which checks `develop` on staging and opens the release PR (gate 2). Operate isn't built yet: after a release, the ledger reaches `operate` and stops there.
 
 ## Install
 
@@ -41,6 +41,12 @@ Merging the spec PR starts `/factory:build` in the same session, and from there 
 - the implementer fixes blocking findings, and a fixer agent gets CI green and merges it.
 
 An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it, its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A run never spends more than its agent-call budget (160 by default); when the budget runs out, the next `/factory:build` or `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
+
+## Verifying
+
+When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit, then the `factory:verify` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
+
+Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice. When everything passes, a release lead agent bumps the version and `CHANGELOG.md` through a PR into `develop`, and Verify opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
 
 ## Creating a product repo
 
