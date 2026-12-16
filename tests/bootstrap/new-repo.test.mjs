@@ -1,0 +1,256 @@
+// @ts-check
+// T25 and T26b: new-repo against stubbed gh and pnpm, with a local bare repo as the remote;
+// then installing, checking and updating the guard hooks.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  GUARD_DIR,
+  compareVersions,
+  hooksStatus,
+  installHooks,
+  readVersion,
+} from '../../plugins/factory/bin/lib/hooks.mjs';
+
+const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const stub = (/** @type {string} */ name) => fileURLToPath(new URL(name, import.meta.url));
+const LABELS = JSON.parse(
+  readFileSync(
+    new URL('../../plugins/factory/templates/common/labels.json', import.meta.url),
+    'utf8',
+  ),
+);
+
+/** A temp folder with an isolated git config, so the user's own settings can't leak in. */
+function sandbox() {
+  const root = mkdtempSync(join(tmpdir(), 'factory-new-repo-'));
+  const ghDir = join(root, 'gh');
+  mkdirSync(ghDir);
+  writeFileSync(join(root, 'gitconfig'), '[init]\n\tdefaultBranch = main\n');
+  /** @type {NodeJS.ProcessEnv} */
+  const env = {
+    ...process.env,
+    FACTORY_GH_BIN: stub('gh-stub.mjs'),
+    FACTORY_PNPM_BIN: stub('pnpm-stub.mjs'),
+    GH_STUB_DIR: ghDir,
+    GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    FACTORY_NOW: '2026-12-16T12:00:00.000Z',
+  };
+  delete env.FACTORY_DIR;
+  /** @param {string[]} args */
+  const newRepo = (args) =>
+    spawnSync(process.execPath, [join(BIN, 'new-repo.mjs'), ...args], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+    });
+  /** @param {string[]} args @param {string} cwd */
+  const git = (args, cwd) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  const calls = () =>
+    existsSync(join(ghDir, 'calls.log'))
+      ? readFileSync(join(ghDir, 'calls.log'), 'utf8')
+          .trim()
+          .split('\n')
+          .map((l) => JSON.parse(l))
+      : [];
+  return {
+    root,
+    ghDir,
+    env,
+    newRepo,
+    git,
+    calls,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+describe('new-repo', () => {
+  const box = sandbox();
+  const dir = join(box.root, 'demo-app');
+  /** @type {import('node:child_process').SpawnSyncReturns<string>} */
+  let run;
+  before(() => {
+    run = box.newRepo(['--name', 'demo-app', '--platforms', 'web,api', '--dir', dir]);
+  });
+  after(box.cleanup);
+
+  it('succeeds and says what to run next', () => {
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /✅ tester\/demo-app is ready/);
+    assert.match(run.stdout, /protect-repo\.mjs" tester\/demo-app\n/);
+    assert.match(run.stdout, /Setup checklist for tester\/demo-app:\n.*develop-branch/);
+  });
+
+  it('commits the rendered repo, the hooks and the lockfile, but not local state', () => {
+    const tracked = box.git(['ls-files'], dir).split('\n');
+    for (const f of [
+      '.gitignore',
+      'CLAUDE.md',
+      'package.json',
+      'pnpm-lock.yaml',
+      '.claude/settings.json',
+      '.factory/hooks/guard.mjs',
+      '.factory/hooks/VERSION',
+      '.github/workflows/ci.yml',
+    ]) {
+      assert.ok(tracked.includes(f), f);
+    }
+    assert.ok(!tracked.some((f) => /^\.factory\/(ledger|product)\.json$/.test(f)));
+    assert.ok(existsSync(join(dir, '.factory', 'product.json')));
+    assert.equal(box.git(['status', '--porcelain'], dir), '', 'nothing left uncommitted');
+  });
+
+  it('pushes main and develop at the same commit, as a no-reply author', () => {
+    const remote = join(box.ghDir, 'remote.git');
+    const main = box.git(['rev-parse', 'refs/heads/main'], remote);
+    assert.equal(box.git(['rev-parse', 'refs/heads/develop'], remote), main);
+    assert.equal(box.git(['log', '-1', '--format=%ae'], dir), '42+tester@users.noreply.github.com');
+    assert.equal(box.git(['rev-list', '--count', 'main'], dir), '1');
+  });
+
+  it('creates the repo public, and every label', () => {
+    const calls = box.calls();
+    const create = calls.find((a) => a[0] === 'repo' && a[1] === 'create');
+    assert.deepEqual(create?.slice(0, 4), ['repo', 'create', 'tester/demo-app', '--public']);
+    const labels = calls.filter((a) => a[0] === 'label' && a[1] === 'create').map((a) => a[2]);
+    assert.deepEqual(
+      labels,
+      LABELS.map((/** @type {{ name: string }} */ l) => l.name),
+    );
+  });
+
+  it('writes the ledger at stage define with the platforms', () => {
+    const ledger = JSON.parse(readFileSync(join(dir, '.factory', 'ledger.json'), 'utf8'));
+    assert.equal(ledger.stage, 'define');
+    assert.deepEqual(ledger.platforms, ['web', 'api']);
+    assert.equal(ledger.repo, 'tester/demo-app');
+  });
+
+  it('installs the hooks the plugin has', () => {
+    assert.equal(hooksStatus(dir).state, 'current');
+  });
+
+  it('refuses when the repo already exists, without touching the folder', () => {
+    const again = join(box.root, 'again');
+    const r = box.newRepo(['--name', 'demo-app', '--platforms', 'web', '--dir', again]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /tester\/demo-app already exists on GitHub/);
+    assert.ok(!existsSync(again));
+  });
+});
+
+describe('new-repo refuses', () => {
+  const box = sandbox();
+  after(box.cleanup);
+
+  it('bad arguments', () => {
+    for (const args of [
+      ['--platforms', 'web'],
+      ['--name', 'x'],
+      ['--name', 'x', '--platforms', 'web,tv'],
+      ['--name', 'Bad Name', '--platforms', 'web'],
+      ['--name', 'x', '--platforms', 'web', '--visibility', 'internal'],
+    ]) {
+      const r = box.newRepo(args);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.equal(box.calls().length, 0, 'nothing called before arguments are valid');
+    }
+  });
+
+  it('a folder that is not empty, or one inside another git repo', () => {
+    const full = join(box.root, 'full');
+    mkdirSync(full);
+    writeFileSync(join(full, 'x.txt'), 'x');
+    let r = box.newRepo(['--name', 'one', '--platforms', 'web', '--dir', full]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /isn't empty/);
+
+    const outer = join(box.root, 'outer');
+    mkdirSync(outer);
+    box.git(['init', '-q'], outer);
+    r = box.newRepo(['--name', 'two', '--platforms', 'web', '--dir', join(outer, 'two')]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /inside another git repo/);
+    assert.ok(!box.calls().some((a) => a[1] === 'create'), 'nothing created on GitHub');
+  });
+});
+
+describe('hooks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'factory-hooks-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  it('compares versions numerically', () => {
+    assert.ok(compareVersions('1.10.0', '1.9.0') > 0);
+    assert.ok(compareVersions('1.0', '1.0.1') < 0);
+    assert.equal(compareVersions('2.0.0', '2.0'), 0);
+  });
+
+  it('reports none, current, changed, behind and ahead', () => {
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    assert.equal(hooksStatus(repo).state, 'none');
+    assert.equal(installHooks(repo), readVersion(GUARD_DIR));
+    assert.equal(hooksStatus(repo).state, 'current');
+
+    const guard = join(repo, '.factory', 'hooks', 'guard.mjs');
+    writeFileSync(guard, readFileSync(guard, 'utf8').replace(/\n/g, '\r\n'));
+    assert.equal(hooksStatus(repo).state, 'current', 'line endings alone are not a change');
+    writeFileSync(guard, `${readFileSync(guard, 'utf8')}\n// edited\n`);
+    assert.equal(hooksStatus(repo).state, 'changed');
+
+    const version = join(repo, '.factory', 'hooks', 'VERSION');
+    writeFileSync(version, '0.9.0\n');
+    assert.equal(hooksStatus(repo).state, 'behind');
+    writeFileSync(version, '99.0.0\n');
+    assert.equal(hooksStatus(repo).state, 'ahead');
+  });
+
+  it('update-hooks brings a repo up to date, and says how to commit it', () => {
+    const repo = join(root, 'product');
+    mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    installHooks(repo);
+    writeFileSync(join(repo, '.factory', 'hooks', 'VERSION'), '0.1.0\n');
+    const run = (/** @type {string[]} */ args) =>
+      spawnSync(process.execPath, [join(BIN, 'update-hooks.mjs'), ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+    let r = run([]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stdout,
+      new RegExp(`0\\.1\\.0 → ${readVersion(GUARD_DIR)?.replace(/\./g, '\\.')}`),
+    );
+    assert.match(r.stdout, /git add \.factory\/hooks/);
+    assert.equal(hooksStatus(repo).state, 'current');
+    r = run([]);
+    assert.match(r.stdout, /already current/);
+    assert.equal(run(['--force']).status, 2);
+  });
+
+  it('doctor warns when a repo is behind', () => {
+    const repo = join(root, 'old');
+    mkdirSync(repo);
+    installHooks(repo);
+    writeFileSync(join(repo, '.factory', 'hooks', 'VERSION'), '0.1.0\n');
+    const r = spawnSync(process.execPath, [join(BIN, 'doctor.mjs'), '--json'], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: repo,
+        FACTORY_GH_BIN: stub('gh-stub.mjs'),
+        GH_STUB_DIR: root,
+      },
+    });
+    const out = JSON.parse(r.stdout);
+    assert.ok(out.warnings.some((/** @type {string} */ w) => /guard hooks are 0\.1\.0/.test(w)));
+    assert.ok(out.fixes.some((/** @type {string} */ f) => /update-hooks\.mjs/.test(f)));
+  });
+});

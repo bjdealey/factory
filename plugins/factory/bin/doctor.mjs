@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
 import { ghSucceeds } from './lib/gh.mjs';
+import { hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
 
 const USAGE = `usage: node doctor.mjs [--json]
@@ -55,6 +56,27 @@ function main(argv) {
     projectDir,
     pluginRoot: PLUGIN_ROOT,
   });
+  // A product repo's own copy of the guard (.factory/hooks): say if it's out of date.
+  const hooks = hooksStatus(projectDir);
+  const updateHooks = `run in your own terminal: node "${join(PLUGIN_ROOT, 'bin', 'update-hooks.mjs')}" "${projectDir}"`;
+  if (hooks.state === 'behind') {
+    warnings.push(`this repo's guard hooks are ${hooks.have}; the plugin has ${hooks.want}`);
+    fixes.push(updateHooks);
+  } else if (hooks.state === 'changed') {
+    warnings.push(`this repo's .factory/hooks differ from the plugin's guard ${hooks.want}`);
+    fixes.push(updateHooks);
+  } else if (hooks.state === 'ahead') {
+    notes.push(
+      `this repo's guard hooks (${hooks.have}) are newer than the plugin's (${hooks.want}): update the plugin`,
+    );
+  }
+  if (hooks.state !== 'none') {
+    checks.push({
+      name: 'hooks',
+      ok: true,
+      detail: `guard hooks ${hooks.have} in this repo (${hooks.state})`,
+    });
+  }
   const missing = results.filter((r) => r.status === 'missing' && r.needed === 'required');
   const healthy = checks.every((check) => check.ok) && missing.length === 0;
 

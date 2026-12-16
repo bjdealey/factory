@@ -132,6 +132,13 @@ function which(name, env) {
 export function defaultExec(env = process.env) {
   return (argv) => {
     const [name, ...args] = argv;
+    // Tests replace gh with a stub, as in lib/gh.mjs.
+    if (name === 'gh' && env.FACTORY_GH_BIN) {
+      const stub = env.FACTORY_GH_BIN;
+      const [cmd, pre] = /\.(c|m)?js$/.test(stub) ? [process.execPath, [stub]] : [stub, []];
+      const r = spawnSync(cmd, [...pre, ...args], { encoding: 'utf8', env, timeout: 30_000 });
+      return { status: r.status, stdout: `${r.stdout ?? ''}\n${r.stderr ?? ''}` };
+    }
     const file = which(name, env);
     if (!file) return { status: null, stdout: '', missing: true };
     /** @type {import('node:child_process').SpawnSyncOptionsWithStringEncoding} */
