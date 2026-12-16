@@ -1,0 +1,66 @@
+[
+  {
+    "number": 4,
+    "state": "CLOSED",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:ready"
+      }
+    ],
+    "closedByPullRequestsReferences": [
+      {
+        "number": 12
+      }
+    ]
+  },
+  {
+    "number": 5,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:in-progress"
+      }
+    ],
+    "closedByPullRequestsReferences": [
+      {
+        "number": 13
+      }
+    ]
+  },
+  {
+    "number": 6,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:ready"
+      }
+    ],
+    "closedByPullRequestsReferences": []
+  },
+  {
+    "number": 7,
+    "state": "OPEN",
+    "labels": [
+      {
+        "name": "factory:task"
+      },
+      {
+        "name": "factory:blocked"
+      }
+    ],
+    "closedByPullRequestsReferences": [
+      {
+        "number": 14
+      }
+    ]
+  }
+]

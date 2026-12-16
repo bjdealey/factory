@@ -1,0 +1,14 @@
+[
+  {
+    "number": 3,
+    "state": "OPEN",
+    "createdAt": "2026-12-10T10:00:00Z",
+    "mergedAt": null
+  },
+  {
+    "number": 2,
+    "state": "CLOSED",
+    "createdAt": "2026-12-09T15:00:00Z",
+    "mergedAt": null
+  }
+]

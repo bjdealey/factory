@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "product": "demo",
+  "repo": "octo/demo",
+  "platforms": ["web", "api"],
+  "stage": "build",
+  "gates": {
+    "gate1": {
+      "pr": 3,
+      "state": "passed",
+      "at": "2026-12-10T18:00:00Z"
+    }
+  },
+  "issues": [
+    {
+      "number": 4,
+      "state": "done",
+      "pr": 12,
+      "attempts": 0
+    },
+    {
+      "number": 5,
+      "state": "in-progress",
+      "pr": 13,
+      "attempts": 0
+    },
+    {
+      "number": 6,
+      "state": "ready",
+      "pr": null,
+      "attempts": 0
+    },
+    {
+      "number": 7,
+      "state": "blocked",
+      "pr": 14,
+      "attempts": 0
+    }
+  ],
+  "release": null,
+  "runs": [],
+  "blocked": null,
+  "updatedAt": "2026-12-16T12:00:00.000Z"
+}

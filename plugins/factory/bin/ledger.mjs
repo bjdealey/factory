@@ -5,12 +5,14 @@
 // and appended to .factory/runs.jsonl.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
+import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
 
 /** @typedef {import('./lib/ledger-core.mjs').Ledger} Ledger */
 
@@ -24,10 +26,13 @@ const USAGE = `usage: node ledger.mjs <command>
   run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
   block "<reason>" [--issue <n>]
   unblock
+  rebuild [--platforms <web,api,...>]  from GitHub, read-only; keeps runs and any block
   validate
-exit codes: 0 ok, 1 usage or state error, 3 schema violation, 5 ledger busy`;
+exit codes: 0 ok, 1 usage or state error, 3 schema violation, 4 GitHub unreachable,
+            5 ledger busy`;
 
-const EXIT = { ok: 0, usage: 1, schema: 3, busy: 5 };
+const EXIT = { ok: 0, usage: 1, schema: 3, github: 4, busy: 5 };
+const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 
 const SCHEMA = JSON.parse(
   readFileSync(new URL('../schemas/ledger.schema.json', import.meta.url), 'utf8'),
@@ -76,12 +81,27 @@ function print(text) {
  */
 function readLedger(path) {
   if (!existsSync(path)) {
-    throw new core.UsageError(`no ledger at ${path}; run \`ledger init\` for a new product`);
+    throw new core.UsageError(
+      `no ledger at ${path}; run \`ledger init\` for a new product, or \`ledger rebuild\` for one already on GitHub`,
+    );
   }
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch (err) {
     throw new SchemaViolation(`${path} is not valid JSON:`, [String(err)]);
+  }
+}
+
+/**
+ * The current ledger, or null if there is none or it can't be parsed (rebuild then replaces it).
+ * @param {string} path
+ * @returns {Ledger | null}
+ */
+function readLedgerOrNull(path) {
+  try {
+    return existsSync(path) ? readLedger(path) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -249,6 +269,30 @@ function main(argv) {
       return EXIT.ok;
     }
 
+    case 'rebuild': {
+      const { values } = parse(rest, { platforms: STRING }, 0);
+      const checkout = dirname(paths.dir);
+      const platforms =
+        typeof values.platforms === 'string'
+          ? values.platforms
+              .split(',')
+              .map((name) => name.trim())
+              .filter(Boolean)
+          : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
+      // Read GitHub before taking the lock: the network can be slow.
+      const github = fetchGitHubState((args) => ghJson(args, { cwd: checkout }));
+      mkdirSync(paths.dir, { recursive: true });
+      const ledger = withLock(paths.lock, () => {
+        const previous = readLedgerOrNull(paths.ledger);
+        const at = now();
+        const rebuilt = rebuildLedger(github, previous, { platforms, now: at });
+        commit(paths, rebuilt, 'rebuild', { issues: rebuilt.issues.length }, at);
+        return rebuilt;
+      });
+      print(`ledger rebuilt from GitHub: stage ${ledger.stage}, ${ledger.issues.length} issue(s)`);
+      return EXIT.ok;
+    }
+
     case 'validate': {
       parse(rest, {}, 0);
       const errors = core.validateLedger(SCHEMA, readLedger(paths.ledger));
@@ -359,6 +403,9 @@ try {
   } else if (err instanceof SchemaViolation) {
     process.stderr.write(`ledger: ${err.message}\n`);
     process.exitCode = EXIT.schema;
+  } else if (err instanceof GitHubUnavailableError) {
+    process.stderr.write(`ledger: couldn't read GitHub, so nothing changed: ${err.message}\n`);
+    process.exitCode = EXIT.github;
   } else if (err instanceof LockTimeoutError) {
     process.stderr.write(
       `ledger: busy, ${err.message}; try again, or delete the lock file if no factory command is running\n`,
