@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. The plugin installs, but it doesn't do anything useful yet.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor` and `/factory:resume`, and a short summary at the start of each session in a factory product. The stage commands aren't built yet.
 
 ## Install
 
@@ -48,6 +48,10 @@ claude plugin validate plugins/factory
 
 The plugin has **no runtime dependencies**: hooks and helpers are plain Node.js using only the standard library, so the same code runs on Windows, macOS and Linux cloud runners. This repo is public, so it must never contain secrets, tokens or account-specific values. A test scans every file to enforce this.
 
+**Skill evals.** `plugins/factory/evals/` holds `claude plugin eval` cases for the skills (see its README). On Windows the eval runner won't grant Bash, so they run on Linux or macOS: the `plugin-evals` workflow runs them on Haiku when a skill, its scripts or the evals change.
+
+**Releasing.** `/plugin update` compares the `version` in `plugins/factory/.claude-plugin/plugin.json`. A merge to `main` that doesn't change it never reaches existing installs. Bump it, together with `package.json` (a test checks the two match), in every PR that changes the plugin.
+
 ## Licence
 
-MIT. See [LICENSE](LICENSE). Bundled third-party skills keep their own licences (see `plugins/factory/skills/vendor/NOTICE.md` once added).
+MIT. See [LICENSE](LICENSE). Bundled third-party skills keep their own licences (see [plugins/factory/skills/vendor/NOTICE.md](plugins/factory/skills/vendor/NOTICE.md)).

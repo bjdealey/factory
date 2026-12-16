@@ -14,3 +14,7 @@ claude plugin eval plugins/factory --model haiku --runs 1 --scaffold --trust-plu
 
 The workspace isn't a git checkout, so `gh` fails there: these cases also check that status and
 resume carry on from the local ledger when GitHub can't be read.
+
+In CI, `.github/workflows/plugin-evals.yml` runs the same command on `ubuntu-latest` whenever a
+skill, `bin/`, `hooks/` or an eval changes. It needs the `CLAUDE_CODE_OAUTH_TOKEN` repository
+secret and skips without it.

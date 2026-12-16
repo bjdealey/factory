@@ -1,0 +1,96 @@
+name: plugin-evals
+
+# Runs the skill evals in plugins/factory/evals/ on Haiku. They need Linux (or macOS): on
+# Windows, `claude plugin eval` refuses cases that grant Bash because it can't sandbox them.
+# The job signs in with the CLAUDE_CODE_OAUTH_TOKEN repository secret (from `claude
+# setup-token`). Without it, the job skips with a notice; pull requests from forks and from
+# Dependabot never receive it, so they skip too.
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/factory/skills/**'
+      - 'plugins/factory/bin/**'
+      - 'plugins/factory/hooks/**'
+      - 'plugins/factory/evals/**'
+      - '.github/workflows/plugin-evals.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    name: skill evals (haiku)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - name: Check for the token secret
+        id: token
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::notice::Skipping the skill evals: the CLAUDE_CODE_OAUTH_TOKEN secret isn't available to this run."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.present == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.token.outputs.present == 'true'
+        with:
+          node-version: 22
+
+      # Every Bash command in an eval runs in Claude Code's OS sandbox, which needs bubblewrap
+      # and socat on Linux (docs: sandbox-setup). Ubuntu 24.04's AppArmor rule on unprivileged
+      # user namespaces breaks bubblewrap; the documented fix is a profile for bwrap
+      # (docs: sandbox-troubleshooting).
+      - name: Install the sandbox's dependencies
+        if: steps.token.outputs.present == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' \
+              '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
+            sudo systemctl reload apparmor
+          fi
+          git --version
+
+      - name: Install Claude Code CLI
+        if: steps.token.outputs.present == 'true'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Runs count against the subscription of whoever made the token. Exit 1 means a case
+      # scored below 1.0; exit 2 means the cost ceiling was hit or the token was refused.
+      - name: Run the evals (every case must score 1.0)
+        if: steps.token.outputs.present == 'true'
+        run: |
+          claude --version
+          claude plugin eval plugins/factory \
+            --model claude-haiku-5-5 --runs 1 --concurrency 2 \
+            --scaffold --trust-plugin --ablation none --no-publish \
+            --allow-tools "Bash(node:*)" \
+            --threshold 1 --max-cost-usd 1 \
+            --json eval-results.json --report eval-report.html
+
+      - name: Keep the results
+        if: always() && steps.token.outputs.present == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: eval-results
+          path: |
+            eval-results.json
+            eval-report.html
+          if-no-files-found: ignore
