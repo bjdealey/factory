@@ -15,7 +15,7 @@ import { renderText } from './templates.mjs';
  * @property {string[]} run
  * @property {string} [minVersion]
  * @property {string} [stdoutMatches]
- * @property {{ field: string, values: string[] }} [includes]
+ * @property {{ field: string, values: string[], where?: Record<string, unknown> }} [includes]
  * @property {Record<string, unknown>} [json]
  * @property {{ field: string, days: number }} [warnIfExpiresWithinDays]
  */
@@ -215,10 +215,22 @@ export function checkStep(step, { exec, confirmed = {}, now = new Date() }) {
     }
   }
   if (v.includes) {
-    const { field, values } = v.includes;
-    const have = new Set(Array.isArray(data) ? data.map((x) => x?.[field]) : []);
+    const { field, values, where = {} } = v.includes;
+    const entries = (Array.isArray(data) ? data : []).filter((x) =>
+      Object.entries(where).every(([key, want]) => x?.[key] === want),
+    );
+    const have = new Set(entries.map((x) => x?.[field]));
     const lacking = values.filter((x) => !have.has(x));
-    if (lacking.length) return { step, state: 'missing', note: `missing ${lacking.join(', ')}` };
+    const scope = Object.entries(where)
+      .map(([key, want]) => `${key} ${want}`)
+      .join(', ');
+    if (lacking.length) {
+      return {
+        step,
+        state: 'missing',
+        note: `missing ${lacking.join(', ')}${scope ? ` (${scope})` : ''}`,
+      };
+    }
   }
   if (v.json) {
     for (const [key, want] of Object.entries(v.json)) {

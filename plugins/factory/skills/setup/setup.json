@@ -56,11 +56,15 @@
     "module": "bootstrap",
     "scope": "machine",
     "who": "you",
-    "do": "Install the factory and agent-skills plugins on this machine. A repo can name plugins, but they load only once installed.",
+    "do": "Install the factory and agent-skills plugins for your user, so they load in every product repo. A repo can name plugins, but they load only once installed, and an install scoped to one project doesn't count.",
     "command": "claude plugin marketplace add bjdealey/factory && claude plugin install factory@factory && claude plugin marketplace add addyosmani/agent-skills && claude plugin install agent-skills@addy-agent-skills",
     "verify": {
       "run": ["claude", "plugin", "list", "--json"],
-      "includes": { "field": "id", "values": ["factory@factory", "agent-skills@addy-agent-skills"] }
+      "includes": {
+        "field": "id",
+        "values": ["factory@factory", "agent-skills@addy-agent-skills"],
+        "where": { "scope": "user" }
+      }
     }
   },
   {

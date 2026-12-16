@@ -42,7 +42,11 @@
           "additionalProperties": false,
           "properties": {
             "field": { "type": "string", "minLength": 1 },
-            "values": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+            "values": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+            "where": {
+              "description": "Only count entries whose fields have these values, e.g. { \"scope\": \"user\" }.",
+              "type": "object"
+            }
           }
         },
         "json": { "type": "object" },

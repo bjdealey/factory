@@ -163,6 +163,27 @@ describe('checkStep', () => {
     );
   });
 
+  it('can count only list entries with given fields', () => {
+    const step = stepWith({
+      includes: { field: 'id', values: ['f@f', 'a@a'], where: { scope: 'user' } },
+    });
+    const list = (/** @type {object[]} */ data) =>
+      replying({ status: 0, stdout: JSON.stringify(data) });
+    const local = checkStep(step, {
+      exec: list([
+        { id: 'f@f', scope: 'local' },
+        { id: 'a@a', scope: 'user' },
+      ]),
+    });
+    assert.deepEqual([local.state, local.note], ['missing', 'missing f@f (scope user)']);
+    const both = list([
+      { id: 'f@f', scope: 'local' },
+      { id: 'f@f', scope: 'user' },
+      { id: 'a@a', scope: 'user' },
+    ]);
+    assert.equal(checkStep(step, { exec: both }).state, 'ok');
+  });
+
   it('checks JSON fields and warns before a login expires', () => {
     const step = stepWith({
       json: { loggedIn: true },

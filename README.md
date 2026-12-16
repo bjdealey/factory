@@ -7,9 +7,11 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor` and `/factory:resume`, a short summary at the start of each session in a factory product, and the guard and quality-gate hooks (installed into product repos once `bootstrap` exists). The stage commands aren't built yet.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, and the scripts that create and protect a product repo. The stage commands (Define, Build, Verify, Ship, Operate) aren't built yet.
 
 ## Install
+
+Install both plugins for your user (not just one project), so they load in every product repo:
 
 ```text
 /plugin marketplace add bjdealey/factory
@@ -17,6 +19,24 @@ Everything between those gates runs on Claude Code's own features: saved workflo
 /plugin marketplace add addyosmani/agent-skills
 /plugin install agent-skills@addy-agent-skills
 ```
+
+Then run `/factory:setup`. It checks Node, pnpm, git, the `gh`, Claude and Railway sign-ins and these plugins, and gives one command to fix each thing that's missing.
+
+## Creating a product repo
+
+Define will run this for you once a product has a name. It can also be run by hand:
+
+```text
+node <plugin>/bin/new-repo.mjs --name my-product --platforms web,api
+```
+
+It creates a **public** GitHub repo (rulesets and environments need GitHub Pro on private repos) with the toolchain, CI, labels, issue forms, the guard hooks and a ledger, and pushes `main` and `develop`. Then run the protection script **yourself**, in your own terminal; the guard won't let Claude run it:
+
+```text
+node <plugin>/bin/protect-repo.mjs <owner>/my-product
+```
+
+It adds rulesets on `main` (pull request and the `ci` check required, no bypass, not even for you) and `develop` (no force pushes or deletion), a `production` environment deployable only from `main`, and secret scanning with push protection. It's safe to run again: it fixes anything that has drifted. `node <plugin>/bin/setup-check.mjs --product <owner>/my-product` shows what's left.
 
 ## How the gates are enforced
 
@@ -26,7 +46,7 @@ Claude Code can act under your own GitHub identity, so a prompt that says "don't
 - a **quality-gate hook** that won't let Claude finish while typecheck, lint or tests fail;
 - **GitHub rulesets with no bypass**, as a backstop.
 
-The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are copied into each product repo as `.factory/hooks/`, registered by the repo's own `.claude/settings.json` (template in [`plugins/factory/templates/common/`](plugins/factory/templates/common/.claude/settings.json)). They run as project hooks, so they also apply in cloud sessions and inside workflow agents, and Claude can't edit them. The guard reads Bash, PowerShell and cmd syntax, sees through wrappers such as `bash -c`, `pwsh -EncodedCommand`, `npx` and `env`, and blocks anything it can't follow when it mentions a guarded tool. [`tests/guard/cases.json`](tests/guard/cases.json) lists what it allows and blocks.
+The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are copied into each product repo as `.factory/hooks/`, registered by the repo's own `.claude/settings.json` (template in [`plugins/factory/templates/common/`](plugins/factory/templates/common/.claude/settings.json)). They run as project hooks, so they also apply in cloud sessions and inside workflow agents, and Claude can't edit them. When the plugin ships a newer guard, `/factory:doctor` says so; update a repo's copy yourself with `node <plugin>/bin/update-hooks.mjs <repo folder>`, then commit it like any other change. The guard reads Bash, PowerShell and cmd syntax, sees through wrappers such as `bash -c`, `pwsh -EncodedCommand`, `npx` and `env`, and blocks anything it can't follow when it mentions a guarded tool. [`tests/guard/cases.json`](tests/guard/cases.json) lists what it allows and blocks.
 
 ## Repository layout
 
