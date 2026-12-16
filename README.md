@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, and the scripts that create and protect a product repo. The stage commands (Define, Build, Verify, Ship, Operate) aren't built yet.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, and the web template with its Railway release path. The stage commands (Define, Build, Verify, Ship, Operate) aren't built yet.
 
 ## Install
 
@@ -37,6 +37,15 @@ node <plugin>/bin/protect-repo.mjs <owner>/my-product
 ```
 
 It adds rulesets on `main` (pull request and the `ci` check required, no bypass, not even for you) and `develop` (no force pushes or deletion), a `production` environment deployable only from `main`, and secret scanning with push protection. It's safe to run again: it fixes anything that has drifted. `node <plugin>/bin/setup-check.mjs --product <owner>/my-product` shows what's left.
+
+## How a web product ships
+
+`--platforms web` adds a React + Vite app (`apps/web`) and a Hono API (`apps/api`) that also serves the app, as one Railway service with Sentry in both. Each product has two Railway environments:
+
+- **staging** runs `develop`, deployed by Railway's GitHub trigger on every push;
+- **production** changes only through `release.yml`, when you merge the release PR into `main` (Gate 2). It builds, uploads source maps to Sentry, deploys with a production-only Railway token, checks `/healthz` reports the new commit and the Playwright `@smoke` specs pass, then tags `v<version>` and publishes a GitHub Release. If that check fails, it redeploys the previous tag and opens an issue. Merges that only touch `spec/`, `docs/`, `tasks/` or `CONSTRAINTS.md` don't deploy.
+
+To redeploy an older release yourself: `gh workflow run release.yml -f ref=v1.2.3`. The Railway and Sentry steps for each product (tokens, domains, the GitHub connection) are in `setup-check.mjs --product <owner>/my-product --platforms web`. [`plugins/factory/ship/web/contract.json`](plugins/factory/ship/web/contract.json) is the interface the later stages use.
 
 ## How the gates are enforced
 

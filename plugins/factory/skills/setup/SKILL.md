@@ -19,7 +19,8 @@ If the user named platforms (for example "only web"), add `--platforms web`.
   secrets are the user's to do, in their own terminal. Secrets never pass through you.
 - For a ❓ step (one that can't be checked read-only, such as the Claude GitHub App), ask the
   user whether it's done. Only after they say yes, record it:
-  `node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --confirm <step-id>`
+  `node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --confirm <step-id>`, adding
+  `--product <owner/name>` for a product step (the output shows the exact command).
 - When the user says they've fixed something, run the checks again.
 - Exit 0 means everything is ready. Exit 1 means something is left; the output says what.
 - After the code block, say in one or two sentences what to do first. If everything is ✅,

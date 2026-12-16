@@ -252,8 +252,10 @@ const MARK = { ok: '✅', warn: '⚠️', missing: '❌', confirm: '❓' };
 /**
  * The checklist as text: one line per step, and for each one not done, what to do.
  * @param {Result[]} results
+ * @param {object} [options]
+ * @param {string} [options.product]  owner/name, for the product steps' confirm command
  */
-export function formatResults(results) {
+export function formatResults(results, { product } = {}) {
   const lines = [];
   for (const { step, state, note } of results) {
     const optional = step.optional ? ' (optional)' : '';
@@ -263,7 +265,11 @@ export function formatResults(results) {
     if (step.command) lines.push(`   run: ${step.command}`);
     if (step.link) lines.push(`   see: ${step.link}`);
     if (state === 'confirm')
-      lines.push(`   then confirm: node setup-check.mjs --confirm ${step.id}`);
+      lines.push(
+        `   then confirm: node setup-check.mjs --confirm ${step.id}${
+          step.scope === 'product' && product ? ` --product ${product}` : ''
+        }`,
+      );
   }
   return lines.join('\n');
 }

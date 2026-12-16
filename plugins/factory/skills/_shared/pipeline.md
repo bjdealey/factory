@@ -67,7 +67,9 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 
 ### Verify (`/factory:verify`)
 
-1. Checks, in parallel: end-to-end tests with `factory:webapp-testing`; a live browser sweep
+1. Wait until staging runs `develop`'s HEAD, through the platform's ship contract
+   (`factory:ship-web` preview), then run the checks against it, in parallel: end-to-end tests
+   with `factory:webapp-testing`; a live browser sweep
    (`agent-skills:browser-testing-with-devtools` only when the chrome-devtools MCP is configured);
    `agent-skills:observability-and-instrumentation`; `agent-skills:deprecation-and-migration` when
    migrations changed; `agent-skills:security-and-hardening` and
@@ -80,7 +82,8 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 ### Operate (scheduled cloud tasks)
 
 Hotfixes write a failing regression test first with `agent-skills:test-driven-development`, then
-fix the cause with `agent-skills:debugging-and-error-recovery`.
+fix the cause with `agent-skills:debugging-and-error-recovery`. Releases and automatic rollbacks
+follow the ship contract (`factory:ship-web`); a rollback issue is triaged like any other bug.
 
 ## Skills
 
@@ -95,6 +98,7 @@ yet. `/factory:doctor` reports those as planned rather than missing.
 | `factory:verify`                                | verify                | required | T45      |
 | `factory:verification-before-completion`        | build                 | required | T11b     |
 | `factory:webapp-testing`                        | verify                | required | T11b     |
+| `factory:ship-web`                              | verify, operate       | required | T30      |
 | `agent-skills:interview-me`                     | define                | required | -        |
 | `agent-skills:idea-refine`                      | define                | required | -        |
 | `agent-skills:spec-driven-development`          | define                | required | -        |
