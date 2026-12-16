@@ -144,6 +144,10 @@ describe('templates/common', () => {
     assert.equal(new Set(names).size, names.length, 'no duplicates');
   });
 
+  it("labels bug reports bug only: needs-triage is Operate's mark for outsiders' issues", () => {
+    assert.match(text('.github/ISSUE_TEMPLATE/bug.yml'), /^labels: \['bug'\]$/m);
+  });
+
   it('names the CI job ci, the required status check', () => {
     assert.match(text('.github/workflows/ci.yml'), /\njobs:\n(?:\s*#.*\n)*\s+ci:\n/);
     assert.match(text('.github/workflows/sync-develop.yml'), /git merge --no-edit origin\/main/);

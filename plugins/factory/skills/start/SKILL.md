@@ -84,7 +84,8 @@ rules). Ask the user to open a new Claude Code session in the product folder and
 `/factory:start --continue` there, and stop. Everything from here on runs in that session.
 
 There, run the product checklist and work through it with the user: run the steps marked for
-Claude yourself, and walk them through theirs. Every required step must be ✅ before step 11.
+Claude yourself, and walk them through theirs. Every required step must be ✅ before step 11
+(⏳ counts: it finishes by itself).
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --product <owner>/<name> --platforms web

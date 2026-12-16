@@ -1,6 +1,6 @@
 name: Bug report
 description: Something in {{title}} isn't working.
-labels: ['bug', 'needs-triage']
+labels: ['bug']
 body:
   - type: markdown
     attributes:

@@ -128,9 +128,12 @@ function main(argv) {
   } else {
     const title = product ? `Setup for ${product}` : 'Setup for this machine';
     process.stdout.write(`${title}\n\n${formatResults(results, product ? { product } : {})}\n\n`);
+    const waiting = results.some((r) => r.state === 'pending')
+      ? ' The ⏳ steps finish by themselves.'
+      : '';
     process.stdout.write(
       done
-        ? 'Result: all done.\n'
+        ? `Result: all done.${waiting}\n`
         : 'Result: not done yet. Do the ❌ and ❓ steps above, then run this again.\n',
     );
   }

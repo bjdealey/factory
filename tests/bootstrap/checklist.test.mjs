@@ -94,6 +94,11 @@ describe('selectSteps', () => {
     const protect = product.find((s) => s.id === 'protect-repo');
     assert.equal(protect?.command, 'node "/plug/bin/protect-repo.mjs" o/p');
     assert.deepEqual(protect?.verify?.run, ['gh', 'api', 'repos/o/p/rulesets']);
+    const files = product.find((s) => s.id === 'operate-files');
+    assert.match(
+      files?.verify?.pendingIf?.run.join(' ') ?? '',
+      /repos\/o\/p\/contents\/.*ref=develop/,
+    );
     assert.throws(() => selectSteps(steps, { scope: 'product' }), /no value for \{\{repo\}\}/);
   });
 });
@@ -115,6 +120,33 @@ describe('checkStep', () => {
       exec: replying({ status: null, stdout: '', missing: true }),
     });
     assert.deepEqual([missing.state, missing.note], ['missing', "tool isn't installed"]);
+  });
+
+  it('waits, rather than fails, when the check fails but its pendingIf check passes', () => {
+    const step = stepWith({
+      stdoutMatches: '^done',
+      pendingIf: { run: ['tool', 'later'], stdoutMatches: '^queued', note: 'on its way' },
+    });
+    /** @param {Record<string, string>} out */
+    const exec = (out) => {
+      /** @type {string[][]} */
+      const ran = [];
+      return {
+        ran,
+        /** @param {string[]} argv */
+        exec: (argv) => {
+          ran.push(argv);
+          return { status: 0, stdout: out[argv[1]] ?? '' };
+        },
+      };
+    };
+    const waiting = exec({ status: 'nope', later: 'queued' });
+    const result = checkStep(step, { exec: waiting.exec });
+    assert.deepEqual([result.state, result.note], ['pending', 'on its way']);
+    assert.equal(checkStep(step, exec({ status: 'nope', later: 'nope' })).state, 'missing');
+    const done = exec({ status: 'done' });
+    assert.equal(checkStep(step, { exec: done.exec }).state, 'ok');
+    assert.equal(done.ran.length, 1, 'pendingIf only runs when the check fails');
   });
 
   it('compares versions', () => {
@@ -243,6 +275,16 @@ describe('formatResults and allDone', () => {
     assert.match(text, /⚠️ z — expires in 3 days/);
     assert.equal(allDone([missing, warn]), false);
     assert.equal(allDone([optional, warn]), true);
+  });
+
+  it('shows a waiting step with its note and nothing to do, and counts it as done', () => {
+    const pending = {
+      step: stepWith({}),
+      state: /** @type {const} */ ('pending'),
+      note: 'reaches main with the next release',
+    };
+    assert.equal(formatResults([pending]), '⏳ x — reaches main with the next release');
+    assert.equal(allDone([pending]), true);
   });
 });
 

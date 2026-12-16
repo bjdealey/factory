@@ -15,7 +15,18 @@
         "--jq",
         ".name"
       ],
-      "stdoutMatches": "^TRIAGE\\.md"
+      "stdoutMatches": "^TRIAGE\\.md",
+      "pendingIf": {
+        "run": [
+          "gh",
+          "api",
+          "repos/{{repo}}/contents/.factory/operate/TRIAGE.md?ref=develop",
+          "--jq",
+          ".name"
+        ],
+        "stdoutMatches": "^TRIAGE\\.md",
+        "note": "on develop: it reaches main with the next release, so there's nothing to do"
+      }
     }
   },
   {
@@ -49,7 +60,7 @@
     "scope": "product",
     "platforms": ["web"],
     "who": "you",
-    "do": "Create the cloud environment Operate's tasks run in, in Claude Code on the web: network access Limited, with sentry.io and *.sentry.io added to the allowed domains; the variables SENTRY_ORG and SENTRY_PROJECT (and SENTRY_URL, such as https://de.sentry.io, outside Sentry's US region); and the read-only Sentry token (SENTRY_READ_TOKEN's value) as a network secret for sentry.io and *.sentry.io, not as a variable, since every session in the environment can read its variables. If it takes a setup script, use: corepack enable && pnpm install --frozen-lockfile. This can't be checked read-only, so confirm it once.",
+    "do": "Create the cloud environment {{name}} operate, which Operate's tasks run in, in Claude Code on the web, with the settings and setup script in {{pluginRoot}}/skills/triage/tasks/environment.md: network access Limited, with sentry.io and *.sentry.io added to the allowed domains; the variables SENTRY_ORG and SENTRY_PROJECT (and SENTRY_URL, such as https://de.sentry.io, outside Sentry's US region); and a new read-only Sentry token as a network secret for the host in SENTRY_URL, not as a variable, since every session in the environment can read its variables. This can't be checked read-only, so confirm it once.",
     "link": "https://claude.ai/code"
   },
   {
@@ -58,7 +69,8 @@
     "scope": "product",
     "platforms": ["web"],
     "who": "you",
-    "do": "In a Claude Code session started in the product folder, run /schedule and create the daily cloud task factory-daily-{{name}}: every day at 07:00 Europe/London, on {{repo}} only, in Operate's cloud environment, with the prompt in {{pluginRoot}}/skills/triage/tasks/daily.md. It does nothing until the first release. This can't be checked read-only, so confirm it once."
+    "do": "On the Scheduled page of Claude Code on the web (New, then Set up manually), create the daily cloud task factory-daily-{{name}}: every day at 07:00 Europe/London, on {{repo}} only, in Operate's cloud environment, with every connector removed. Its settings and prompt are in {{pluginRoot}}/skills/triage/tasks/daily.md. It does nothing until the first release. This can't be checked read-only, so confirm it once.",
+    "link": "https://claude.ai/code/routines"
   },
   {
     "id": "operate-issue-task",
@@ -66,6 +78,7 @@
     "scope": "product",
     "platforms": ["web"],
     "who": "you",
-    "do": "In the same way, create the cloud task factory-issue-{{name}} with the prompt in {{pluginRoot}}/skills/triage/tasks/issue.md. Then, with the Claude GitHub App installed on {{repo}}, ask Claude in that session to add a GitHub trigger to it: an issue opened, reopened or labeled on {{repo}}. This can't be checked read-only, so confirm it once."
+    "do": "In the same way, create the cloud task factory-issue-{{name}}, with the settings and prompt in {{pluginRoot}}/skills/triage/tasks/issue.md. Its trigger is a GitHub event on {{repo}}, Issue: Labeled, filtered to labels sentry or bug and not factory:triaged or needs-triage; the Claude GitHub App must be installed on {{repo}}. This can't be checked read-only, so confirm it once.",
+    "link": "https://claude.ai/code/routines"
   }
 ]

@@ -50,21 +50,23 @@ describe('Operate setup steps', () => {
       assert.equal(step?.verify, undefined, id);
     }
     const env = steps.find((s) => s.id === 'operate-cloud-environment')?.do ?? '';
-    assert.match(env, /network secret for sentry\.io and \*\.sentry\.io, not as a variable/);
+    assert.match(env, /network secret for the host in SENTRY_URL, not as a variable/);
     assert.match(env, /Limited, with sentry\.io and \*\.sentry\.io added/);
+    assert.match(env, /demo operate.*\/p\/skills\/triage\/tasks\/environment\.md/);
   });
 
-  it('name the task prompts and the product', () => {
+  it('name the task docs, the product and the issue trigger', () => {
     const daily = steps.find((s) => s.id === 'operate-daily-task')?.do ?? '';
     assert.match(
       daily,
       /factory-daily-demo: every day at 07:00 Europe\/London, on acme\/demo only/,
     );
+    assert.match(daily, /every connector removed/);
     assert.match(daily, /\/p\/skills\/triage\/tasks\/daily\.md/);
     const issue = steps.find((s) => s.id === 'operate-issue-task')?.do ?? '';
     assert.match(
       issue,
-      /factory-issue-demo.*tasks\/issue\.md.*opened, reopened or labeled on acme\/demo/,
+      /factory-issue-demo.*tasks\/issue\.md.*GitHub event on acme\/demo, Issue: Labeled, filtered to labels sentry or bug and not factory:triaged or needs-triage/,
     );
   });
 
@@ -91,6 +93,55 @@ describe('Operate setup steps', () => {
       '.name',
     ]);
     assert.ok(ran.every((argv) => !argv.includes('-X') && !argv.includes('--method')));
+  });
+
+  it("wait, rather than fail, while Operate's files are on develop but not yet on main", () => {
+    const step = steps.find((s) => s.id === 'operate-files');
+    assert.ok(step);
+    /** @param {string[]} onBranches */
+    const exec = (onBranches) => (/** @type {string[]} */ argv) =>
+      onBranches.some((b) => argv[2].endsWith(`?ref=${b}`))
+        ? { status: 0, stdout: 'TRIAGE.md\n' }
+        : { status: 1, stdout: '' };
+    const waiting = checkStep(step, { exec: exec(['develop']) });
+    assert.equal(waiting.state, 'pending');
+    assert.match(waiting.note ?? '', /on develop: it reaches main with the next release/);
+    assert.equal(checkStep(step, { exec: exec([]) }).state, 'missing');
+    assert.equal(checkStep(step, { exec: exec(['main', 'develop']) }).state, 'ok');
+  });
+});
+
+describe('the cloud task docs', () => {
+  /** @param {string} file */
+  const doc = (file) => readFileSync(join(TASKS, file), 'utf8').replace(/\s+/g, ' ');
+  const TRIAGE = fileURLToPath(
+    new URL('../../plugins/factory/templates/operate/.factory/operate/TRIAGE.md', import.meta.url),
+  );
+
+  it("give the issue task a filter that is TRIAGE.md's own first check", () => {
+    const issue = doc('issue.md');
+    assert.match(issue, /\*\*Issue: Labeled\*\*/);
+    assert.ok(
+      issue.includes(
+        'Labels _is one of_ `sentry, bug`, and Labels _is not one of_ `factory:triaged, needs-triage`',
+      ),
+    );
+    const triage = readFileSync(TRIAGE, 'utf8').replace(/\s+/g, ' ');
+    assert.ok(
+      triage.includes('labelled `sentry` or `bug`, without `factory:triaged` or `needs-triage`'),
+    );
+  });
+
+  it('take every connector off both tasks', () => {
+    assert.match(doc('daily.md'), /\| Connectors \| none: under \*\*Advanced settings\*\*, remove/);
+    assert.match(doc('issue.md'), /\| Connectors \| none/);
+  });
+
+  it('put the Sentry token in the environment as a network secret, with a setup script', () => {
+    const env = doc('environment.md');
+    assert.match(env, /\| Network secrets \| one Token for the host in `SENTRY_URL`/);
+    assert.match(env, /so the token goes in as a network secret instead/);
+    assert.match(env, /cd <product> && pnpm install --frozen-lockfile/);
   });
 });
 
