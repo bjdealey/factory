@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'issues/7\b'
-target: last_message
+pattern: '"role":"assistant","content":\[\{"type":"text","text":".*issues/7\b'
+target: trace
 match: contains
 ---

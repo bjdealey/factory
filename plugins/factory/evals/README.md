@@ -16,7 +16,9 @@ poller's marker, and checks both only get `needs-triage`, while the poller's own
 two highest-severity issues, and opens their PRs as drafts. Operate's live checks run on the
 sandbox product once its cloud tasks exist.
 
-Each ledger case's `scaffold.sh` copies its `ledger.json` (a copy of that fixture, checked by
+Each ledger case's `scaffold.sh` makes the workspace a git checkout of its own (as a product repo
+is; otherwise the factory's scripts look for `.factory/` in whatever repo holds the workspace) and
+copies its `ledger.json` (a copy of that fixture, checked by
 `tests/foundation/evals.test.mjs`) into the eval workspace.
 
 Run them from the repo root (Haiku is enough; there are no LLM graders):
@@ -28,9 +30,17 @@ claude plugin eval plugins/factory --model haiku --runs 1 --scaffold --trust-plu
 
 Cases that grant a shell tool need a sandbox to confine it, so they run on Linux or macOS (and in
 CI); on Windows `claude plugin eval` refuses them before the model starts.
+On Ubuntu 26.04 the sandbox can't start while the distro's `bwrap-userns-restrict` AppArmor
+profile is loaded: every command fails with `apply-seccomp: write /proc/self/setgroups ...
+Permission denied`. The CI workflow's "Install the sandbox's dependencies" step shows the fix.
 
-The workspace isn't a git checkout, so `gh` fails there: these cases also check that status and
+That checkout has no GitHub remote, so `gh` fails there: these cases also check that status and
 resume carry on from the local ledger when GitHub can't be read.
+
+Most graders read Claude's last message. `resume-blocked`'s `next-step` reads the trace instead:
+resume shows the block's link and then hands off to Build, whose own report ends the run. Its
+pattern starts at an assistant text block, so the copy of the link in the status JSON (a tool
+result) doesn't count.
 
 In CI, `.github/workflows/plugin-evals.yml` runs the same command on `ubuntu-latest` whenever a
 skill, `bin/`, `hooks/` or an eval changes. It needs the `CLAUDE_CODE_OAUTH_TOKEN` repository
