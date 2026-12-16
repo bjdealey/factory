@@ -1,0 +1,12 @@
+{
+  "name": "factory",
+  "owner": { "name": "bjdealey" },
+  "description": "The factory plugin: idea to production with two human gates, built on Claude Code workflows, hooks and agent-skills.",
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./plugins/factory",
+      "description": "Takes a web product from idea to production with two human gates: merge the spec PR, merge the release PR."
+    }
+  ]
+}
