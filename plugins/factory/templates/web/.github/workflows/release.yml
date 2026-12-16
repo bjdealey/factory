@@ -1,0 +1,230 @@
+name: release
+
+# Production changes only here: when you merge the release PR into main (Gate 2), or when you
+# redeploy a tag by hand (`gh workflow run release.yml -f ref=v1.2.3`; Claude is blocked from
+# running that). Staging deploys itself from develop through Railway's GitHub trigger.
+on:
+  push:
+    branches: [main]
+    # Gate 1 (spec) and other planning-only merges don't deploy.
+    paths-ignore: ['spec/**', 'docs/**', 'tasks/**', 'CONSTRAINTS.md']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag to (re)deploy, for example v1.2.3
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      mode: ${{ steps.plan.outputs.mode }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      tagged: ${{ steps.plan.outputs.tagged }}
+      previous: ${{ steps.plan.outputs.previous }}
+      previous_sha: ${{ steps.plan.outputs.previous_sha }}
+      previous_version: ${{ steps.plan.outputs.previous_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Decide what to deploy
+        id: plan
+        env:
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_REF: ${{ inputs.ref }}
+        run: node scripts/release-plan.mjs
+
+  release-web:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Holds RAILWAY_TOKEN and SENTRY_AUTH_TOKEN. Its branch policy (set by protect-repo) allows
+    # only main; a redeploy you start runs from main too, and checks out the tag.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    permissions:
+      contents: write # the tag and GitHub Release
+      issues: write # the issue when a release fails
+      pull-requests: read # release notes from the merged PR
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      PREVIOUS_SHA: ${{ needs.plan.outputs.previous_sha }}
+      PREVIOUS_VERSION: ${{ needs.plan.outputs.previous_version }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check production is set up
+        id: setup
+        run: |
+          missing=()
+          [ -n "$RAILWAY_TOKEN" ] || missing+=('the RAILWAY_TOKEN secret in the production environment')
+          [ -n "$PRODUCTION_URL" ] || missing+=('the PRODUCTION_URL repo variable')
+          if node -e 'process.exit(JSON.parse(require("fs").readFileSync("sentry.config.json", "utf8")).dsn ? 0 : 1)'; then
+            echo "sentry=true" >> "$GITHUB_OUTPUT"
+            [ -n "$SENTRY_AUTH_TOKEN" ] || missing+=('the SENTRY_AUTH_TOKEN secret in the production environment')
+            [ -n "$SENTRY_ORG" ] || missing+=('the SENTRY_ORG repo variable')
+            [ -n "$SENTRY_PROJECT" ] || missing+=('the SENTRY_PROJECT repo variable')
+          else
+            echo "sentry=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::sentry.config.json has no DSN yet, so this release isn't recorded in Sentry."
+          fi
+          if [ ${#missing[@]} -gt 0 ]; then
+            for m in "${missing[@]}"; do echo "::error::Production needs $m. Run /factory:setup to see how."; done
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - name: Write build-info.json
+        run: |
+          node -e 'require("fs").writeFileSync("build-info.json", JSON.stringify({ sha: process.env.SHA, version: process.env.VERSION, environment: "production" }) + "\n")'
+      - name: Build
+        run: pnpm build
+      - name: Install the Railway CLI and Playwright's browser
+        run: |
+          npm install --global @railway/cli@5
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Create the Sentry release and upload source maps
+        if: steps.setup.outputs.sentry == 'true' && needs.plan.outputs.mode == 'release'
+        working-directory: apps/web
+        run: |
+          pnpm exec sentry-cli release view "$SHA" > /dev/null 2>&1 || pnpm exec sentry-cli release create "$SHA"
+          pnpm exec sentry-cli sourcemap upload dist --release "$SHA"
+
+      # railway up uploads this folder (minus .gitignore'd files, so with build-info.json) and
+      # Railway builds it again: the same bundle, so the source maps above match. Railway moves
+      # traffic only once /healthz answers 2xx.
+      - name: Deploy to production
+        run: railway up --service app --environment production --ci
+
+      - name: Smoke test production
+        id: smoke
+        continue-on-error: true
+        run: node scripts/smoke-web.mjs "$PRODUCTION_URL" "$SHA" --timeout 420 > smoke.json
+
+      - name: Publish the GitHub Release
+        if: steps.smoke.outcome == 'success' && needs.plan.outputs.mode == 'release' && needs.plan.outputs.tagged != 'true'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].body // ""' > notes.md || : > notes.md
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "$TAG" --target "$SHA" --title "$TAG" "${notes[@]}"
+
+      - name: Record the deploy in Sentry
+        if: steps.smoke.outcome == 'success' && steps.setup.outputs.sentry == 'true'
+        working-directory: apps/web
+        run: |
+          pnpm exec sentry-cli release finalize "$SHA"
+          pnpm exec sentry-cli release deploy "$SHA" production --url "$PRODUCTION_URL"
+
+      - name: Check out the previous release
+        if: steps.smoke.outcome == 'failure' && needs.plan.outputs.previous != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.previous }}
+          path: rollback
+
+      # The previous release's own code, build and smoke script. Its Playwright version may not
+      # match the browser installed above, so this smoke checks /healthz and / only.
+      - name: Roll back to the previous release
+        id: rollback
+        if: steps.smoke.outcome == 'failure' && needs.plan.outputs.previous != ''
+        continue-on-error: true
+        working-directory: rollback
+        run: |
+          pnpm install --frozen-lockfile
+          node -e 'require("fs").writeFileSync("build-info.json", JSON.stringify({ sha: process.env.PREVIOUS_SHA, version: process.env.PREVIOUS_VERSION, environment: "production" }) + "\n")'
+          railway up --service app --environment production --ci
+          node scripts/smoke-web.mjs "$PRODUCTION_URL" "$PREVIOUS_SHA" --timeout 420 --no-e2e > ../rollback-smoke.json
+
+      - name: Open an issue about the failed release
+        if: steps.smoke.outcome == 'failure'
+        env:
+          ROLLBACK: ${{ steps.rollback.outcome }}
+        run: |
+          if [ "$MODE" = redeploy ]; then
+            title="Redeploying $TAG failed its smoke check"
+            status="This was a redeploy you started, so nothing was rolled back. Production may be unhealthy."
+          elif [ -z "$PREVIOUS" ]; then
+            title="Release $TAG failed its smoke check, with no earlier release to roll back to"
+            status="Production may be unhealthy."
+          elif [ "$ROLLBACK" = success ]; then
+            title="Rolled back $TAG → $PREVIOUS"
+            status="Production is back on $PREVIOUS (${PREVIOUS_SHA:0:7}), which passed its smoke check."
+          else
+            title="Release $TAG failed its smoke check, and rolling back to $PREVIOUS failed too"
+            status="Production may be down. Redeploy a good tag with: gh workflow run release.yml -f ref=$PREVIOUS"
+          fi
+          {
+            echo "<!-- factory:release-rollback $TAG -->"
+            echo "$status"
+            echo
+            echo "Release: $TAG (${SHA:0:7}). Run: $RUN_URL"
+            echo
+            echo "Smoke check of $TAG:"
+            jq -r '.checks[] | "- \(if .ok then "✅" else "❌" end) \(.name): \(.detail)"' smoke.json 2> /dev/null || echo "- (no result: see the run log)"
+            if [ -f rollback-smoke.json ]; then
+              echo
+              echo "Smoke check after rolling back to $PREVIOUS:"
+              jq -r '.checks[] | "- \(if .ok then "✅" else "❌" end) \(.name): \(.detail)"' rollback-smoke.json 2> /dev/null || echo "- (no result: see the run log)"
+            fi
+          } > issue.md
+          gh issue create --title "$title" --body-file issue.md --label bug
+
+      - name: Open an issue about the failed deploy
+        if: failure() && steps.smoke.outcome == 'skipped'
+        run: |
+          {
+            echo "<!-- factory:release-rollback $TAG -->"
+            echo "A step before the smoke check failed, so $TAG most likely never reached production. Check $PRODUCTION_URL/healthz."
+            echo
+            echo "Release: $TAG (${SHA:0:7}). Run: $RUN_URL"
+          } > issue.md
+          gh issue create --title "Release $TAG didn't deploy" --body-file issue.md --label bug
+
+      - name: Fail the release
+        if: steps.smoke.outcome == 'failure'
+        run: |
+          echo "::error::$TAG failed its smoke check. See the issue just opened."
+          exit 1

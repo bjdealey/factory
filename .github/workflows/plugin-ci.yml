@@ -74,6 +74,7 @@ jobs:
   templates:
     name: product templates (pnpm, factory:check, actionlint)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -87,16 +88,29 @@ jobs:
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
         run: node --test tests/templates/render.test.mjs
-      - name: Render for actionlint
+      - name: Render a web product
         run: |
           node --input-type=module -e '
             import { renderTemplates, templateValues, TEMPLATES_DIR } from "./plugins/factory/bin/lib/templates.mjs";
             import { join } from "node:path";
             const values = templateValues({ name: "ci-check", owner: "o", factoryRepo: "o/factory" });
-            renderTemplates([join(TEMPLATES_DIR, "common")], process.argv[1], values);
+            renderTemplates([join(TEMPLATES_DIR, "common"), join(TEMPLATES_DIR, "web")], process.argv[1], values);
           ' "$RUNNER_TEMP/rendered"
       - name: actionlint (rendered product workflows and this repo's)
         run: |
           docker run --rm -v "$RUNNER_TEMP/rendered:/product" -v "$PWD:/factory" rhysd/actionlint:latest \
             -color /product/.github/workflows/ci.yml /product/.github/workflows/sync-develop.yml \
+            /product/.github/workflows/release.yml \
             /factory/.github/workflows/plugin-ci.yml /factory/.github/workflows/plugin-evals.yml
+      # What release.yml does after a deploy, against the web product running here: /healthz, the
+      # home page and the Playwright @smoke specs in a real browser.
+      - name: Web product smoke check, with Playwright
+        working-directory: ${{ runner.temp }}/rendered
+        run: |
+          git init -q -b main
+          pnpm install --no-frozen-lockfile
+          echo '{"sha":"0123456789abcdef0123456789abcdef01234567","version":"0.1.0","environment":"production"}' > build-info.json
+          pnpm build
+          pnpm exec playwright install --with-deps chromium
+          PORT=3000 node apps/api/src/index.ts &
+          node scripts/smoke-web.mjs http://localhost:3000 0123456789abcdef0123456789abcdef01234567 --timeout 60
