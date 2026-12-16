@@ -2,15 +2,16 @@
 // T23–T24: the setup checklist format, its runner and the setup-check CLI.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   allDone,
   allSteps,
   checkStep,
+  defaultExec,
   formatResults,
   selectSteps,
 } from '../../plugins/factory/bin/lib/checklist.mjs';
@@ -371,5 +372,32 @@ describe('setup-check CLI', () => {
     const r = cli(['--product', 'not a repo'], tmpdir());
     assert.equal(r.status, 2);
     assert.match(r.stderr, /owner\/name/);
+  });
+});
+
+describe('defaultExec', () => {
+  it('sets _ to the command it runs, as a shell does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-exec-'));
+    try {
+      const windows = process.platform === 'win32';
+      const probe = join(dir, windows ? 'probe.cmd' : 'probe');
+      if (windows) writeFileSync(probe, '@echo %_%\r\n');
+      else {
+        writeFileSync(probe, '#!/usr/bin/env node\nconsole.log(process.env._);\n');
+        chmodSync(probe, 0o755);
+      }
+      const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+      const env = {
+        ...process.env,
+        [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ''}`,
+        // What the shell that started setup-check leaves behind.
+        _: process.execPath,
+      };
+      const r = defaultExec(env)(['probe']);
+      assert.equal(r.status, 0);
+      assert.equal(r.stdout.trim(), probe);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
