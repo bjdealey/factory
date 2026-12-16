@@ -1,5 +1,5 @@
 // @ts-check
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -64,6 +64,46 @@ export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = 
 }
 
 /**
+ * Runs a long-lived read-only `gh` command, such as `gh event listen`, and returns its exit
+ * status and output instead of throwing: there, a non-zero status can be an answer (8 means its
+ * own --timeout passed). It has no timeout of its own, so pass the command's.
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {{ status: number, stdout: string, stderr: string }}
+ */
+export function ghStatus(args, { cwd = process.cwd(), env = process.env } = {}) {
+  const [command, prefix] = ghCommand(env);
+  /** @param {string} file */
+  const run = (file) =>
+    spawnSync(file, [...prefix, ...args], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  let result = run(command);
+  const fallback = windowsGhPath(env);
+  const missing = /** @type {{ code?: string } | undefined} */ (result.error)?.code === 'ENOENT';
+  if (command === 'gh' && missing && fallback) result = run(fallback);
+  return {
+    status: result.status ?? -1,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr || result.error?.message || '',
+  };
+}
+
+/**
+ * The program to run for `gh`, and any arguments before gh's own.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {[string, string[]]}
+ */
+function ghCommand(env) {
+  const bin = env.FACTORY_GH_BIN || 'gh';
+  return /\.(c|m)?js$/.test(bin) ? [process.execPath, [bin]] : [bin, []];
+}
+
+/**
  * @param {string[]} args
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
@@ -71,8 +111,7 @@ export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = 
  * @returns {string}
  */
 function runGh(args, cwd, env, input) {
-  const bin = env.FACTORY_GH_BIN || 'gh';
-  const [command, prefix] = /\.(c|m)?js$/.test(bin) ? [process.execPath, [bin]] : [bin, []];
+  const [command, prefix] = ghCommand(env);
   /** @param {string} file */
   const run = (file) =>
     execFileSync(file, [...prefix, ...args], {
