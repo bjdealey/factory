@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bjdealey/factory/schemas/setup-step.schema.json",
+  "title": "Factory setup checklist",
+  "description": "One-time steps a module needs (SPEC-bootstrap). `who: you` steps are printed for the owner to run; `who: claude` steps are non-production commands Claude runs. Every step with `verify` is checked read-only; a step without one is confirmed by the owner once.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/step" },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": ["id", "module", "scope", "who", "do"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "module": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "scope": { "enum": ["machine", "product"] },
+        "platforms": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["web", "api", "mobile", "desktop"] }
+        },
+        "who": { "enum": ["you", "claude"] },
+        "do": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "minLength": 1 },
+        "link": { "type": "string", "pattern": "^https://" },
+        "optional": { "type": "boolean" },
+        "verify": { "$ref": "#/$defs/verify" }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "required": ["run"],
+      "additionalProperties": false,
+      "properties": {
+        "run": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "minVersion": { "type": "string", "pattern": "^\\d+(\\.\\d+){0,2}$" },
+        "stdoutMatches": { "type": "string", "minLength": 1 },
+        "includes": {
+          "type": "object",
+          "required": ["field", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "field": { "type": "string", "minLength": 1 },
+            "values": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+          }
+        },
+        "json": { "type": "object" },
+        "warnIfExpiresWithinDays": {
+          "type": "object",
+          "required": ["field", "days"],
+          "additionalProperties": false,
+          "properties": {
+            "field": { "type": "string", "minLength": 1 },
+            "days": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  }
+}
