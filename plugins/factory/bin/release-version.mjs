@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+// @ts-check
+// Verify, Phase C step 1 (SPEC-verify): the next version and its CHANGELOG entry, from the
+// conventional-commit subjects merged since the last release tag. While on 0.x a feature or a
+// breaking change bumps the minor version and fixes alone bump the patch; from 1.0, breaking
+// changes bump the major. A version already ahead of the last tag is kept, so running it twice
+// changes nothing. Run it in a checkout of the product repo; the release lead commits the result.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const USAGE = `usage: node release-version.mjs [--write] [--since <tag>] [--date <YYYY-MM-DD>] [--dir <checkout>]
+  --since  the previous release tag (default: the newest v* tag; none means a first release)
+  --write  update package.json and CHANGELOG.md (default: only print what would change)
+Prints JSON: {previous, current, version, bump, changed, entry}.
+exit codes: 0 done, 1 package.json unreadable or git failed, 2 bad usage`;
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
+const SUBJECT = /^(\w+)(?:\(([^)]*)\))?(!)?:\s*(.+)$/;
+
+/** @typedef {{ subject: string, body: string }} Commit */
+/** @typedef {'major' | 'minor' | 'patch' | 'none'} Bump */
+
+/** @param {string} version @returns {[number, number, number]} */
+function parse(version) {
+  const m = SEMVER.exec(version.replace(/^v/, ''));
+  if (!m) throw new Error(`"${version}" isn't a semver version`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** @param {[number, number, number]} a @param {[number, number, number]} b */
+const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+/**
+ * How big a change these commits are.
+ * @param {Commit[]} commits
+ * @param {number} major the released major version
+ * @returns {Bump}
+ */
+export function bumpFor(commits, major) {
+  if (commits.length === 0) return 'none';
+  const kinds = commits.map((c) => {
+    const m = SUBJECT.exec(c.subject);
+    if (m?.[3] || /^BREAKING[ -]CHANGE:/m.test(c.body)) return 'breaking';
+    return m?.[1]?.toLowerCase() ?? 'other';
+  });
+  if (kinds.includes('breaking')) return major >= 1 ? 'major' : 'minor';
+  if (kinds.includes('feat')) return 'minor';
+  return 'patch';
+}
+
+/**
+ * The version to release.
+ * @param {string} current package.json's version
+ * @param {string} previousTag '' for a first release
+ * @param {Commit[]} commits merged since previousTag
+ * @returns {{ version: string, bump: Bump, changed: boolean }}
+ */
+export function nextVersion(current, previousTag, commits) {
+  const now = parse(current);
+  // With no tag yet, nothing has been released: a version above 0.0.0 was bumped already.
+  /** @type {[number, number, number]} */
+  const base = previousTag ? parse(previousTag) : [0, 0, 0];
+  if (compare(now, base) > 0) return { version: current, bump: 'none', changed: false };
+  const bump = bumpFor(commits, base[0]);
+  if (bump === 'none') return { version: current, bump, changed: false };
+  /** @type {[number, number, number]} */
+  const next =
+    bump === 'major'
+      ? [base[0] + 1, 0, 0]
+      : bump === 'minor'
+        ? [base[0], base[1] + 1, 0]
+        : [base[0], base[1], base[2] + 1];
+  const version = next.join('.');
+  return { version, bump, changed: version !== current };
+}
+
+const GROUPS = [
+  { heading: 'Added', types: ['feat'] },
+  { heading: 'Fixed', types: ['fix'] },
+  { heading: 'Changed', types: ['perf', 'refactor', 'revert', 'other'] },
+];
+
+/**
+ * The CHANGELOG.md entry (Keep a Changelog). Chores, CI, tests, docs and style are left out.
+ * @param {string} version
+ * @param {string} date YYYY-MM-DD
+ * @param {Commit[]} commits
+ */
+export function changelogEntry(version, date, commits) {
+  const lines = [`## [${version}] - ${date}`];
+  for (const group of GROUPS) {
+    const items = commits.flatMap((c) => {
+      const m = SUBJECT.exec(c.subject);
+      const type = m ? m[1].toLowerCase() : 'other';
+      if (!group.types.includes(type)) return [];
+      if (/^chore: release v/.test(c.subject)) return [];
+      return [`- ${m ? m[4] : c.subject}`];
+    });
+    if (items.length) lines.push('', `### ${group.heading}`, ...items);
+  }
+  if (lines.length === 1) lines.push('', '- Maintenance only.');
+  return `${lines.join('\n')}\n`;
+}
+
+const HEADER = `# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+`;
+
+/**
+ * CHANGELOG.md with the entry added above the previous one; unchanged if it's already there.
+ * @param {string | null} text the current file, or null if there is none
+ * @param {string} version
+ * @param {string} entry
+ */
+export function updateChangelog(text, version, entry) {
+  const current = (text ?? HEADER).replace(/\r\n/g, '\n');
+  if (current.includes(`## [${version}]`)) return current;
+  const at = current.search(/^## \[/m);
+  if (at < 0) return `${current.trimEnd()}\n\n${entry}`;
+  return `${current.slice(0, at)}${entry}\n${current.slice(at)}`;
+}
+
+/**
+ * package.json with a new version, formatting kept.
+ * @param {string} text
+ * @param {string} version
+ */
+export function setPackageVersion(text, version) {
+  const next = text.replace(/("version"\s*:\s*")[^"]*(")/, `$1${version}$2`);
+  if (next === text && !text.includes(`"version": "${version}"`)) {
+    throw new Error('package.json has no "version" field to update');
+  }
+  return next;
+}
+
+/** @param {string[]} args @param {string} cwd */
+function git(args, cwd) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+
+/** @param {string} cwd */
+function latestTag(cwd) {
+  const result = spawnSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'], {
+    cwd,
+    encoding: 'utf8',
+  });
+  return result.status === 0 ? result.stdout.trim() : '';
+}
+
+/** @param {string} previousTag @param {string} cwd @returns {Commit[]} */
+function commitsSince(previousTag, cwd) {
+  const range = previousTag ? [`${previousTag}..HEAD`] : ['HEAD'];
+  const out = git(['log', '--first-parent', '--format=%s%x1f%b%x1e', ...range], cwd);
+  return out
+    .split('\x1e')
+    .map((record) => record.trim())
+    .filter(Boolean)
+    .map((record) => {
+      const [subject = '', body = ''] = record.split('\x1f');
+      return { subject: subject.trim(), body };
+    });
+}
+
+/** @param {string[]} argv */
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        write: { type: 'boolean', default: false },
+        since: { type: 'string' },
+        date: { type: 'string' },
+        dir: { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
+      strict: true,
+    }));
+  } catch (err) {
+    process.stderr.write(`${/** @type {Error} */ (err).message}\n${USAGE}\n`);
+    return 2;
+  }
+  if (values.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return 0;
+  }
+  const date = values.date ?? (process.env.FACTORY_NOW ?? new Date().toISOString()).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    process.stderr.write(`--date must be YYYY-MM-DD\n${USAGE}\n`);
+    return 2;
+  }
+  const cwd = values.dir ?? process.cwd();
+  try {
+    const pkgPath = join(cwd, 'package.json');
+    const pkgText = readFileSync(pkgPath, 'utf8');
+    const current = JSON.parse(pkgText).version;
+    const previous = values.since ?? latestTag(cwd);
+    const commits = commitsSince(previous, cwd);
+    const next = nextVersion(current, previous, commits);
+    const entry = changelogEntry(next.version, date, commits);
+    if (values.write && next.changed) {
+      writeFileSync(pkgPath, setPackageVersion(pkgText, next.version));
+      const logPath = join(cwd, 'CHANGELOG.md');
+      const log = existsSync(logPath) ? readFileSync(logPath, 'utf8') : null;
+      writeFileSync(logPath, updateChangelog(log, next.version, entry));
+    }
+    const out = { previous, current, ...next, entry };
+    process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+    return 0;
+  } catch (err) {
+    process.stderr.write(`release-version: ${/** @type {Error} */ (err).message}\n`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}

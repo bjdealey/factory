@@ -2,7 +2,8 @@
 // A gh stand-in for the Build tests (FACTORY_GH_BIN). State lives in GH_STUB_DIR:
 //   calls.log   every call, one JSON array per line, with its stdin after a tab when it had one
 //   state.json  { issues: [{number, title, state, labels: [name], body, createdAt, comments: [{body}]}],
-//                 prs: [{number, state, isDraft, headRefName, body}] }
+//                 prs: [{number, state, isDraft, baseRefName, headRefName, title, labels, body}],
+//                 releases: [{tagName, publishedAt}] }
 // Anything else fails, as gh would for something it can't do.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ const is = (/** @type {string[]} */ ...prefix) => prefix.every((p, k) => args[k]
 /** @param {string} name */
 const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1] ?? ''] : []));
 const path = join(dir, 'state.json');
-/** @type {{ issues: any[], prs: any[] }} */
+/** @type {{ issues: any[], prs: any[], releases?: any[] }} */
 const state = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { issues: [], prs: [] };
 const save = () => writeFileSync(path, JSON.stringify(state, null, 2));
 /** @param {unknown} value */
@@ -50,7 +51,7 @@ if (is('issue', 'view')) {
   save();
 } else if (is('pr', 'view')) {
   if (!pr) fail(`GraphQL: Could not resolve to a PullRequest with the number of ${number}.`);
-  print({ state: pr.state, isDraft: pr.isDraft ?? false });
+  print({ state: pr.state, isDraft: pr.isDraft ?? false, body: pr.body ?? '' });
 } else if (is('pr', 'ready') && args.includes('--undo')) {
   if (!pr) fail('no such PR');
   pr.isDraft = true;
@@ -72,9 +73,44 @@ if (is('issue', 'view')) {
         url: `https://github.com/o/r/issues/${i.number}`,
         body: i.body ?? '',
         createdAt: i.createdAt ?? '2026-12-16T10:00:00Z',
+        closedAt: i.closedAt ?? null,
+        stateReason: i.stateReason ?? null,
         labels: i.labels.map((/** @type {string} */ name) => ({ name })),
       })),
   );
+} else if (is('release', 'view')) {
+  const release = (state.releases ?? []).find((/** @type {any} */ r) => r.tagName === args[2]);
+  if (!release) fail('release not found');
+  print(release);
+} else if (is('pr', 'list')) {
+  const base = flags('--base')[0];
+  const head = flags('--head')[0];
+  print(
+    state.prs
+      .filter((p) => (!base || p.baseRefName === base) && (!head || p.headRefName === head))
+      .filter((p) => (flags('--state')[0] ?? 'open') === 'all' || p.state === 'OPEN')
+      .map((p) => ({ number: p.number, url: `https://github.com/o/r/pull/${p.number}` })),
+  );
+} else if (is('pr', 'create')) {
+  const next =
+    Math.max(0, ...state.issues.map((i) => i.number), ...state.prs.map((p) => p.number)) + 1;
+  state.prs.push({
+    number: next,
+    state: 'OPEN',
+    title: flags('--title')[0],
+    baseRefName: flags('--base')[0],
+    headRefName: flags('--head')[0],
+    labels: flags('--label'),
+    body: stdin,
+  });
+  save();
+  process.stdout.write(`https://github.com/o/r/pull/${next}\n`);
+} else if (is('pr', 'edit')) {
+  if (!pr) fail('no such PR');
+  pr.title = flags('--title')[0] ?? pr.title;
+  pr.labels = [...new Set([...(pr.labels ?? []), ...flags('--add-label')])];
+  if (args.includes('--body-file')) pr.body = stdin;
+  save();
 } else if (is('issue', 'create')) {
   const next =
     Math.max(0, ...state.issues.map((i) => i.number), ...state.prs.map((p) => p.number)) + 1;

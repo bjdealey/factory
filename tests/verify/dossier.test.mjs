@@ -1,0 +1,348 @@
+// @ts-check
+// T44: the release dossier renders every section from a findings fixture and the ledger, flags
+// factory files, matches its budget line to runs[], and opens the release PR only after a pass.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ESTIMATES } from '../../plugins/factory/bin/budget.mjs';
+import {
+  budgetFromRuns,
+  checkDossier,
+  dossierVersion,
+  factoryFiles,
+  renderDossier,
+  SECTIONS,
+  sectionItems,
+} from '../../plugins/factory/bin/lib/dossier.mjs';
+import { STAGING } from './harness.mjs';
+
+const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const STUB = fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url));
+
+/** @type {import('../../plugins/factory/bin/lib/dossier.mjs').DossierInput} */
+const INPUT = {
+  repo: 'o/r',
+  version: '0.2.0',
+  previousTag: 'v0.1.0',
+  ships: [
+    { number: 7, title: 'Parse custom components', risk: 'medium' },
+    { number: 9, title: 'Sign-in with a magic link', risk: 'high' },
+  ],
+  ciUrl: 'https://github.com/o/r/actions/runs/1',
+  evidence: [
+    { label: 'E2E', detail: '42/42 against staging', url: '' },
+    { label: 'Sentry release', detail: 'source maps ✓', url: 'https://sentry.example.test/r/1' },
+  ],
+  stagingUrl: STAGING,
+  sha: 'abc1234def5678',
+  warnings: ['docs: the README screenshot is out of date'],
+  gate1Risks: ['No rate limit on exports: acceptable for a solo-user V1'],
+  notes: ['Tell early users that exports are capped at 50 screens'],
+  migrations: { files: ['apps/api/migrations/0002_add_owner.sql'], reviewed: true },
+  changedFiles: ['apps/web/src/App.tsx', '.claude/settings.json'],
+  budget: { calls: 126, share: 0.2, cap: 0.3 },
+  deferred: [{ number: 31, title: 'Dark mode' }],
+};
+
+describe('renderDossier', () => {
+  it('renders every section in order, starting with the Gate 2 line', () => {
+    const text = renderDossier(INPUT);
+    assert.deepEqual(checkDossier(text), []);
+    assert.equal(dossierVersion(text), '0.2.0');
+    assert.match(text.split('\n')[0], /^\*\*Merging this PR is Gate 2\.\*\* It deploys v0\.2\.0/);
+    const at = SECTIONS.map((s) => text.indexOf(`\n## ${s}\n`));
+    assert.ok(at.every((i) => i > 0));
+    assert.deepEqual(
+      [...at].sort((a, b) => a - b),
+      at,
+    );
+  });
+
+  it('lists what ships, the evidence, risks, migrations, rollback and what is deferred', () => {
+    const text = renderDossier(INPUT);
+    assert.match(text, /- #7 Parse custom components \(risk: medium\)/);
+    assert.match(text, /CI: \[develop is green\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/1\)/);
+    assert.match(text, /E2E: 42\/42 against staging/);
+    assert.match(
+      text,
+      /Sentry release: \[source maps ✓\]\(https:\/\/sentry\.example\.test\/r\/1\)/,
+    );
+    assert.match(text, /Staging: https:\/\/app-staging\.example\.test \(sha abc1234\)/);
+    assert.match(text, /High-risk changes: #9 \(each had the full review panel/);
+    assert.match(text, /still open:\n {2}- No rate limit on exports/);
+    assert.match(text, /Launch note: Tell early users/);
+    assert.match(text, /Warning \(doesn't block\): docs: the README/);
+    assert.match(text, /`apps\/api\/migrations\/0002_add_owner\.sql`: expand\/contract, reviewed/);
+    assert.match(text, /redeploys v0\.1\.0 within 15 minutes/);
+    assert.match(text, /`gh workflow run release\.yml -f ref=v0\.1\.0` \(you run this\)/);
+    assert.match(text, /issues: #31/);
+  });
+
+  it('warns when the release changes factory files, and says None otherwise', () => {
+    const text = renderDossier(INPUT);
+    assert.match(
+      text,
+      /⚠ This release changes `\.claude\/settings\.json`: \[the diff\]\(https:\/\/github\.com\/o\/r\/compare\/main\.\.\.develop\)\. Check these before merging\./,
+    );
+    assert.ok(!text.includes('App.tsx'));
+    const clean = renderDossier({ ...INPUT, changedFiles: ['apps/web/src/App.tsx'] });
+    assert.match(clean, /## Factory files changed\n- None\n/);
+    assert.deepEqual(
+      factoryFiles([
+        '.factory/hooks/guard.mjs',
+        '.github/workflows/release.yml',
+        '.github/workflows/sentry-issues.yml',
+        '.github/workflows/ci.yml',
+        'spec/SPEC.md',
+        'CONSTRAINTS.md',
+        'docs/CONSTRAINTS.md',
+      ]),
+      [
+        '.factory/hooks/guard.mjs',
+        '.github/workflows/release.yml',
+        '.github/workflows/sentry-issues.yml',
+        'spec/SPEC.md',
+        'CONSTRAINTS.md',
+      ],
+    );
+  });
+
+  it('handles a first release with nothing to roll back to and nothing else to report', () => {
+    const text = renderDossier({
+      ...INPUT,
+      previousTag: '',
+      ships: [],
+      ciUrl: '',
+      evidence: [],
+      warnings: [],
+      gate1Risks: [],
+      notes: [],
+      migrations: { files: [], reviewed: false },
+      changedFiles: [],
+      deferred: [],
+    });
+    assert.deepEqual(checkDossier(text), []);
+    assert.match(text, /first release, so there's no earlier version to roll back to/);
+    assert.ok(!text.includes('gh workflow run'));
+    assert.match(text, /## Migrations\n- None\n/);
+    assert.match(text, /still open: none\n/);
+    assert.match(text, /Nothing deferred/);
+  });
+
+  it('budget line matches the ledger runs since the previous release', () => {
+    const runs = [
+      { startedAt: '2026-11-01T10:00:00Z', agentCalls: 99 },
+      { startedAt: '2026-12-10T10:00:00Z', agentCalls: 10 },
+      { startedAt: '2026-12-12T10:00:00Z', agentCalls: 96 },
+      { startedAt: '2026-12-16T10:00:00Z', agentCalls: 20 },
+    ];
+    const budget = budgetFromRuns(runs, '2026-12-01T00:00:00Z', ESTIMATES);
+    assert.equal(budget.calls, 126);
+    assert.equal(budget.cap, 0.3);
+    const text = renderDossier({ ...INPUT, budget });
+    const share = Math.round((126 / ESTIMATES.weeklyAgentCalls) * 1000) / 10;
+    assert.match(
+      text,
+      new RegExp(`~126 agent calls ≈ ${share}% of the weekly allowance \\(cap 30%\\)\\n`),
+    );
+    assert.equal(budgetFromRuns(runs, null, ESTIMATES).calls, 225);
+    const over = renderDossier({ ...INPUT, budget: { calls: 300, share: 0.476, cap: 0.3 } });
+    assert.match(over, /⚠ over the cap/);
+  });
+});
+
+describe('checkDossier', () => {
+  it('catches a missing Gate 2 line, a missing or repeated section, and order', () => {
+    const text = renderDossier(INPUT);
+    assert.match(checkDossier(text.split('\n').slice(1).join('\n')).join(), /first line/);
+    assert.match(checkDossier(text.replace('## Budget\n', '')).join(), /"## Budget" must appear/);
+    assert.match(
+      checkDossier(`${text}\n## Migrations\n- None\n`).join(),
+      /exactly once \(found 2\)/,
+    );
+    const swapped = text
+      .replace('## Budget', '## TMP')
+      .replace('## Migrations', '## Budget')
+      .replace('## TMP', '## Migrations');
+    assert.match(checkDossier(swapped).join(), /out of order/);
+  });
+
+  it('refuses secrets and personal data: the PR is public', () => {
+    const text = renderDossier(INPUT);
+    for (const leak of [
+      `ghp_${'a'.repeat(36)}`,
+      `sk-ant-api03-${'b'.repeat(20)}`,
+      `sntrys_${'c'.repeat(30)}`,
+      '-----BEGIN RSA PRIVATE KEY-----',
+      `https://${'d'.repeat(32)}@o1.ingest.sentry.io/1`,
+      'someone@example.com',
+    ]) {
+      assert.match(checkDossier(`${text}\n${leak}\n`).join(), /the PR is public/, leak);
+    }
+    assert.deepEqual(checkDossier(`${text}\n1+bot@users.noreply.github.com\n`), []);
+  });
+});
+
+describe('sectionItems', () => {
+  it('reads the Gate 1 PR known risks, treating "None." as none', () => {
+    const body =
+      '## Intent\n- x\n\n## Known risks\n- Risk A: fine for V1\n* Risk B\n\n## Budget\n- y\n';
+    assert.deepEqual(sectionItems(body, 'Known risks'), ['Risk A: fine for V1', 'Risk B']);
+    assert.deepEqual(sectionItems('## Known risks\nNone.\n', 'Known risks'), []);
+    assert.deepEqual(sectionItems('## Known risks\r\n- None.\r\n', 'Known risks'), []);
+    assert.deepEqual(sectionItems('no sections', 'Known risks'), []);
+  });
+});
+
+describe('dossier.mjs', () => {
+  /** @type {string} */
+  let dir;
+  const pass = {
+    status: 'pass',
+    repo: 'o/r',
+    sha: 'abc1234def',
+    stagingUrl: STAGING,
+    previousTag: '',
+    migrations: [],
+    blocking: [],
+    warnings: [],
+    evidence: [{ label: 'E2E', detail: '12/12 against staging', url: '' }],
+    checks: [{ check: 'e2e', ran: true, blocking: 0 }],
+    release: { version: '0.1.0', pr: 5, merged: true, notes: [] },
+    ciUrl: '',
+  };
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'factory-dossier-'));
+    writeFileSync(
+      join(dir, 'state.json'),
+      JSON.stringify({
+        issues: [
+          { number: 1, title: 'Spec', state: 'closed', labels: ['factory:spec'] },
+          {
+            number: 2,
+            title: 'Compile a screen',
+            state: 'closed',
+            labels: ['factory:task', 'risk:medium'],
+            closedAt: '2026-12-15T10:00:00Z',
+            stateReason: 'COMPLETED',
+          },
+          {
+            number: 3,
+            title: 'Dropped idea',
+            state: 'closed',
+            labels: ['factory:task', 'risk:low'],
+            closedAt: '2026-12-15T11:00:00Z',
+            stateReason: 'NOT_PLANNED',
+          },
+          { number: 4, title: 'Later', state: 'open', labels: ['factory:task', 'factory:planned'] },
+        ],
+        prs: [{ number: 5, state: 'MERGED', baseRefName: 'develop', headRefName: 'chore/x' }],
+      }),
+    );
+    writeFileSync(join(dir, 'files.txt'), 'apps/web/src/a.ts\n');
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** @param {any} result @param {string[]} extra */
+  const run = (result, extra) => {
+    writeFileSync(join(dir, 'result.json'), JSON.stringify(result));
+    const out = spawnSync(
+      process.execPath,
+      [
+        join(BIN, 'dossier.mjs'),
+        '--result',
+        join(dir, 'result.json'),
+        '--files',
+        join(dir, 'files.txt'),
+        ...extra,
+      ],
+      {
+        encoding: 'utf8',
+        cwd: dir,
+        env: {
+          ...process.env,
+          FACTORY_GH_BIN: STUB,
+          GH_STUB_DIR: dir,
+          FACTORY_DIR: join(dir, 'factory'),
+          FACTORY_NOW: '2026-12-16T12:00:00Z',
+        },
+      },
+    );
+    return { status: out.status, json: out.stdout ? JSON.parse(out.stdout) : null, out };
+  };
+  const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+
+  it('refuses a result that did not pass', () => {
+    const failed = run({ ...pass, status: 'fail', blocking: [{ title: 'x' }] }, ['--publish']);
+    assert.equal(failed.status, 1);
+    assert.match(failed.json.problems[0], /never opens with a blocking finding/);
+    assert.equal(state().prs.length, 1);
+  });
+
+  it('opens the release PR once, then updates it, and records gate2 pending', () => {
+    mkdirSync(join(dir, 'factory'));
+    const init = spawnSync(
+      process.execPath,
+      [join(BIN, 'ledger.mjs'), 'init', '--product', 'demo', '--repo', 'o/r', '--platforms', 'web'],
+      { encoding: 'utf8', cwd: dir, env: { ...process.env, FACTORY_DIR: join(dir, 'factory') } },
+    );
+    assert.equal(init.status, 0, init.stderr);
+
+    const first = run(pass, ['--publish', '--out', join(dir, 'dossier.md')]);
+    assert.equal(first.status, 0, first.out.stderr + first.out.stdout);
+    assert.equal(first.json.created, true);
+    assert.equal(first.json.pr, 6);
+    assert.deepEqual(first.json.warnings, []);
+    const pr = state().prs.find((/** @type {any} */ p) => p.number === 6);
+    assert.equal(pr.baseRefName, 'main');
+    assert.equal(pr.headRefName, 'develop');
+    assert.equal(pr.title, 'Release v0.1.0');
+    assert.deepEqual(pr.labels, ['factory:release']);
+    assert.match(pr.body, /- #2 Compile a screen \(risk: medium\)/);
+    assert.ok(!pr.body.includes('Dropped idea'));
+    assert.match(pr.body, /issues: #4/);
+    assert.equal(readFileSync(join(dir, 'dossier.md'), 'utf8'), pr.body);
+    const ledger = JSON.parse(readFileSync(join(dir, 'factory', 'ledger.json'), 'utf8'));
+    assert.deepEqual(
+      [ledger.gates.gate2.state, ledger.gates.gate2.pr, ledger.stage],
+      ['pending', 6, 'gate2'],
+    );
+
+    const again = run({ ...pass, warnings: ['a late warning'] }, ['--publish']);
+    assert.equal(again.status, 0);
+    assert.equal(again.json.created, false);
+    assert.equal(state().prs.length, 2);
+    assert.match(state().prs[1].body, /a late warning/);
+
+    const check = spawnSync(
+      process.execPath,
+      [join(BIN, 'dossier.mjs'), '--check', join(dir, 'dossier.md')],
+      {
+        encoding: 'utf8',
+      },
+    );
+    assert.equal(check.status, 0, check.stdout);
+    assert.equal(JSON.parse(check.stdout).version, '0.1.0');
+  });
+
+  it('prints the dossier without publishing, and --check fails a broken one', () => {
+    const printed = run(pass, []);
+    assert.equal(printed.status, 0, printed.out.stderr);
+    assert.equal(printed.json.pr, null);
+    assert.match(printed.json.body, /## What ships/);
+    writeFileSync(join(dir, 'broken.md'), '## What ships\n');
+    const check = spawnSync(
+      process.execPath,
+      [join(BIN, 'dossier.mjs'), '--check', join(dir, 'broken.md')],
+      {
+        encoding: 'utf8',
+      },
+    );
+    assert.equal(check.status, 1);
+    assert.ok(JSON.parse(check.stdout).problems.length > 3);
+  });
+});

@@ -207,6 +207,7 @@ const base = {
   sha,
   stagingUrl,
   previousTag,
+  migrations,
   loop: input.loop ?? 0,
   ciUrl: input.ciUrl ?? '',
 };

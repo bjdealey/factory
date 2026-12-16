@@ -1,0 +1,37 @@
+# The release dossier
+
+The release PR's body (SPEC-verify). It tells the user everything they need to decide Gate 2,
+so they never have to open another page to merge with confidence. `bin/dossier.mjs` renders and
+checks it; never write or edit one by hand.
+
+## Where each section comes from
+
+| Section | Source |
+|---|---|
+| Gate 2 line | the version: the release lead's bump, else `package.json` on `origin/develop` |
+| What ships | `factory:task` issues closed as completed since the previous release was published |
+| Evidence | the CI run on develop, each check's `evidence`, staging's URL and SHA |
+| Risks and how they're handled | high-risk issues that ship; the Gate 1 PR's "Known risks"; the release lead's launch notes; every warning from the checks |
+| Migrations | the migrations changed since the last tag, and whether the release lead reviewed them |
+| Factory files changed | files the release changes (`origin/main...origin/develop`) under `.claude/`, `.factory/hooks/`, `spec/`, `CONSTRAINTS.md`, `release*.yml` or `sentry-issues.yml`: the paths the constraint check protects |
+| If it goes wrong | the previous tag: the automatic rollback and the command the user runs; a first release says there is nothing to roll back to |
+| Budget | the ledger's `runs[]` since the previous release, against `budget.mjs`'s weekly allowance and 30% cap |
+| Not in this release | open `factory:planned` issues |
+
+## The format check
+
+`node "${CLAUDE_PLUGIN_ROOT}/bin/dossier.mjs" --check <file>` passes when:
+
+- the first line is `**Merging this PR is Gate 2.** It deploys v<x.y.z> to production.`
+- every section heading appears exactly once, in the order above;
+- it contains no token, key, Sentry DSN or email address (other than a GitHub noreply one). The
+  repo is public.
+
+`dossier.mjs --publish` runs the check itself and refuses to open a PR that fails it, or one for
+a Verify result with any blocking finding.
+
+## Refreshing it
+
+Run `dossier.mjs --result .factory/verify-result.json --publish` again: it updates the open
+release PR's body in place (same PR, same label) instead of opening another. Do it after any
+change reaches develop while Gate 2 waits, so the dossier always describes what merging deploys.

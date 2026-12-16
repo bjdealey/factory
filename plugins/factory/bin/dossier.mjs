@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+// @ts-check
+// Verify, Phase C steps 2–3 (SPEC-verify): renders the release dossier from the verify
+// workflow's result, GitHub and the ledger, checks its format, and with --publish opens (or
+// updates) the release PR from develop to main, labelled factory:release, and records Gate 2 as
+// pending. It refuses a result with a blocking finding: the release PR never opens with one.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { ESTIMATES } from './budget.mjs';
+import {
+  budgetFromRuns,
+  checkDossier,
+  dossierVersion,
+  renderDossier,
+  sectionItems,
+} from './lib/dossier.mjs';
+import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
+import { ledger } from './lib/ledger-cli.mjs';
+import { resolveFactoryDir } from './lib/paths.mjs';
+
+const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
+                        [--files <file>] [--publish]
+       node dossier.mjs --check <dossier.md>
+  --result   what workflows/verify.js returned
+  --out      write the dossier here (default: print it in the JSON)
+  --files    the files the release changes, one per line
+             (default: git diff --name-only origin/main...origin/develop)
+  --publish  open or update the release PR and record gate2 pending
+  --check    only check a dossier's format
+Prints JSON: {ok, version, problems, out, pr, url, created, warnings}.
+exit codes: 0 done, 1 refused (blocking findings, format problems, unreadable input),
+            2 bad usage, 4 GitHub unreachable`;
+
+/** @param {unknown} value */
+const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+
+/** @param {string[]} args */
+function git(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+
+/** @param {any} issue */
+const riskOf = (issue) =>
+  (issue.labels ?? [])
+    .map((/** @type {{ name: string }} */ l) => l.name)
+    .find((/** @type {string} */ n) => n.startsWith('risk:'))
+    ?.slice(5) ?? 'high';
+
+/**
+ * Everything the dossier needs, read from GitHub, git and the ledger.
+ * @param {any} result
+ * @param {string} repo
+ * @param {string | undefined} filesPath
+ */
+function gather(result, repo, filesPath) {
+  const r = ['--repo', repo];
+  const ledgerPath = join(resolveFactoryDir(), 'ledger.json');
+  const state = existsSync(ledgerPath) ? JSON.parse(readFileSync(ledgerPath, 'utf8')) : null;
+  const previousTag = typeof result.previousTag === 'string' ? result.previousTag : '';
+  const since = previousTag
+    ? ghJson(['release', 'view', previousTag, ...r, '--json', 'publishedAt']).publishedAt
+    : null;
+  const ships = ghJson([
+    'issue',
+    'list',
+    ...r,
+    '--label',
+    'factory:task',
+    '--state',
+    'closed',
+    '--limit',
+    '300',
+    '--json',
+    'number,title,labels,closedAt,stateReason',
+  ])
+    .filter((/** @type {any} */ i) => i.stateReason !== 'NOT_PLANNED')
+    .filter((/** @type {any} */ i) => !since || i.closedAt >= since)
+    .map((/** @type {any} */ i) => ({ number: i.number, title: i.title, risk: riskOf(i) }))
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => a.number - b.number);
+  const deferred = ghJson([
+    'issue',
+    'list',
+    ...r,
+    '--label',
+    'factory:planned',
+    '--state',
+    'open',
+    '--limit',
+    '100',
+    '--json',
+    'number,title',
+  ]).sort((/** @type {any} */ a, /** @type {any} */ b) => a.number - b.number);
+  const gate1 = state?.gates?.gate1?.pr;
+  const gate1Risks = gate1
+    ? sectionItems(
+        ghJson(['pr', 'view', String(gate1), ...r, '--json', 'body']).body ?? '',
+        'Known risks',
+      )
+    : [];
+  let changedFiles;
+  if (filesPath) {
+    changedFiles = readFileSync(filesPath, 'utf8').split(/\r?\n/).filter(Boolean);
+  } else {
+    git(['fetch', '--quiet', 'origin', 'main', 'develop']);
+    changedFiles = git(['diff', '--name-only', 'origin/main...origin/develop'])
+      .split('\n')
+      .filter(Boolean);
+  }
+  const version =
+    result.release?.version || JSON.parse(git(['show', 'origin/develop:package.json'])).version;
+  const migrations = Array.isArray(result.migrations) ? result.migrations : [];
+  return {
+    repo,
+    version,
+    previousTag,
+    ships,
+    ciUrl: result.ciUrl ?? '',
+    evidence: result.evidence ?? [],
+    stagingUrl: result.stagingUrl ?? '',
+    sha: result.sha ?? '',
+    warnings: result.warnings ?? [],
+    gate1Risks,
+    notes: result.release?.notes ?? [],
+    migrations: {
+      files: migrations,
+      reviewed: (result.checks ?? []).some(
+        (/** @type {any} */ c) => c.check === 'migrations' && c.ran,
+      ),
+    },
+    changedFiles,
+    budget: budgetFromRuns(state?.runs ?? [], since, ESTIMATES),
+    deferred,
+  };
+}
+
+/**
+ * Opens the release PR, or updates the open one, and records gate2 pending.
+ * @param {string} repo
+ * @param {string} version
+ * @param {string} body
+ */
+function publish(repo, version, body) {
+  const r = ['--repo', repo];
+  const title = `Release v${version}`;
+  const open = ghJson([
+    'pr',
+    'list',
+    ...r,
+    '--base',
+    'main',
+    '--head',
+    'develop',
+    '--state',
+    'open',
+    '--json',
+    'number,url',
+  ]);
+  let pr;
+  let url;
+  const created = open.length === 0;
+  if (created) {
+    url = ghRun(
+      [
+        'pr',
+        'create',
+        ...r,
+        '--base',
+        'main',
+        '--head',
+        'develop',
+        '--title',
+        title,
+        '--body-file',
+        '-',
+        '--label',
+        'factory:release',
+      ],
+      { input: body },
+    ).trim();
+    pr = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
+  } else {
+    ({ number: pr, url } = open[0]);
+    ghRun(
+      [
+        'pr',
+        'edit',
+        String(pr),
+        ...r,
+        '--title',
+        title,
+        '--body-file',
+        '-',
+        '--add-label',
+        'factory:release',
+      ],
+      { input: body },
+    );
+  }
+  const warning = ledger(['gate', 'gate2', 'pending', '--pr', String(pr)]);
+  return { pr, url, created, warnings: warning ? [warning] : [] };
+}
+
+/** @param {string[]} argv */
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        result: { type: 'string' },
+        repo: { type: 'string' },
+        out: { type: 'string' },
+        files: { type: 'string' },
+        publish: { type: 'boolean', default: false },
+        check: { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
+      strict: true,
+    }));
+  } catch (err) {
+    process.stderr.write(`${/** @type {Error} */ (err).message}\n${USAGE}\n`);
+    return 2;
+  }
+  if (values.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return 0;
+  }
+  if (values.check) {
+    let text;
+    try {
+      text = readFileSync(values.check, 'utf8');
+    } catch (err) {
+      print({
+        ok: false,
+        problems: [`can't read ${values.check}: ${/** @type {Error} */ (err).message}`],
+      });
+      return 1;
+    }
+    const problems = checkDossier(text);
+    print({ ok: problems.length === 0, version: dossierVersion(text), problems });
+    return problems.length ? 1 : 0;
+  }
+  if (!values.result) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  let result;
+  try {
+    result = JSON.parse(readFileSync(values.result, 'utf8'));
+  } catch (err) {
+    print({
+      ok: false,
+      problems: [`can't read the result: ${/** @type {Error} */ (err).message}`],
+    });
+    return 1;
+  }
+  if (result?.status !== 'pass' || (result.blocking ?? []).length > 0) {
+    print({
+      ok: false,
+      problems: [
+        `Verify didn't pass (status ${result?.status}); the release PR never opens with a blocking finding`,
+      ],
+    });
+    return 1;
+  }
+  const repo = values.repo ?? result.repo;
+  if (typeof repo !== 'string' || !repo.includes('/')) {
+    process.stderr.write(`--repo <owner/name> is needed when the result has no repo\n${USAGE}\n`);
+    return 2;
+  }
+  try {
+    const input = gather(result, repo, values.files);
+    const body = renderDossier(input);
+    const problems = checkDossier(body);
+    if (problems.length) {
+      print({ ok: false, version: input.version, problems });
+      return 1;
+    }
+    if (values.out) writeFileSync(values.out, body);
+    const out = {
+      ok: true,
+      version: input.version,
+      problems: [],
+      out: values.out ?? null,
+      ...(values.out ? {} : { body }),
+      ...(values.publish ? publish(repo, input.version, body) : { pr: null, warnings: [] }),
+    };
+    print(out);
+    return 0;
+  } catch (err) {
+    print({ ok: false, problems: [/** @type {Error} */ (err).message] });
+    return err instanceof GitHubUnavailableError ? 4 : 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main(process.argv.slice(2));
+}
