@@ -1,0 +1,29 @@
+---
+name: setup
+description: One-time checks that this machine and the user's accounts are ready for the factory - Node, pnpm, git, the gh and Claude CLI sign-ins, the factory and agent-skills plugins, the Claude GitHub App, Railway and Sentry. Each check shows ✅ or ❌ with the one command that fixes it. Use when the user runs /factory:setup, sets up a new machine, or a factory step fails because a tool or sign-in is missing.
+allowed-tools: Bash(node:*)
+---
+
+# Factory setup
+
+Run the checks and show the output to the user unchanged, in a code block:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs"
+```
+
+If the user named platforms (for example "only web"), add `--platforms web`.
+
+- Use the Bash tool, and run the command exactly as written.
+- Every check is read-only. **Don't run the fix commands yourself**: sign-ins, installs and
+  secrets are the user's to do, in their own terminal. Secrets never pass through you.
+- For a ❓ step (one that can't be checked read-only, such as the Claude GitHub App), ask the
+  user whether it's done. Only after they say yes, record it:
+  `node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --confirm <step-id>`
+- When the user says they've fixed something, run the checks again.
+- Exit 0 means everything is ready. Exit 1 means something is left; the output says what.
+- After the code block, say in one or two sentences what to do first. If everything is ✅,
+  say the machine is ready and that `/factory:define` starts a product.
+
+The per-product steps (repo protection, Railway, Sentry tokens) are checked during Define with
+`--product <owner/name>`; they aren't part of this machine check.

@@ -12,5 +12,5 @@
     "maxNodeModuleJsDepth": 0
   },
   "include": ["plugins/**/*.mjs", "tests/**/*.mjs"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "plugins/factory/templates/**"]
 }

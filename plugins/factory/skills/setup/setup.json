@@ -1,0 +1,164 @@
+[
+  {
+    "id": "node",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Install Node.js 22 or later.",
+    "link": "https://nodejs.org/en/download",
+    "verify": { "run": ["node", "--version"], "minVersion": "22" }
+  },
+  {
+    "id": "pnpm",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Install pnpm 9 or later.",
+    "command": "npm install -g pnpm",
+    "verify": { "run": ["pnpm", "--version"], "minVersion": "9" }
+  },
+  {
+    "id": "git",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Install git 2.28 or later.",
+    "link": "https://git-scm.com/downloads",
+    "verify": { "run": ["git", "--version"], "minVersion": "2.28" }
+  },
+  {
+    "id": "gh-auth",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Sign in to the GitHub CLI with the repo and workflow scopes.",
+    "command": "gh auth login --scopes repo,workflow",
+    "verify": {
+      "run": ["gh", "auth", "status"],
+      "stdoutMatches": "(?=[\\s\\S]*'repo')(?=[\\s\\S]*'workflow')"
+    }
+  },
+  {
+    "id": "claude-auth",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Sign in to the Claude Code CLI (used for smoke tests and plugin evals). The login lasts about 4 weeks.",
+    "command": "claude auth login",
+    "verify": {
+      "run": ["claude", "auth", "status"],
+      "json": { "loggedIn": true },
+      "warnIfExpiresWithinDays": { "field": "loginExpiresAt", "days": 7 }
+    }
+  },
+  {
+    "id": "plugins",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Install the factory and agent-skills plugins for your user, so they load in every product repo. A repo can name plugins, but they load only once installed, and an install scoped to one project doesn't count.",
+    "command": "claude plugin marketplace add bjdealey/factory && claude plugin install factory@factory && claude plugin marketplace add addyosmani/agent-skills && claude plugin install agent-skills@addy-agent-skills",
+    "verify": {
+      "run": ["claude", "plugin", "list", "--json"],
+      "includes": {
+        "field": "id",
+        "values": ["factory@factory", "agent-skills@addy-agent-skills"],
+        "where": { "scope": "user" }
+      }
+    }
+  },
+  {
+    "id": "claude-github-app",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Install the Claude GitHub App for your account (cloud tasks and /autofix-pr need it). This can't be checked read-only, so confirm it once.",
+    "link": "https://github.com/apps/claude"
+  },
+  {
+    "id": "railway-auth",
+    "module": "bootstrap",
+    "scope": "machine",
+    "platforms": ["web", "api"],
+    "who": "you",
+    "do": "Sign in to the Railway CLI (on Windows PowerShell, run railway.cmd).",
+    "command": "railway login",
+    "verify": { "run": ["railway", "whoami"] }
+  },
+  {
+    "id": "sentry-account",
+    "module": "bootstrap",
+    "scope": "machine",
+    "platforms": ["web", "api"],
+    "who": "you",
+    "do": "Have a Sentry account (the free plan is enough). Tokens are created per product later; this only confirms the account exists.",
+    "link": "https://sentry.io/signup/"
+  },
+  {
+    "id": "develop-branch",
+    "module": "bootstrap",
+    "scope": "product",
+    "who": "claude",
+    "do": "new-repo creates the develop branch.",
+    "verify": { "run": ["gh", "api", "repos/{{repo}}/branches/develop", "--jq", ".name"] }
+  },
+  {
+    "id": "labels",
+    "module": "bootstrap",
+    "scope": "product",
+    "who": "claude",
+    "do": "new-repo creates the factory labels.",
+    "verify": {
+      "run": ["gh", "label", "list", "--repo", "{{repo}}", "--limit", "200", "--json", "name"],
+      "includes": {
+        "field": "name",
+        "values": [
+          "factory:task",
+          "factory:ready",
+          "factory:blocked",
+          "factory:spec",
+          "factory:release"
+        ]
+      }
+    }
+  },
+  {
+    "id": "protect-repo",
+    "module": "bootstrap",
+    "scope": "product",
+    "who": "you",
+    "do": "Protect the repo: rulesets for main and develop, the production environment, and secret scanning. The guard stops Claude doing this, so run it in your own terminal.",
+    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "verify": {
+      "run": ["gh", "api", "repos/{{repo}}/rulesets"],
+      "includes": { "field": "name", "values": ["factory-main", "factory-develop"] }
+    }
+  },
+  {
+    "id": "production-environment",
+    "module": "bootstrap",
+    "scope": "product",
+    "who": "you",
+    "do": "protect-repo creates the production environment, limited to main.",
+    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "verify": { "run": ["gh", "api", "repos/{{repo}}/environments/production", "--jq", ".name"] }
+  },
+  {
+    "id": "secret-scanning",
+    "module": "bootstrap",
+    "scope": "product",
+    "who": "you",
+    "do": "protect-repo turns on secret scanning and push protection.",
+    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "verify": {
+      "run": [
+        "gh",
+        "api",
+        "repos/{{repo}}",
+        "--jq",
+        ".security_and_analysis.secret_scanning_push_protection.status"
+      ],
+      "stdoutMatches": "^enabled"
+    }
+  }
+]

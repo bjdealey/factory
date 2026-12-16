@@ -1,0 +1,36 @@
+# {{title}}
+
+{{description}}
+
+This repo is built and run by the factory plugin. There are two human gates: the owner merges the
+spec PR (Gate 1) and the release PR (Gate 2). Everything between them runs without questions.
+
+## Rules
+
+- Ask questions only during Define. After Gate 1, never stop to ask: if something blocks you,
+  record it with the factory ledger and move on to the next issue.
+- Work on `feat/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<slug>` branches, and open PRs
+  into `develop`. Never push to `main` or merge into it: that's the owner's Gate 2.
+- The guard hook blocks merges into `main`, production deploys, secret reads and edits to the
+  factory's own files. When it blocks a call, do what its message says; don't look for a way round.
+- Don't edit `.claude/settings*.json`, `.factory/hooks/**` or `.github/workflows/release*.yml`.
+- Secrets never pass through Claude. Refer to them by name only.
+- Work is done when `pnpm factory:check` passes. The quality gate runs it when you stop.
+- Every change has tests. Follow `spec/SPEC.md` and `CONSTRAINTS.md`; if they disagree with an
+  issue, the spec wins and the issue gets a comment.
+
+## Commands
+
+```
+pnpm install
+pnpm factory:check     typecheck, lint, format check, tests for what changed
+pnpm typecheck | pnpm lint | pnpm test | pnpm e2e | pnpm build
+```
+
+## Where things are
+
+- `spec/SPEC.md`: what we're building, approved at Gate 1
+- `CONSTRAINTS.md`: limits every change must respect
+- `tasks/plan.md`: the plan. Issues labelled `factory:task` are the tickets
+- `apps/`: the deployable apps. `packages/shared/`: code they share
+- `.factory/`: the factory's ledger (local only) and hooks (committed)

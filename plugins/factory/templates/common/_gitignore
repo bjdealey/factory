@@ -1,0 +1,22 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Secrets: only the example file is committed
+.env*
+!.env.example
+
+# Claude: personal settings stay local
+.claude/settings.local.json
+
+# Factory: the ledger, logs and run records stay local; the hooks and Operate files are committed
+.factory/*
+!.factory/hooks/
+!.factory/operate/

@@ -1,0 +1,272 @@
+// @ts-check
+// T23–T24: the setup checklist format, its runner and the setup-check CLI.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import {
+  allDone,
+  allSteps,
+  checkStep,
+  formatResults,
+  selectSteps,
+} from '../../plugins/factory/bin/lib/checklist.mjs';
+
+/** @typedef {import('../../plugins/factory/bin/lib/checklist.mjs').Step} Step */
+/** @typedef {import('../../plugins/factory/bin/lib/checklist.mjs').ExecResult} ExecResult */
+
+const CLI = fileURLToPath(new URL('../../plugins/factory/bin/setup-check.mjs', import.meta.url));
+
+/**
+ * A step with a verify command, answered by `reply`.
+ * @param {Partial<Step['verify']>} verify
+ */
+const stepWith = (verify) =>
+  /** @type {Step} */ ({
+    id: 'x',
+    module: 'bootstrap',
+    scope: 'machine',
+    who: 'you',
+    do: 'Do x.',
+    command: 'fix-x',
+    verify: { run: ['tool', 'status'], ...verify },
+  });
+/** @param {ExecResult} result */
+const replying = (result) => () => result;
+
+describe('setup.json files', () => {
+  const steps = allSteps();
+
+  it('validate against the schema, with unique ids', () => {
+    assert.ok(steps.length >= 10);
+    assert.equal(new Set(steps.map((s) => s.id)).size, steps.length);
+  });
+
+  it('cover the machine checks in SPEC-bootstrap', () => {
+    const machine = steps.filter((s) => s.scope === 'machine').map((s) => s.id);
+    for (const id of [
+      'node',
+      'pnpm',
+      'git',
+      'gh-auth',
+      'claude-auth',
+      'plugins',
+      'claude-github-app',
+      'railway-auth',
+    ]) {
+      assert.ok(machine.includes(id), id);
+    }
+  });
+
+  it('never read a secret value: verify commands only list names or statuses', () => {
+    for (const step of steps) {
+      const run = step.verify?.run.join(' ') ?? '';
+      assert.doesNotMatch(run, /secret (set|get)|auth token|printenv|\.env\b/, step.id);
+    }
+  });
+});
+
+describe('selectSteps', () => {
+  const steps = allSteps();
+
+  it('picks one scope and the steps for the chosen platforms', () => {
+    const webOnly = selectSteps(steps, { scope: 'machine', platforms: ['web'] }).map((s) => s.id);
+    assert.ok(webOnly.includes('railway-auth'));
+    const mobileOnly = selectSteps(steps, { scope: 'machine', platforms: ['mobile'] }).map(
+      (s) => s.id,
+    );
+    assert.ok(!mobileOnly.includes('railway-auth'));
+    assert.ok(mobileOnly.includes('node'));
+  });
+
+  it('fills product placeholders, and fails without them', () => {
+    const product = selectSteps(steps, {
+      scope: 'product',
+      values: { repo: 'o/p', pluginRoot: '/plug' },
+    });
+    const protect = product.find((s) => s.id === 'protect-repo');
+    assert.equal(protect?.command, 'node "/plug/bin/protect-repo.mjs" o/p');
+    assert.deepEqual(protect?.verify?.run, ['gh', 'api', 'repos/o/p/rulesets']);
+    assert.throws(() => selectSteps(steps, { scope: 'product' }), /no value for \{\{repo\}\}/);
+  });
+});
+
+describe('checkStep', () => {
+  it('passes when the command succeeds', () => {
+    assert.equal(
+      checkStep(stepWith({}), { exec: replying({ status: 0, stdout: '' }) }).state,
+      'ok',
+    );
+  });
+
+  it('fails when the command fails or the tool is missing', () => {
+    assert.equal(
+      checkStep(stepWith({}), { exec: replying({ status: 1, stdout: '' }) }).state,
+      'missing',
+    );
+    const missing = checkStep(stepWith({}), {
+      exec: replying({ status: null, stdout: '', missing: true }),
+    });
+    assert.deepEqual([missing.state, missing.note], ['missing', "tool isn't installed"]);
+  });
+
+  it('compares versions', () => {
+    const step = stepWith({ minVersion: '22' });
+    assert.equal(
+      checkStep(step, { exec: replying({ status: 0, stdout: 'v22.20.8' }) }).state,
+      'ok',
+    );
+    assert.equal(checkStep(step, { exec: replying({ status: 0, stdout: 'v26.1.0' }) }).state, 'ok');
+    const old = checkStep(step, { exec: replying({ status: 0, stdout: 'v20.11.1' }) });
+    assert.deepEqual([old.state, old.note], ['missing', '20.11.1; needs 22+']);
+    const git = stepWith({ minVersion: '2.28' });
+    assert.equal(
+      checkStep(git, { exec: replying({ status: 0, stdout: 'git version 2.27.0' }) }).state,
+      'missing',
+    );
+    assert.equal(
+      checkStep(git, { exec: replying({ status: 0, stdout: 'git version 2.50.1.windows.1' }) })
+        .state,
+      'ok',
+    );
+  });
+
+  it('matches output, without ever returning it', () => {
+    const step = stepWith({ stdoutMatches: "(?=[\\s\\S]*'repo')(?=[\\s\\S]*'workflow')" });
+    const both =
+      "Logged in to github.com account someone\n  - Token scopes: 'gist', 'repo', 'workflow'";
+    const ok = checkStep(step, { exec: replying({ status: 0, stdout: both }) });
+    assert.equal(ok.state, 'ok');
+    assert.ok(!formatResults([ok]).includes('someone'));
+    assert.equal(
+      checkStep(step, { exec: replying({ status: 0, stdout: "scopes: 'repo'" }) }).state,
+      'missing',
+    );
+  });
+
+  it('checks that a JSON list includes names', () => {
+    const step = stepWith({
+      includes: { field: 'name', values: ['factory-main', 'factory-develop'] },
+    });
+    const some = checkStep(step, {
+      exec: replying({ status: 0, stdout: '[{"name":"factory-main"}]' }),
+    });
+    assert.deepEqual([some.state, some.note], ['missing', 'missing factory-develop']);
+    const all = '[{"name":"factory-main"},{"name":"factory-develop"},{"name":"other"}]';
+    assert.equal(checkStep(step, { exec: replying({ status: 0, stdout: all }) }).state, 'ok');
+    assert.equal(
+      checkStep(step, { exec: replying({ status: 0, stdout: 'not json' }) }).state,
+      'missing',
+    );
+  });
+
+  it('can count only list entries with given fields', () => {
+    const step = stepWith({
+      includes: { field: 'id', values: ['f@f', 'a@a'], where: { scope: 'user' } },
+    });
+    const list = (/** @type {object[]} */ data) =>
+      replying({ status: 0, stdout: JSON.stringify(data) });
+    const local = checkStep(step, {
+      exec: list([
+        { id: 'f@f', scope: 'local' },
+        { id: 'a@a', scope: 'user' },
+      ]),
+    });
+    assert.deepEqual([local.state, local.note], ['missing', 'missing f@f (scope user)']);
+    const both = list([
+      { id: 'f@f', scope: 'local' },
+      { id: 'f@f', scope: 'user' },
+      { id: 'a@a', scope: 'user' },
+    ]);
+    assert.equal(checkStep(step, { exec: both }).state, 'ok');
+  });
+
+  it('checks JSON fields and warns before a login expires', () => {
+    const step = stepWith({
+      json: { loggedIn: true },
+      warnIfExpiresWithinDays: { field: 'loginExpiresAt', days: 7 },
+    });
+    const now = new Date('2026-12-16T00:00:00Z');
+    const reply = (/** @type {object} */ data) =>
+      replying({ status: 0, stdout: JSON.stringify(data) });
+    assert.equal(checkStep(step, { exec: reply({ loggedIn: false }), now }).state, 'missing');
+    assert.equal(
+      checkStep(step, {
+        exec: reply({ loggedIn: true, loginExpiresAt: '2027-01-12T00:00:00Z' }),
+        now,
+      }).state,
+      'ok',
+    );
+    const soon = checkStep(step, {
+      exec: reply({ loggedIn: true, loginExpiresAt: '2026-12-19T12:00:00Z' }),
+      now,
+    });
+    assert.deepEqual([soon.state, soon.note], ['warn', 'expires in 3 days']);
+  });
+
+  it('asks for confirmation when a step has no verify, until it is confirmed', () => {
+    const step = /** @type {Step} */ ({
+      id: 'app',
+      module: 'bootstrap',
+      scope: 'machine',
+      who: 'you',
+      do: 'Install the app.',
+    });
+    const never = () => assert.fail('nothing to run');
+    assert.equal(checkStep(step, { exec: never }).state, 'confirm');
+    assert.equal(checkStep(step, { exec: never, confirmed: { app: '2026-12-16' } }).state, 'ok');
+  });
+});
+
+describe('formatResults and allDone', () => {
+  it('shows what to do for each step not done, and counts warnings and optional steps as done', () => {
+    const missing = { step: stepWith({}), state: /** @type {const} */ ('missing') };
+    const optional = {
+      step: { ...stepWith({}), id: 'y', optional: true },
+      state: /** @type {const} */ ('missing'),
+    };
+    const warn = {
+      step: { ...stepWith({}), id: 'z' },
+      state: /** @type {const} */ ('warn'),
+      note: 'expires in 3 days',
+    };
+    const text = formatResults([missing, optional, warn]);
+    assert.match(text, /^❌ x\n {3}Do x\.\n {3}run: fix-x/);
+    assert.match(text, /❌ y \(optional\)/);
+    assert.match(text, /⚠️ z — expires in 3 days/);
+    assert.equal(allDone([missing, warn]), false);
+    assert.equal(allDone([optional, warn]), true);
+  });
+});
+
+describe('setup-check CLI', () => {
+  /** @param {string[]} args @param {string} home */
+  const cli = (args, home) =>
+    spawnSync(process.execPath, [CLI, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, FACTORY_HOME: home },
+    });
+
+  it('records a confirmation, and refuses steps that are verified instead', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    try {
+      const ok = cli(['--confirm', 'claude-github-app'], home);
+      assert.equal(ok.status, 0, ok.stderr);
+      const state = JSON.parse(readFileSync(join(home, 'setup.json'), 'utf8'));
+      assert.ok(Date.parse(state.confirmed['claude-github-app']) > 0);
+      assert.equal(cli(['--confirm', 'node'], home).status, 2);
+      assert.equal(cli(['--confirm', 'nope'], home).status, 2);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a malformed product', () => {
+    const r = cli(['--product', 'not a repo'], tmpdir());
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /owner\/name/);
+  });
+});

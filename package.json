@@ -1,7 +1,7 @@
 {
   "name": "factory-plugin",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Development tooling for the factory Claude Code plugin. Nothing here ships at runtime.",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,8 @@
     "test": "node --test \"tests/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit -p jsconfig.json",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "smoke:guard": "node tests/guard/live-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

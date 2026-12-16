@@ -46,12 +46,31 @@ export function ghSucceeds(args, { cwd = process.cwd(), env = process.env } = {}
 }
 
 /**
+ * Runs a `gh` command that may change something (bootstrap's scripts), optionally with text on
+ * stdin for `--input -`. Returns stdout; throws GitHubUnavailableError with gh's first error
+ * line, which for an API call starts with the HTTP status (e.g. "HTTP 404").
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, input?: string }} [options]
+ * @returns {string}
+ */
+export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = {}) {
+  try {
+    return runGh(args, cwd, env, input);
+  } catch (err) {
+    throw new GitHubUnavailableError(
+      `\`gh ${args.slice(0, 2).join(' ')}\` failed: ${firstErrorLine(err)}`,
+    );
+  }
+}
+
+/**
  * @param {string[]} args
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
+ * @param {string} [input]
  * @returns {string}
  */
-function runGh(args, cwd, env) {
+function runGh(args, cwd, env, input) {
   const bin = env.FACTORY_GH_BIN || 'gh';
   const [command, prefix] = /\.(c|m)?js$/.test(bin) ? [process.execPath, [bin]] : [bin, []];
   /** @param {string} file */
@@ -60,7 +79,8 @@ function runGh(args, cwd, env) {
       cwd,
       env,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      ...(input === undefined ? {} : { input }),
       maxBuffer: 64 * 1024 * 1024,
       timeout: 60_000,
     });

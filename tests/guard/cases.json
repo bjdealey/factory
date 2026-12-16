@@ -602,6 +602,23 @@
       "input": { "command": "gh api \"repos/$REPO/pulls?state=open\"" },
       "note": "a read of a path only known at run time"
     },
+    {
+      "id": "D3-22",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/protect-repo.mjs\" o/r" },
+      "note": "only the user runs protect-repo"
+    },
+    {
+      "id": "D3-23",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "node 'C:\\Users\\me\\.claude\\plugins\\cache\\factory\\factory\\0.4.0\\bin\\protect-repo.mjs' o/r --check"
+      }
+    },
 
     {
       "id": "D4-01",
@@ -1504,6 +1521,21 @@
       "tool": "Bash",
       "input": { "command": "mkdir -p .factory && cat .factory/guard.log" }
     },
+    {
+      "id": "D9-26",
+      "rule": "D9",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "cd {repo} && node ../factory/plugins/factory/bin/update-hooks.mjs ." },
+      "note": "only the user updates the hooks"
+    },
+    {
+      "id": "D9-27",
+      "rule": "D9",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "./bin/update-hooks.mjs ." }
+    },
 
     {
       "id": "FC-01",
@@ -1612,6 +1644,24 @@
       "expect": "allow",
       "tool": "mcp__plugin_factory_github__get_issue",
       "input": { "owner": "o", "repo": "r", "issue_number": 3 }
+    },
+    {
+      "id": "OK-06",
+      "rule": "none",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "cat plugins/factory/bin/protect-repo.mjs | head -20" },
+      "note": "reading the script is fine"
+    },
+    {
+      "id": "OK-07",
+      "rule": "none",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/new-repo.mjs\" --name screen-compiler --platforms web,api"
+      },
+      "repo": "outside"
     }
   ]
 }

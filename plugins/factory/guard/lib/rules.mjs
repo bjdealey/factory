@@ -88,6 +88,10 @@ const MSG = {
   /** @param {string} path */
   protectedFile: (path) =>
     `${path} is part of the factory's guardrails — only the user changes it (with bin/update-hooks.mjs for .factory/hooks).`,
+  protectScript:
+    'protect-repo.mjs changes repo protection, which is yours to do — print the command for the user to run in their own terminal.',
+  hooksScript:
+    'update-hooks.mjs replaces the guard itself, which only the user does — print the command for the user to run in their own terminal.',
   /** @param {string} reason */
   opaque: (reason) =>
     `couldn't follow this command (${reason}) and it mentions a guarded tool — run the commands directly, one per line.`,
@@ -95,7 +99,7 @@ const MSG = {
 
 // Commands that mention these are blocked when the parser can't follow them.
 const RISKY =
-  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release/i;
+  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL/i;
 const SECRET_VAR_REF =
   /\$\{?(?:env:)?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)\w*|%\w*(?:TOKEN|SECRET|PASSWORD|API_?KEY)\w*%/i;
@@ -356,6 +360,8 @@ function checkCommand(cmd, prog, cwd, ctx) {
   const a = argv(cmd);
   const hidden = hiddenSubcommand(cmd, prog);
   if (hidden) return deny('fail-closed', MSG.opaque(hidden));
+  const script = userOnlyScript(cmd, prog);
+  if (script) return script;
   /** @type {Verdict} */
   let verdict = ALLOW;
   switch (prog) {
@@ -387,6 +393,27 @@ function checkCommand(cmd, prog, cwd, ctx) {
   verdict = checkSecrets(cmd, a, prog);
   if (!verdict.allow) return verdict;
   return checkWrites(cmd, a, prog, cwd, ctx);
+}
+
+const USER_ONLY_SCRIPT = /(?:^|[\\/])(protect-repo|update-hooks)\.mjs$/i;
+
+/**
+ * D3 / D9: the plugin scripts only the user runs. Reading them is fine; running them isn't.
+ * @param {Command} cmd
+ * @param {string} prog
+ * @returns {Verdict | null}
+ */
+function userOnlyScript(cmd, prog) {
+  const runners = ['node', 'bun', 'deno', 'tsx', 'npx'];
+  const words = runners.includes(prog) ? cmd.words : cmd.words.slice(0, 1);
+  for (const w of words) {
+    const m = USER_ONLY_SCRIPT.exec(w.text.replace(/["']/g, ''));
+    if (m)
+      return m[1].toLowerCase() === 'protect-repo'
+        ? deny('D3', MSG.protectScript)
+        : deny('D9', MSG.hooksScript);
+  }
+  return null;
 }
 
 /**
