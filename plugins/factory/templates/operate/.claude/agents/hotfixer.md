@@ -35,6 +35,7 @@ trace ID, and the triager's root-cause hypothesis and likely files.
    ```
 
    `<slug>` is two to four lower-case words for the bug, joined by dashes.
+
 2. **Read the latest event** if you need more than the triager gave you:
 
    ```bash
@@ -42,6 +43,7 @@ trace ID, and the triager's root-cause hypothesis and likely files.
    ```
 
    (Leave out the `-H` option when `SENTRY_READ_TOKEN` isn't set: a cloud network secret adds it.)
+
 3. **Write a regression test that fails.** Put it beside the code it tests, following the
    repo's existing tests, and make it reproduce the stack trace's failure. Run it and confirm it
    fails for that reason:
@@ -51,6 +53,7 @@ trace ID, and the triager's root-cause hypothesis and likely files.
    ```
 
    If you can't make it fail, stop here and answer `no-fix`.
+
 4. **Find the root cause and make the smallest fix.** Run the test again: it must pass.
 5. **Bump the patch version**, since `release.yml` refuses a version that's already released:
 

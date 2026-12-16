@@ -247,6 +247,32 @@ async function freePort() {
   return address.port;
 }
 
+describe('rendered formatting', () => {
+  // The factory's own Prettier skips *.md and the templates, so this is the only check before CI's
+  // toolchain job that a rendered product passes its own `prettier --check .`.
+  it("every file a web + operate product formats passes the product's Prettier", async () => {
+    const prettier = await import('prettier');
+    const plan = planRender([COMMON, WEB, OPERATE], tmpdir(), VALUES, { overwrite: true });
+    const config = JSON.parse(String(plan.get('.prettierrc.json')));
+    const ignored = String(plan.get('.prettierignore'))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => line.replace(/\/$/, ''));
+    /** @type {string[]} */
+    const unformatted = [];
+    for (const [file, contents] of plan) {
+      if (typeof contents !== 'string') continue;
+      if (ignored.some((p) => file === p || file.startsWith(`${p}/`))) continue;
+      const info = await prettier.getFileInfo(file);
+      if (!info.inferredParser) continue;
+      const ok = await prettier.check(contents, { ...config, filepath: file });
+      if (!ok) unformatted.push(file);
+    }
+    assert.deepEqual(unformatted, []);
+  });
+});
+
 describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1' }, () => {
   it('installs and passes pnpm factory:check, and fails it on a type error', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-toolchain-'));

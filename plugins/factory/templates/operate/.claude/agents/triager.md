@@ -33,6 +33,7 @@ and for a Sentry issue its Sentry issue ID.
    ```
 
    If Sentry can't be read, triage from the issue alone and say so in the comment.
+
 2. Find where it happens in this repo: the files and functions in the stack trace, or those the
    issue describes.
 3. Classify it:
