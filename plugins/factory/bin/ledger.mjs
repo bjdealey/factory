@@ -1,0 +1,373 @@
+// @ts-check
+// The factory's run ledger: .factory/ledger.json in the product repo's main checkout. It is a
+// git-ignored cache of what GitHub knows about the pipeline, plus local run metrics
+// (SPEC-foundation). Every change is locked, validated against the schema, written atomically
+// and appended to .factory/runs.jsonl.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { writeFileAtomic } from './lib/fs-atomic.mjs';
+import * as core from './lib/ledger-core.mjs';
+import { LockTimeoutError, withLock } from './lib/lock.mjs';
+import { resolveFactoryDir } from './lib/paths.mjs';
+
+/** @typedef {import('./lib/ledger-core.mjs').Ledger} Ledger */
+
+const USAGE = `usage: node ledger.mjs <command>
+  init --product <name> --repo <owner/name> --platforms <web,api,...>
+  get [--field <path>]                e.g. --field stage, --field gates.gate1.state
+  set-stage <stage>
+  gate <gate1|gate2> <pending|passed> --pr <n>
+  issue <n> <state> [--pr <m>] [--attempt]
+  run-start <workflow>                prints the run id
+  run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
+  block "<reason>" [--issue <n>]
+  unblock
+  validate
+exit codes: 0 ok, 1 usage or state error, 3 schema violation, 5 ledger busy`;
+
+const EXIT = { ok: 0, usage: 1, schema: 3, busy: 5 };
+
+const SCHEMA = JSON.parse(
+  readFileSync(new URL('../schemas/ledger.schema.json', import.meta.url), 'utf8'),
+);
+
+/** The ledger on disk, or the ledger a command would write, doesn't match the schema (exit 3). */
+class SchemaViolation extends Error {
+  /**
+   * @param {string} headline
+   * @param {string[]} errors
+   */
+  constructor(headline, errors) {
+    super(`${headline}\n  ${errors.join('\n  ')}`);
+  }
+}
+
+/**
+ * @typedef {{ dir: string, ledger: string, lock: string, journal: string }} Paths
+ * @returns {Paths}
+ */
+function resolvePaths() {
+  const dir = resolveFactoryDir();
+  return {
+    dir,
+    ledger: join(dir, 'ledger.json'),
+    lock: join(dir, 'ledger.lock'),
+    journal: join(dir, 'runs.jsonl'),
+  };
+}
+
+/** @returns {string} */
+function now() {
+  return process.env.FACTORY_NOW ?? new Date().toISOString();
+}
+
+/**
+ * @param {string} text
+ */
+function print(text) {
+  process.stdout.write(`${text}\n`);
+}
+
+/**
+ * @param {string} path
+ * @returns {Ledger}
+ */
+function readLedger(path) {
+  if (!existsSync(path)) {
+    throw new core.UsageError(`no ledger at ${path}; run \`ledger init\` for a new product`);
+  }
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    throw new SchemaViolation(`${path} is not valid JSON:`, [String(err)]);
+  }
+}
+
+/**
+ * Validates `ledger`, writes it atomically and appends a journal line. Call inside the lock.
+ * @param {Paths} paths
+ * @param {Ledger} ledger
+ * @param {string} op
+ * @param {Record<string, unknown>} detail
+ * @param {string} at
+ */
+function commit(paths, ledger, op, detail, at) {
+  ledger.updatedAt = at;
+  const errors = core.validateLedger(SCHEMA, ledger);
+  if (errors.length > 0) {
+    throw new SchemaViolation(
+      `rejected "${op}": the result wouldn't match the schema, so nothing was written:`,
+      errors,
+    );
+  }
+  writeFileAtomic(paths.ledger, `${JSON.stringify(ledger, null, 2)}\n`);
+  appendFileSync(paths.journal, `${JSON.stringify({ at, op, ...detail, stage: ledger.stage })}\n`);
+}
+
+/**
+ * Applies `change` to the current ledger under the lock, then commits it. `change` returns
+ * false when there is nothing to write.
+ * @param {Paths} paths
+ * @param {string} op
+ * @param {Record<string, unknown>} detail
+ * @param {(ledger: Ledger, at: string) => boolean | void} change
+ * @returns {Ledger}
+ */
+function mutate(paths, op, detail, change) {
+  if (!existsSync(paths.ledger)) readLedger(paths.ledger); // throws the "no ledger" message
+  return withLock(
+    paths.lock,
+    () => {
+      const ledger = readLedger(paths.ledger);
+      const at = now();
+      if (change(ledger, at) !== false) commit(paths, ledger, op, detail, at);
+      return ledger;
+    },
+    { timeoutMs: Number(process.env.FACTORY_LOCK_TIMEOUT_MS ?? 10_000) },
+  );
+}
+
+/**
+ * @param {string[]} args
+ * @param {import('node:util').ParseArgsOptionsConfig} options
+ * @param {number} positionalCount
+ * @returns {{ values: Record<string, string | boolean | undefined>, positionals: string[] }}
+ */
+function parse(args, options, positionalCount) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args, options, allowPositionals: true, strict: true });
+  } catch (err) {
+    throw new core.UsageError(err instanceof Error ? err.message : String(err));
+  }
+  if (parsed.positionals.length !== positionalCount) {
+    throw new core.UsageError(
+      `expected ${positionalCount} argument(s), got ${parsed.positionals.length}\n${USAGE}`,
+    );
+  }
+  return {
+    values: /** @type {Record<string, string | boolean | undefined>} */ (parsed.values),
+    positionals: parsed.positionals,
+  };
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} name
+ * @param {{ allowZero?: boolean }} [options]
+ * @returns {number}
+ */
+function wholeNumber(value, name, { allowZero = false } = {}) {
+  const pattern = allowZero ? /^(0|[1-9]\d{0,8})$/ : /^[1-9]\d{0,8}$/;
+  if (typeof value !== 'string' || !pattern.test(value)) {
+    const kind = allowZero ? 'a whole number' : 'a positive whole number';
+    throw new core.UsageError(`${name} must be ${kind}, got ${JSON.stringify(value ?? null)}`);
+  }
+  return Number(value);
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} name
+ * @returns {string}
+ */
+function required(value, name) {
+  if (typeof value !== 'string' || value === '') throw new core.UsageError(`${name} is required`);
+  return value;
+}
+
+/**
+ * @param {unknown} root
+ * @param {string} path dotted, e.g. gates.gate1.state or issues.0.number
+ * @returns {unknown}
+ */
+function getPath(root, path) {
+  /** @type {any} */
+  let node = root;
+  for (const part of path.split('.')) {
+    if (node === null || typeof node !== 'object' || !Object.hasOwn(node, part)) return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+const STRING = /** @type {const} */ ({ type: 'string' });
+const FLAG = /** @type {const} */ ({ type: 'boolean' });
+
+/**
+ * @param {string[]} argv
+ * @returns {number} exit code
+ */
+function main(argv) {
+  const [command, ...rest] = argv;
+  if (command === undefined || command === 'help' || command === '--help') {
+    print(USAGE);
+    return command === undefined ? EXIT.usage : EXIT.ok;
+  }
+  const paths = resolvePaths();
+
+  switch (command) {
+    case 'init': {
+      const { values } = parse(rest, { product: STRING, repo: STRING, platforms: STRING }, 0);
+      const product = required(values.product, '--product');
+      const repo = required(values.repo, '--repo');
+      const platforms = required(values.platforms, '--platforms')
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean);
+      mkdirSync(paths.dir, { recursive: true });
+      withLock(paths.lock, () => {
+        if (existsSync(paths.ledger)) {
+          throw new core.UsageError(`a ledger already exists at ${paths.ledger}`);
+        }
+        const at = now();
+        commit(
+          paths,
+          core.createLedger({ product, repo, platforms }, at),
+          'init',
+          { product, repo },
+          at,
+        );
+      });
+      print(`ledger created: ${paths.ledger}`);
+      return EXIT.ok;
+    }
+
+    case 'get': {
+      const { values } = parse(rest, { field: STRING }, 0);
+      const ledger = readLedger(paths.ledger);
+      if (typeof values.field !== 'string') {
+        print(JSON.stringify(ledger, null, 2));
+        return EXIT.ok;
+      }
+      const value = getPath(ledger, values.field);
+      print(
+        value === undefined ? 'null' : typeof value === 'string' ? value : JSON.stringify(value),
+      );
+      return EXIT.ok;
+    }
+
+    case 'validate': {
+      parse(rest, {}, 0);
+      const errors = core.validateLedger(SCHEMA, readLedger(paths.ledger));
+      if (errors.length > 0)
+        throw new SchemaViolation(`${paths.ledger} doesn't match the schema:`, errors);
+      print('ledger ok');
+      return EXIT.ok;
+    }
+
+    case 'set-stage': {
+      const [stage] = parse(rest, {}, 1).positionals;
+      mutate(paths, 'set-stage', { to: stage }, (ledger) => void core.setStage(ledger, stage));
+      print(`stage: ${stage}`);
+      return EXIT.ok;
+    }
+
+    case 'gate': {
+      const { values, positionals } = parse(rest, { pr: STRING }, 2);
+      const [gate, state] = positionals;
+      const pr = wholeNumber(values.pr, '--pr');
+      const ledger = mutate(
+        paths,
+        'gate',
+        { gate, state, pr },
+        (current, at) => void core.setGate(current, gate, state, pr, at),
+      );
+      print(`${gate}: ${state} (PR #${pr}); stage: ${ledger.stage}`);
+      return EXIT.ok;
+    }
+
+    case 'issue': {
+      const { values, positionals } = parse(rest, { pr: STRING, attempt: FLAG }, 2);
+      const number = wholeNumber(positionals[0], 'issue number');
+      const state = positionals[1];
+      const pr = values.pr === undefined ? undefined : wholeNumber(values.pr, '--pr');
+      const attempt = values.attempt === true;
+      mutate(
+        paths,
+        'issue',
+        { issue: number, state, pr, attempt },
+        (ledger) => void core.upsertIssue(ledger, number, state, { pr, attempt }),
+      );
+      print(`issue #${number}: ${state}`);
+      return EXIT.ok;
+    }
+
+    case 'run-start': {
+      const [workflow] = parse(rest, {}, 1).positionals;
+      let id = '';
+      mutate(paths, 'run-start', { workflow }, (ledger, at) => {
+        id = core.startRun(ledger, workflow, at).id;
+      });
+      print(id);
+      return EXIT.ok;
+    }
+
+    case 'run-end': {
+      const { values, positionals } = parse(rest, { 'agent-calls': STRING, note: STRING }, 2);
+      const [id, status] = positionals;
+      const agentCalls = wholeNumber(values['agent-calls'], '--agent-calls', { allowZero: true });
+      const note = typeof values.note === 'string' ? values.note : '';
+      mutate(
+        paths,
+        'run-end',
+        { id, status, agentCalls },
+        (ledger, at) => void core.endRun(ledger, id, status, agentCalls, note, at),
+      );
+      print(`run ${id}: ${status}`);
+      return EXIT.ok;
+    }
+
+    case 'block': {
+      const { values, positionals } = parse(rest, { issue: STRING }, 1);
+      const [reason] = positionals;
+      const issue = values.issue === undefined ? undefined : wholeNumber(values.issue, '--issue');
+      mutate(
+        paths,
+        'block',
+        { reason, issue },
+        (ledger, at) => void core.block(ledger, reason, issue, at),
+      );
+      print(`blocked: ${reason}`);
+      return EXIT.ok;
+    }
+
+    case 'unblock': {
+      parse(rest, {}, 0);
+      let changed = false;
+      const ledger = mutate(paths, 'unblock', {}, (current) => {
+        changed = core.unblock(current);
+        return changed;
+      });
+      print(changed ? `unblocked; stage: ${ledger.stage}` : 'not blocked; nothing to do');
+      return EXIT.ok;
+    }
+
+    default:
+      throw new core.UsageError(`unknown command "${command}"\n${USAGE}`);
+  }
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (err) {
+  if (err instanceof core.UsageError) {
+    process.stderr.write(`ledger: ${err.message}\n`);
+    process.exitCode = EXIT.usage;
+  } else if (err instanceof SchemaViolation) {
+    process.stderr.write(`ledger: ${err.message}\n`);
+    process.exitCode = EXIT.schema;
+  } else if (err instanceof LockTimeoutError) {
+    process.stderr.write(
+      `ledger: busy, ${err.message}; try again, or delete the lock file if no factory command is running\n`,
+    );
+    process.exitCode = EXIT.busy;
+  } else {
+    process.stderr.write(
+      `ledger: unexpected error: ${err instanceof Error ? err.stack : String(err)}\n`,
+    );
+    process.exitCode = EXIT.usage;
+  }
+}

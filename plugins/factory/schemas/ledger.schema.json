@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bjdealey/factory/blob/main/plugins/factory/schemas/ledger.schema.json",
+  "title": "factory run ledger (.factory/ledger.json)",
+  "description": "A git-ignored cache of where a product is in the pipeline. GitHub is the durable truth: everything except runs and blocked can be rebuilt from it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "product",
+    "repo",
+    "platforms",
+    "stage",
+    "gates",
+    "issues",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "product": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["web", "api", "mobile", "desktop"] }
+    },
+    "stage": { "$ref": "#/$defs/stage" },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gate1": { "$ref": "#/$defs/gate" },
+        "gate2": { "$ref": "#/$defs/gate" }
+      }
+    },
+    "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } },
+    "release": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["version", "tag"],
+      "properties": {
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" },
+        "tag": { "type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$" }
+      }
+    },
+    "runs": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/run" } },
+    "blocked": {
+      "description": "Set while the pipeline waits on something only a person can fix. Local only: not rebuildable from GitHub.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["reason", "since", "issue", "resumeStage"],
+      "properties": {
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "since": { "$ref": "#/$defs/timestamp" },
+        "issue": { "type": ["integer", "null"], "minimum": 1 },
+        "resumeStage": {
+          "description": "The stage to return to on unblock.",
+          "enum": ["define", "gate1", "build", "verify", "gate2", "released", "operate"]
+        }
+      }
+    },
+    "updatedAt": { "$ref": "#/$defs/timestamp" }
+  },
+  "$defs": {
+    "timestamp": { "type": "string", "format": "date-time" },
+    "stage": {
+      "enum": ["define", "gate1", "build", "verify", "gate2", "released", "operate", "blocked"]
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pr", "state", "at"],
+      "properties": {
+        "pr": { "type": "integer", "minimum": 1 },
+        "state": { "enum": ["pending", "passed"] },
+        "at": {
+          "description": "When the gate entered its current state.",
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "state"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "state": { "enum": ["planned", "ready", "in-progress", "done", "blocked"] },
+        "pr": { "type": ["integer", "null"], "minimum": 1 },
+        "attempts": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "workflow", "startedAt", "endedAt", "status", "agentCalls", "note"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*-[1-9][0-9]*$" },
+        "workflow": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "startedAt": { "$ref": "#/$defs/timestamp" },
+        "endedAt": { "type": ["string", "null"], "format": "date-time" },
+        "status": { "enum": ["running", "ok", "failed", "interrupted"] },
+        "agentCalls": { "type": "integer", "minimum": 0 },
+        "note": { "type": "string", "maxLength": 500 }
+      }
+    }
+  }
+}
