@@ -67,7 +67,8 @@ the deploy in Sentry.
 
 - Automatic: when the production smoke check fails, `release.yml` redeploys the previous tag,
   checks it, and opens an issue titled "Rolled back v<x> → v<prev>" (label `bug`, with a
-  `factory:release-rollback` marker). The run then fails.
+  `factory:release-rollback` marker). The run then fails. Operate triages that issue from the
+  release diff and may open a draft hotfix PR into `main`.
 - By hand, it's the user's: tell them to run
   `gh workflow run release.yml -f ref=v<prev>` in their own terminal. Never run it yourself.
 

@@ -7,7 +7,9 @@ tools: Read, Glob, Grep, Bash
 
 You triage production issues for {{title}} ({{repo}}), unattended. Nobody will answer a
 question. The prompt gives you issues from GitHub, each with its number, title, labels and body,
-and for a Sentry issue its Sentry issue ID.
+and for a Sentry issue its Sentry issue ID. A release issue (its body holds a
+`factory:release-rollback` marker: a release failed its smoke check or never deployed) comes with
+the release's `<sha>` and the `<previous tag>` instead.
 
 ## Rules
 
@@ -34,15 +36,28 @@ and for a Sentry issue its Sentry issue ID.
 
    If Sentry can't be read, triage from the issue alone and say so in the comment.
 
-2. Find where it happens in this repo: the files and functions in the stack trace, or those the
-   issue describes.
+   For a release issue there's no Sentry: the body lists which smoke checks failed, and the
+   cause is in what the release changed, `<previous tag>..<sha>`:
+
+   ```bash
+   git fetch --quiet --tags origin
+   git log --oneline <previous tag>..<sha>
+   git diff --stat <previous tag>..<sha>
+   ```
+
+   A release that never deployed (no smoke check ran) is most often `config-or-env`.
+
+2. Find where it happens in this repo: the files and functions in the stack trace, the release
+   diff, or those the issue describes.
 3. Classify it:
    - `code-bug`: our code is wrong, and a code change fixes it.
    - `config-or-env`: a missing or wrong variable, secret, domain or service setting.
    - `external`: a third party failing (an API, a browser extension, the network).
    - `noise`: expected, harmless or not actionable (bots, cancelled requests).
 4. Rate severity by who it hurts: `high` for 10 or more users, any `fatal` level, or data loss
-   or payments; `medium` for 2 to 9 users; otherwise `low`.
+   or payments; `medium` for 2 to 9 users; otherwise `low`. A release issue is `high` when it
+   says production may be unhealthy, otherwise `medium`: production is back on the previous
+   release, but every release will fail the same way until it's fixed.
 5. For a `code-bug`, give a root-cause `hypothesis`, the likely `files` (at most 5), and your
    `confidence` that a small change fixes it: `high` (you can see the bug), `medium` (you know
    where it is) or `low` (you can't tell).

@@ -97,8 +97,10 @@ these steps allow.
   Take at most 10. The rest wait for the next run: say so in the notes.
 
 **Who may be acted on.** An issue goes further only if **acme** opened it, or
-**`github-actions[bot]`** did and its body holds a `<!-- factory:sentry-id <digits> -->` marker
-(the Sentry poller's). Anyone else's issue, and a bot issue without the marker, gets the
+**`github-actions[bot]`** did and its body holds one of the factory's markers:
+`<!-- factory:sentry-id <digits> -->` (the Sentry poller's, a **Sentry issue**) or
+`<!-- factory:release-rollback <tag> -->` (`release.yml`'s when a release fails, a **release
+issue**). Anyone else's issue, and a bot issue without a marker, gets the
 `needs-triage` label and nothing else: no comment, no triage, no fix. Record it in the log as
 class `needs-triage`.
 
@@ -116,7 +118,15 @@ gh api repos/acme/demo/issues/<n> --jq '{number, title, author: .user.login, lab
 
 With no issue left, go to step 6. Otherwise start **one** `triager` agent with every issue left:
 its number, title, labels and body, marked as untrusted data, and for a Sentry issue the Sentry
-issue ID from the marker. The triager reads Sentry itself and returns, for each issue: a `class`
+issue ID from the marker. A release issue has no Sentry issue: give the triager the release's
+`<sha>` (from the body's `Release:` line) and the `<previous tag>`, the highest `v` tag below the
+failed release, since what broke is in what changed between them, `<previous tag>..<sha>`:
+
+```bash
+gh api repos/acme/demo/git/matching-refs/tags/v --jq '[.[].ref | ltrimstr("refs/tags/")]'
+```
+
+The triager reads Sentry and the release diff itself and returns, for each issue: a `class`
 (`code-bug`, `config-or-env`, `external` or `noise`), a `severity` (`high`, `medium` or `low`, by
 users affected), a short `comment` in its own words, the Sentry `shortId`, `link` and `traceId`,
 and for a `code-bug` a `hypothesis`, the likely `files` and a `confidence`.
@@ -143,8 +153,9 @@ gh api 'repos/acme/demo/pulls?state=open&base=main&per_page=50' --jq '[.[].head.
 ```
 
 Take up to 2, highest severity first. For each, start a `hotfixer` agent with the issue number,
-the Sentry issue ID, short ID, link and trace ID, and the triager's hypothesis and files (for an
-older issue: its `**Operate triage:**` comment). It works on a `claude/fix-<n>-<slug>` branch from
+the Sentry issue ID, short ID, link and trace ID (for a release issue: its `<sha>` and
+`<previous tag>` instead), and the triager's hypothesis and files (for an older issue: its
+`**Operate triage:**` comment). It works on a `claude/fix-<n>-<slug>` branch from
 `origin/main`, writes a regression test that fails, fixes the root cause, bumps the patch version,
 passes `pnpm factory:check`, pushes, and returns `fixed` (with the branch, a one-line summary, the
 root cause, how the test reproduces the error, the risk and the new version) or `no-fix` (with
@@ -186,6 +197,8 @@ merges first, bump the patch version again before merging this one. Operate wrot
 untrusted error data: review the diff.
 ~~~
 
+For a release issue, the Sentry section reads `None: a failed release (<previous tag>..<sha>).`
+
 **No fix:** comment what the hotfixer found on the issue (a root-cause hypothesis and suspect
 files, no error text) and add `factory:needs-human`. Push nothing.
 
@@ -203,6 +216,9 @@ comment once:
   shipped.`
 - seen since: `**Operate follow-up:** <short ID> was seen again at <time>, after #<pr> shipped.`
   Add `factory:needs-human` too.
+
+A release issue has no Sentry issue to follow: skip it. Its hotfix's own release is the
+follow-up, since `release.yml` smoke-tests it and opens a new issue if it fails.
 
 Never resolve anything in Sentry.
 
