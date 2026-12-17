@@ -7,8 +7,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
+import { addOperate } from '../../plugins/factory/bin/add-operate.mjs';
 import { checkSkills, parsePipelineSkills } from '../../plugins/factory/bin/lib/doctor-core.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
+import { templateValues } from '../../plugins/factory/bin/lib/templates.mjs';
 import { COMMANDS } from '../../plugins/factory/bin/lib/summary.mjs';
 import { makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
@@ -244,6 +246,27 @@ describe('doctor: the command', () => {
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
     assert.match(result.stdout, /Result: ready\. 31 found, 0 missing, 0 planned/);
+  });
+
+  test("a product whose Operate files are behind the plugin's: a warning and the update command", () => {
+    const where = machine({ install: { scope: 'user' }, enabled: true });
+    const values = templateValues({ name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' });
+    mkdirSync(join(where.projectDir, '.factory'), { recursive: true });
+    writeFileSync(
+      join(where.projectDir, '.factory', 'product.json'),
+      JSON.stringify({ ...values, platforms: ['web'] }),
+    );
+    addOperate(where.projectDir);
+    assert.doesNotMatch(doctor(where, []).stdout, /Operate/);
+
+    writeFileSync(join(where.projectDir, '.factory', 'operate', 'TRIAGE.md'), 'an older one\n');
+    const result = doctor(where, []);
+    assert.equal(result.code, 0, 'a warning, not a failure');
+    assert.match(
+      result.stdout,
+      /Operate files differ from the plugin's: \.factory\/operate\/TRIAGE\.md/,
+    );
+    assert.match(result.stdout, /add-operate\.mjs" --update --dir /);
   });
 
   test('gh signed out or skills missing: exit 1, with the fixes, and no account details', () => {

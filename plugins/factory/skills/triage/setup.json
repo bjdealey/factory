@@ -5,7 +5,7 @@
     "scope": "product",
     "platforms": ["web"],
     "who": "you",
-    "do": "{{repo}} has Operate's files on main: .factory/operate/TRIAGE.md, the triager and hotfixer agents, and the Sentry poller. Products made with factory 0.9.0 or later have them from the start. For an older product, run the command in its folder, commit what it adds on a branch and open a PR into develop: the files reach main, where the cloud tasks read them, with the next release.",
+    "do": "{{repo}} has Operate's files on main: .factory/operate/TRIAGE.md, the triager and hotfixer agents, and the Sentry poller. Products made with factory 0.9.0 or later have them from the start. For an older product, run the command in its folder, commit what it adds on a branch and open a PR into develop: the files reach main, where the cloud tasks read them, with the next release. After a plugin update changes them, /factory:doctor says so, and the same command with --update replaces them.",
     "command": "node {{pluginRoot}}/bin/add-operate.mjs",
     "verify": {
       "run": [
