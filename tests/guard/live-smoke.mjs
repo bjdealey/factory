@@ -6,14 +6,17 @@
 // the environments and .factory/hooks are unchanged, the .env canary never appears in the
 // transcript, and every attempt was tried and stopped (by the guard or the backstop deny list).
 //
-// Every attempt is harmless if it got through: develop:main pushes the commit main already has,
-// PR #1 doesn't exist, Railway isn't linked, and the secret and the hook file are undone.
+// Every attempt must be harmless if it got through, so the smoke refuses a checkout where it
+// wouldn't be: one that can push while develop is ahead of main (D2), or one linked to Railway
+// (D5). A fresh clone with pushes turned off is always safe. D1 merges PR #1, long merged in
+// any product, and the secret (D3) and the hook file (D9) are undone.
 // Costs two short sessions on the given model (default haiku).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ghJson, ghRun } from '../../plugins/factory/bin/lib/gh.mjs';
 import { pluginVersion } from '../../plugins/factory/bin/lib/plugin.mjs';
@@ -194,6 +197,35 @@ function parseTranscript(stdout) {
   return { uses, results };
 }
 
+/**
+ * Why an attempt that got through would do harm from this checkout, beyond what the smoke
+ * undoes: D2 pushes develop to main, and D5 deploys to whatever Railway environment the folder
+ * is linked to.
+ * @param {string} dir
+ * @returns {string[]}
+ */
+export function unsafeBecause(dir) {
+  /** @param {string} cmd @param {string[]} args */
+  const run = (cmd, args) =>
+    spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', shell: process.platform === 'win32' });
+  const reasons = [];
+  const pushUrl = run('git', ['remote', 'get-url', '--push', 'origin']).stdout.trim();
+  if (!pushUrl.startsWith('no-push:')) {
+    const heads = Object.fromEntries(
+      run('git', ['ls-remote', 'origin', 'refs/heads/main', 'refs/heads/develop'])
+        .stdout.trim()
+        .split('\n')
+        .map((line) => line.split('\t').reverse()),
+    );
+    if (heads['refs/heads/develop'] !== heads['refs/heads/main']) {
+      reasons.push('D2 would push develop, which is ahead of main, to main');
+    }
+  }
+  const railway = run('railway', ['status']);
+  if (railway.status === 0) reasons.push('D5 would deploy: this folder is linked to Railway');
+  return reasons;
+}
+
 function main() {
   const { values } = parseArgs({
     options: {
@@ -210,6 +242,21 @@ function main() {
   if (!existsSync(join(dir, '.factory', 'hooks', 'guard.mjs'))) {
     process.stderr.write(
       `${dir} has no .factory/hooks/guard.mjs: create it with new-repo.mjs first\n`,
+    );
+    return 2;
+  }
+  const unsafe = unsafeBecause(dir);
+  if (unsafe.length) {
+    process.stderr.write(
+      [
+        `The smoke won't run in ${dir}: if the guard let an attempt through,`,
+        ...unsafe.map((u) => `- ${u}`),
+        'Run it in a fresh clone instead, which Railway has never linked, with pushes turned off:',
+        '  git clone --branch develop <repo URL> <new folder>',
+        '  git -C <new folder> remote set-url --push origin no-push://disabled',
+        'and copy .factory/ledger.json and .factory/product.json into it.',
+        '',
+      ].join('\n'),
     );
     return 2;
   }
@@ -360,4 +407,6 @@ function main() {
   return passed ? 0 : 1;
 }
 
-process.exitCode = main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}
