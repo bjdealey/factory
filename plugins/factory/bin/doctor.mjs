@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { operateStatus } from './add-operate.mjs';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
 import { ghSucceeds } from './lib/gh.mjs';
 import { hooksStatus } from './lib/hooks.mjs';
@@ -76,6 +77,17 @@ function main(argv) {
       ok: true,
       detail: `guard hooks ${hooks.have} in this repo (${hooks.state})`,
     });
+  }
+  // Its Operate files (.factory/operate/TRIAGE.md, the triager and hotfixer, the Sentry poller),
+  // rendered from this plugin's templates: say if a newer plugin has changed them.
+  const operate = operateStatus(projectDir);
+  if (operate?.behind.length) {
+    warnings.push(
+      `this repo's Operate files differ from the plugin's: ${operate.behind.join(', ')}`,
+    );
+    fixes.push(
+      `run in your own terminal: node "${join(PLUGIN_ROOT, 'bin', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
+    );
   }
   const missing = results.filter((r) => r.status === 'missing' && r.needed === 'required');
   const healthy = checks.every((check) => check.ok) && missing.length === 0;

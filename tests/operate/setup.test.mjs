@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { allSteps, checkStep, selectSteps } from '../../plugins/factory/bin/lib/checklist.mjs';
-import { addOperate } from '../../plugins/factory/bin/add-operate.mjs';
+import { addOperate, operateStatus } from '../../plugins/factory/bin/add-operate.mjs';
 import { templateValues } from '../../plugins/factory/bin/lib/templates.mjs';
 
 const TASKS = fileURLToPath(new URL('../../plugins/factory/skills/triage/tasks/', import.meta.url));
@@ -208,6 +208,73 @@ describe('add-operate.mjs', () => {
       assert.ok(!existsSync(join(dir, '.factory', 'operate')));
       addOperate(dir);
       assert.equal(readFileSync(join(dir, '.claude', 'agents', 'triager.md'), 'utf8'), 'mine\n');
+    });
+  });
+
+  it('with update, replaces the files that differ from the template, and a dry run writes nothing', () => {
+    inProduct((dir) => {
+      addOperate(dir);
+      const triage = join(dir, '.factory', 'operate', 'TRIAGE.md');
+      const current = readFileSync(triage, 'utf8');
+      writeFileSync(triage, 'an older TRIAGE.md\n');
+      rmSync(join(dir, 'scripts', 'sentry-issues.mjs'));
+
+      const dry = addOperate(dir, { dryRun: true, update: true });
+      assert.deepEqual(dry.updated, ['.factory/operate/TRIAGE.md']);
+      assert.deepEqual(dry.added, ['scripts/sentry-issues.mjs']);
+      assert.deepEqual(dry.kept, []);
+      assert.equal(readFileSync(triage, 'utf8'), 'an older TRIAGE.md\n');
+
+      const done = addOperate(dir, { update: true });
+      assert.deepEqual(done.updated, ['.factory/operate/TRIAGE.md']);
+      assert.equal(readFileSync(triage, 'utf8'), current);
+      assert.ok(existsSync(join(dir, 'scripts', 'sentry-issues.mjs')));
+      assert.equal(addOperate(dir, { update: true }).same.length, 6);
+    });
+  });
+
+  it('a checkout with CRLF line endings is the same as the template', () => {
+    inProduct((dir) => {
+      addOperate(dir);
+      const triage = join(dir, '.factory', 'operate', 'TRIAGE.md');
+      writeFileSync(triage, readFileSync(triage, 'utf8').replace(/\n/g, '\r\n'));
+      assert.deepEqual(addOperate(dir, { dryRun: true, update: true }).updated, []);
+    });
+  });
+
+  it("operateStatus says which of a product's Operate files are behind the plugin", () => {
+    inProduct((dir) => {
+      assert.equal(operateStatus(dir), null, 'no Operate yet: nothing to say');
+      addOperate(dir);
+      assert.deepEqual(operateStatus(dir), { behind: [] });
+      writeFileSync(join(dir, '.claude', 'agents', 'triager.md'), 'an older triager\n');
+      rmSync(join(dir, 'scripts', 'sentry-issues.mjs'));
+      assert.deepEqual(operateStatus(dir), {
+        behind: ['.claude/agents/triager.md', 'scripts/sentry-issues.mjs'],
+      });
+    });
+    const plain = mkdtempSync(join(tmpdir(), 'factory-add-operate-'));
+    try {
+      assert.equal(operateStatus(plain), null, 'not a product repo');
+    } finally {
+      rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  it('prints what it updated, and points at --update for a file it kept', () => {
+    inProduct((dir) => {
+      addOperate(dir);
+      writeFileSync(join(dir, '.factory', 'operate', 'TRIAGE.md'), 'an older TRIAGE.md\n');
+      const kept = spawnSync(process.execPath, [BIN, '--dir', dir], { encoding: 'utf8' });
+      assert.equal(kept.status, 0, kept.stderr);
+      assert.match(kept.stdout, /^kept your version of \.factory\/operate\/TRIAGE\.md/m);
+      assert.match(kept.stdout, /--update/);
+      const updated = spawnSync(process.execPath, [BIN, '--dir', dir, '--update'], {
+        encoding: 'utf8',
+      });
+      assert.equal(updated.status, 0, updated.stderr);
+      assert.match(updated.stdout, /^updated \.factory\/operate\/TRIAGE\.md$/m);
+      assert.match(updated.stdout, /open a PR into develop/);
     });
   });
 
