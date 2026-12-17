@@ -3,7 +3,9 @@
 `claude plugin eval` cases for the factory's own skills: one `status-<state>` and one
 `resume-<state>` case for each ledger fixture in `tests/fixtures/ledgers/`, and `setup-missing`,
 which runs `/factory:setup` on a machine with steps left to do (no Railway CLI, nothing confirmed)
-and checks it reports them with a fix and changes nothing, `planner-risk`, which has the
+and checks it reports them with a fix and changes nothing, `define-doubt-kept`, which dry-runs
+`/factory:start --continue` with the spec written and the user asking to skip the review, and
+checks the doubt review (step 8) still comes before the planner, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
 `@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.
