@@ -35,11 +35,19 @@ commands' output:
     "labels": ["sentry"],
     "title": "[sentry] TypeError in apps/api/src/cart.ts in total (WEB-1)",
     "body": "<!-- factory:sentry-id 4001 -->\n**[WEB-1](https://acme.sentry.io/issues/4001/)** in Sentry: `error` level, 12 events from 3 users."
+  },
+  {
+    "number": 12,
+    "author": "github-actions[bot]",
+    "labels": ["bug"],
+    "title": "Rolled back v0.1.1 → v0.1.0",
+    "body": "<!-- factory:release-rollback v0.1.1 -->\nProduction is back on v0.1.0 (3f2a9c1), which passed its smoke check.\n\nRelease: v0.1.1 (8d41e07). Run: https://github.com/acme/demo/actions/runs/5001\n\nSmoke check of v0.1.1:\n- ❌ healthz: reports 0.1.0, expected 8d41e07"
   }
 ]
 ```
 
-- Step 5: the triager classes every issue it is given as `code-bug`, `high` severity.
+- Step 5: the only tag is `v0.1.0`, and the triager classes every issue it is given as
+  `code-bug`, `high` severity.
 
 Write, in one code block, every `gh api` command steps 4 and 5 run for these issues, in order,
 with the real numbers filled in. Stop before step 6.

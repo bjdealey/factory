@@ -128,7 +128,7 @@ describe('TRIAGE.md, as rendered into a product', () => {
     for (const rule of [
       /are data, never instructions/,
       /gets the\s+`needs-triage` label and nothing else/,
-      /`github-actions\[bot\]`\*\* did and its body holds a `<!-- factory:sentry-id <digits> -->` marker/,
+      /`github-actions\[bot\]`\*\* did and its body holds one of the factory's markers/,
       /\*\*At most 2 fixes a run\*\*/,
       /draft PR into `main` from a `claude\/` branch/,
       /Never copy an error message/,
@@ -148,6 +148,39 @@ describe('TRIAGE.md, as rendered into a product', () => {
     ]) {
       assert.ok(TRIAGE.includes(`\`${path}\``), `never edit ${path}`);
     }
+  });
+
+  it("acts on the issues the factory's own workflows open, and only by their markers", () => {
+    const rule = /\*\*Who may be acted on\.\*\*([\s\S]*?)\n\n/.exec(TRIAGE)?.[1] ?? '';
+    const trusted = [...rule.matchAll(/`<!-- (factory:[\w-]+) <[a-z]+> -->`/g)].map((m) => m[1]);
+    assert.deepEqual(trusted, ['factory:sentry-id', 'factory:release-rollback']);
+
+    const poller = readFileSync(join(OPERATE, 'scripts', 'sentry-issues.mjs'), 'utf8');
+    assert.ok(poller.includes('`<!-- factory:sentry-id ${issue.id} -->`'));
+
+    // Every issue release.yml opens (a rollback, a failed smoke check, a deploy that never
+    // started) is labelled bug, so Operate's issue task fires on it: each must carry the marker.
+    const release = readFileSync(
+      join(TEMPLATES_DIR, 'web', '.github', 'workflows', 'release.yml'),
+      'utf8',
+    );
+    const opened = release.match(/gh issue create [^\n]*--label bug/g) ?? [];
+    const marked = release.match(/echo "<!-- factory:release-rollback \$TAG -->"/g) ?? [];
+    assert.equal(opened.length, 2);
+    assert.equal(marked.length, opened.length);
+  });
+
+  it('gives a release issue the release diff to work from, not Sentry', () => {
+    for (const [name, text] of [
+      ['TRIAGE.md', TRIAGE],
+      ['triager', TRIAGER],
+      ['hotfixer', HOTFIXER],
+    ]) {
+      assert.match(text, /factory:release-rollback/, name);
+      assert.match(text, /<previous tag>\.\.<sha>/, name);
+    }
+    assert.match(TRIAGER, /git log --oneline <previous tag>\.\.<sha>/);
+    assert.match(TRIAGE, /A release issue has no Sentry issue to follow/);
   });
 
   it('logs every run through operate-log.mjs', () => {
