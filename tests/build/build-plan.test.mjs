@@ -97,13 +97,14 @@ describe('build-plan assess', () => {
         issues: [
           task(2, [], { state: 'CLOSED' }),
           task(3, ['factory:in-progress']),
+          task(5, ['factory:in-progress'], { state: 'CLOSED' }),
           task(4, ['factory:ready'], { dependsOn: [2, 3] }),
         ],
         prs: [{ number: 40, state: 'MERGED', headRefName: 'feat/3', body: 'Closes #3\n\nDone.' }],
       }),
       OPTIONS,
     );
-    assert.deepEqual(result.args.done, [2, 3]);
+    assert.deepEqual(result.args.done, [2, 3, 5]);
     assert.deepEqual(
       result.args.issues.map((i) => i.number),
       [4],
@@ -113,7 +114,12 @@ describe('build-plan assess', () => {
         issue: 3,
         pr: 40,
         command:
-          'gh issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."',
+          'gh issue edit 3 --repo o/r --remove-label factory:in-progress && gh issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."',
+      },
+      {
+        issue: 5,
+        pr: 0,
+        command: 'gh issue edit 5 --repo o/r --remove-label factory:in-progress',
       },
     ]);
   });
@@ -191,6 +197,50 @@ describe('build-plan assess', () => {
     );
     assert.equal(fixes['develop-ci'], 'Wait for it: gh run watch 77 --repo o/r --exit-status');
     assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
+  });
+
+  it('waits for a sync-develop run still going, and merges on top of origin otherwise (T36)', () => {
+    const fix = (/** @type {any} */ syncDevelop) =>
+      assess(facts({ mainAhead: 1, syncDevelop }), OPTIONS).checks.find(
+        (c) => c.id === 'develop-has-main',
+      )?.fix;
+    assert.equal(
+      fix({ databaseId: 55, status: 'in_progress', conclusion: '', url: 'u' }),
+      'Wait for sync-develop, which merges main into develop after each push to main: gh run watch 55 --repo o/r --exit-status',
+    );
+    for (const run of [
+      null,
+      { databaseId: 55, status: 'completed', conclusion: 'failure', url: 'u' },
+    ])
+      assert.match(
+        fix(run) ?? '',
+        /git switch develop && git merge --ff-only origin\/develop && git merge --no-edit origin\/main/,
+      );
+  });
+
+  it("stops before launching when Windows can't hold a worktree's git folder this deep (T36)", () => {
+    const at = (/** @type {string} */ platform, /** @type {number} */ worktreeGitDir) =>
+      assess(facts({ platform, worktreeGitDir }), OPTIONS).checks.find(
+        (c) => c.id === 'worktree-path',
+      );
+    assert.equal(at('win32', 220)?.ok, true);
+    assert.equal(at('linux', 300)?.ok, true);
+    const deep = at('win32', 251);
+    assert.equal(deep?.ok, false);
+    assert.match(deep?.detail ?? '', /251 characters; Git for Windows stops above 220/);
+    assert.match(deep?.fix ?? '', /git clone https:\/\/github\.com\/o\/r\.git C:\\code\\r/);
+    assert.match(deep?.fix ?? '', /run \/factory:resume there/);
+  });
+
+  it("stops before launching when git can't name a commit's author here (T36)", () => {
+    const identity = (/** @type {boolean} */ gitIdentity) =>
+      assess(facts({ gitIdentity }), OPTIONS).checks.find((c) => c.id === 'git-identity');
+    assert.equal(identity(true)?.ok, true);
+    const none = identity(false);
+    assert.equal(none?.ok, false);
+    assert.match(none?.detail ?? '', /git has no author name and email here/);
+    assert.match(none?.fix ?? '', /git config --global user\.name/);
+    assert.match(none?.fix ?? '', /users\.noreply\.github\.com/);
   });
 
   it('notices a gate 1 the ledger passed but GitHub never merged', () => {

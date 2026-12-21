@@ -368,6 +368,18 @@ describe('setup-check CLI', () => {
     assert.match(text, /then confirm: node setup-check\.mjs --confirm p --product o\/a/);
   });
 
+  it('prints a confirm command that runs as shown, given the plugin folder (T36)', () => {
+    const step = { ...stepWith({}), id: 'm', scope: /** @type {const} */ ('machine') };
+    delete step.verify;
+    const text = formatResults([{ step, state: /** @type {const} */ ('confirm') }], {
+      pluginRoot: 'C:/Users/u/.claude/plugins/cache/factory/factory/1.0.0',
+    });
+    assert.match(
+      text,
+      /then confirm: node "C:\/Users\/u\/\.claude\/plugins\/cache\/factory\/factory\/1\.0\.0\/bin\/setup-check\.mjs" --confirm m$/m,
+    );
+  });
+
   it('rejects a malformed product', () => {
     const r = cli(['--product', 'not a repo'], tmpdir());
     assert.equal(r.status, 2);

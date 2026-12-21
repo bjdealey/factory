@@ -343,6 +343,18 @@ function unblockAction(phase, issue, pr) {
   return `Fix PR #${pr}'s failing check (or run /autofix-pr on it), then label #${n} factory:ready again.`;
 }
 
+/**
+ * When every attempt's agent crashed or returned nothing, the issue was never tried, so the block
+ * names the agent's failure and doesn't send the owner to the acceptance criteria (T36).
+ */
+function crashed(who, attempts, failures, subject) {
+  const said = failures.length ? failures[failures.length - 1] : 'it returned nothing';
+  return {
+    reason: `the ${who} agent failed in all ${attempts} attempts without a result (${said}), so ${subject} itself was never tried`,
+    action: `Nothing in ${subject} needs changing: the ${who} agent failed (${said}). Fix that (the workflow's log has the details, and /factory:doctor checks this machine), then label the issue factory:ready again.`,
+  };
+}
+
 // ---- the agent-call budget: never more than maxAgentCalls ----
 // Starting an issue reserves the calls it needs at least (implement, one review per reviewer,
 // one CI-and-merge, one block record). Retries and fix rounds are extra, and only run while
@@ -367,7 +379,8 @@ function release(ticket) {
   ticket.owed = 0;
 }
 
-async function spend(ticket, planned, prompt, options) {
+/** `failures`, when given, collects what each crashed agent said. */
+async function spend(ticket, planned, prompt, options, failures) {
   if (planned && ticket.owed > 0) {
     ticket.owed -= 1;
     reserved -= 1;
@@ -379,6 +392,7 @@ async function spend(ticket, planned, prompt, options) {
     return await agent(prompt, options);
   } catch (err) {
     log(`${options.label}: ${message(err)}`);
+    if (failures) failures.push(message(err));
     return null;
   }
 }
@@ -402,16 +416,25 @@ async function buildIssue(issue, ticket) {
   if (!pr) {
     let last = '';
     let opened = 0;
+    let answered = 0;
+    const failures = [];
     for (let attempt = 1; attempt <= IMPLEMENT_ATTEMPTS && !pr; attempt += 1) {
-      const result = await spend(ticket, attempt === 1, implementPrompt(issue), {
-        agentType: 'factory:implementer',
-        isolation: 'worktree',
-        schema: IMPLEMENT_SCHEMA,
-        label: `#${n} implement${attempt > 1 ? ` (attempt ${attempt})` : ''}`,
-        phase: 'Implement',
-      });
+      const result = await spend(
+        ticket,
+        attempt === 1,
+        implementPrompt(issue),
+        {
+          agentType: 'factory:implementer',
+          isolation: 'worktree',
+          schema: IMPLEMENT_SCHEMA,
+          label: `#${n} implement${attempt > 1 ? ` (attempt ${attempt})` : ''}`,
+          phase: 'Implement',
+        },
+        failures,
+      );
       if (result === OUT_OF_BUDGET)
         return stopped('the run reached maxAgentCalls while implementing');
+      if (result) answered += 1;
       note(result);
       if (result && result.status !== 'failed' && result.pr > 0) {
         pr = result.pr;
@@ -420,6 +443,10 @@ async function buildIssue(issue, ticket) {
         last = result ? result.summary : 'the implementer stopped without a result';
         if (result && result.pr > 0) opened = result.pr;
       }
+    }
+    if (!pr && !answered) {
+      const failed = crashed('implementer', IMPLEMENT_ATTEMPTS, failures, `#${n}`);
+      return block(issue, ticket, 'implement', opened, failed.reason, found, failed.action);
     }
     if (!pr) {
       const reason = `the implementer couldn't make Verify pass in ${IMPLEMENT_ATTEMPTS} attempts: ${last}`;
@@ -484,6 +511,8 @@ async function buildIssue(issue, ticket) {
 
   // CI and merge: the fixer waits for the checks, fixes a red one, and merges once green.
   let last = '';
+  let answered = 0;
+  const failures = [];
   for (let attempt = 1; attempt <= fixAttempts; attempt += 1) {
     const result = await spend(
       ticket,
@@ -496,13 +525,19 @@ async function buildIssue(issue, ticket) {
         label: `#${n} CI and merge${attempt > 1 ? ` (attempt ${attempt})` : ''}`,
         phase: 'Merge',
       },
+      failures,
     );
     if (result === OUT_OF_BUDGET) return stopped('the run reached maxAgentCalls while fixing CI');
     if (result && result.state === 'merged') {
       release(ticket);
       return { number: n, state: 'done', pr, nits, newIssues: found };
     }
+    if (result) answered += 1;
     last = result ? result.detail : 'the fixer stopped without a result';
+  }
+  if (!answered) {
+    const failed = crashed('CI-and-merge', fixAttempts, failures, `PR #${pr}`);
+    return block(issue, ticket, 'ci', pr, failed.reason, found, failed.action);
   }
   return block(
     issue,
@@ -516,8 +551,15 @@ async function buildIssue(issue, ticket) {
 
 // Labels the issue factory:blocked, comments why, turns its PR into a draft and records it in the
 // ledger, through block-issue.mjs. If the record fails, the skill runs it after the workflow.
-async function block(issue, ticket, phase, pr, reason, found) {
-  const action = unblockAction(phase, issue, pr);
+async function block(
+  issue,
+  ticket,
+  phase,
+  pr,
+  reason,
+  found,
+  action = unblockAction(phase, issue, pr),
+) {
   const result = await spend(ticket, true, blockPrompt(issue, pr, phase, reason, action), {
     model: 'haiku',
     effort: 'low',

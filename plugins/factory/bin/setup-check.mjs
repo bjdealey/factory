@@ -127,7 +127,9 @@ function main(argv) {
     process.stdout.write(`${JSON.stringify({ done, steps: out }, null, 2)}\n`);
   } else {
     const title = product ? `Setup for ${product}` : 'Setup for this machine';
-    process.stdout.write(`${title}\n\n${formatResults(results, product ? { product } : {})}\n\n`);
+    process.stdout.write(
+      `${title}\n\n${formatResults(results, { pluginRoot: PLUGIN_ROOT.replace(/\\/g, '/').replace(/\/$/, ''), ...(product ? { product } : {}) })}\n\n`,
+    );
     const waiting = results.some((r) => r.state === 'pending')
       ? ' The ⏳ steps finish by themselves.'
       : '';

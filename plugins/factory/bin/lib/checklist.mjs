@@ -292,8 +292,10 @@ const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confir
  * @param {Result[]} results
  * @param {object} [options]
  * @param {string} [options.product]  owner/name, for the product steps' confirm command
+ * @param {string} [options.pluginRoot]  the plugin's folder, so the confirm command runs as shown
  */
-export function formatResults(results, { product } = {}) {
+export function formatResults(results, { product, pluginRoot } = {}) {
+  const script = pluginRoot ? `"${pluginRoot}/bin/setup-check.mjs"` : 'setup-check.mjs';
   const lines = [];
   for (const { step, state, note } of results) {
     const optional = step.optional ? ' (optional)' : '';
@@ -304,7 +306,7 @@ export function formatResults(results, { product } = {}) {
     if (step.link) lines.push(`   see: ${step.link}`);
     if (state === 'confirm')
       lines.push(
-        `   then confirm: node setup-check.mjs --confirm ${step.id}${
+        `   then confirm: node ${script} --confirm ${step.id}${
           step.scope === 'product' && product ? ` --product ${product}` : ''
         }`,
       );
