@@ -31,24 +31,19 @@ const result = (extra) => ({
 });
 
 describe('decide', () => {
-  it('releases when every check passed and the version bump merged', () => {
+  it('releases when every check passed and the version bump is prepared', () => {
     const d = decide(result({ status: 'pass', blocking: [], releaseReady: true }), 0);
     assert.equal(d.next, 'release');
     assert.deepEqual(d.file, []);
   });
 
-  it('blocks when the version bump did not merge', () => {
+  it('blocks when the release lead prepared no version bump', () => {
     const d = decide(
-      result({
-        status: 'pass',
-        blocking: [],
-        releaseReady: false,
-        release: { pr: 51, version: '0.1.0', merged: false, notes: [] },
-      }),
+      result({ status: 'pass', blocking: [], releaseReady: false, release: null }),
       0,
     );
     assert.equal(d.next, 'blocked');
-    assert.match(d.reason, /version bump \(PR #51\) didn't merge/);
+    assert.match(d.reason, /the release lead didn't prepare the version bump/);
   });
 
   it('blocks when a check never answered, or the workflow returned nothing', () => {

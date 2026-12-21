@@ -281,7 +281,11 @@ function where(finding) {
 }
 
 function implementPrompt(issue) {
-  return `${context(issue)}\nMode: build. Build this issue and open its PR into develop.`;
+  return [
+    context(issue),
+    'Mode: build. Build this issue and open its PR into develop.',
+    `PR title: ${quote(`${issue.kind}: ${issue.title} (#${issue.number})`)}`,
+  ].join('\n');
 }
 
 function fixPrompt(issue, pr, branch, findings) {
@@ -308,6 +312,8 @@ function mergePrompt(issue, pr, branch, attempt, last) {
     context(issue),
     `PR #${pr}${branch ? ` on branch ${branch}` : ''}. Get its checks green and merge it into develop.`,
     `This is attempt ${attempt} of ${fixAttempts}.${last ? ` The previous attempt said: ${last}` : ''}`,
+    // GitHub squashes a one-commit PR under its commit's message, not the PR title (T36).
+    `Merge subject: ${quote(`${issue.kind}: ${issue.title} (#${issue.number})`)} (#${pr})`,
   ].join('\n');
 }
 
@@ -609,6 +615,7 @@ const fixAttempts = positive(input.fixAttempts, 3);
 const issues = input.issues.map((i) => ({
   number: i.number,
   title: typeof i.title === 'string' ? i.title : '',
+  kind: i.kind === 'fix' ? 'fix' : 'feat',
   dependsOn: Array.isArray(i.dependsOn) ? i.dependsOn : [],
   risk: ['low', 'medium', 'high'].includes(i.risk) ? i.risk : 'high',
   areas: Array.isArray(i.areas) ? i.areas : typeof i.area === 'string' ? [i.area] : [],

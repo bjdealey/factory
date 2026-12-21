@@ -24,7 +24,7 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  * @property {string[]} missing
  * @property {Finding[]} blocking
  * @property {number} loop
- * @property {{ version: string, pr: number, merged: boolean, notes: string[] } | null} release
+ * @property {{ version: string, pr: number, notes: string[] } | null} release
  * @property {boolean} [releaseReady]
  *
  * @typedef {object} Decision
@@ -69,11 +69,10 @@ export function decide(result, loop, maxLoops = MAX_LOOPS) {
   }
   if (result.status === 'pass') {
     if (result.releaseReady === false) {
-      const pr = result.release?.pr ? ` (PR #${result.release.pr})` : '';
       return {
         next: 'blocked',
         loop,
-        reason: `every check passed, but the version bump${pr} didn't merge into develop: merge it or fix its checks, then run /factory:verify again`,
+        reason: `every check passed, but the release lead didn't prepare the version bump: run /factory:verify again`,
         file: [],
       };
     }

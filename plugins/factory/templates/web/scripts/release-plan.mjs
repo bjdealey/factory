@@ -6,7 +6,7 @@
 //
 // A push deploys package.json's version as tag v<version>. It deploys nothing at 0.0.0 (the
 // repo's first commits), and refuses a version that's already released from another commit or
-// is behind the latest release: Verify's chore/release PR (or a hotfix) must bump it first.
+// is behind the latest release: Verify's version bump PR (or a hotfix) must bump it first.
 // `previous` is the release to roll back to if the smoke check fails.
 //
 // Prints the plan as JSON and, in Actions, appends it to $GITHUB_OUTPUT as key=value lines.
@@ -126,7 +126,7 @@ export function plan({ event, sha = '', ref = '', cwd = process.cwd() }) {
   const existing = commitOf(tag);
   if (existing && existing !== sha) {
     throw new PlanError(
-      `${tag} is already released from ${existing.slice(0, 7)}. Bump the version in package.json (Verify's chore/release PR, or the hotfix PR, does this), then merge again.`,
+      `${tag} is already released from ${existing.slice(0, 7)}. Bump the version in package.json (Verify's version bump PR, or the hotfix PR, does this), then merge again.`,
     );
   }
   const releases = git(['tag', '--list', 'v*'])

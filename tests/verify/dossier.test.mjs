@@ -212,7 +212,7 @@ describe('dossier.mjs', () => {
     warnings: [],
     evidence: [{ label: 'E2E', detail: '12/12 against staging', url: '' }],
     checks: [{ check: 'e2e', ran: true, blocking: 0 }],
-    release: { version: '0.1.0', pr: 5, merged: true, notes: [] },
+    release: { version: '0.1.0', pr: 5, notes: [] },
     ciUrl: '',
   };
   beforeEach(() => {

@@ -38,6 +38,7 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @typedef {{ ok: boolean, detail: string }} Probe
  * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string }} GhRun
  * @typedef {{ number: number, title: string, labels: { name: string }[] }} GhIssue
+ * @typedef {{ databaseId: number, workflowName: string, status: string, conclusion: string, attempt: number, url: string }} CommitRun
  *
  * @typedef {object} Facts
  * @property {string} repo
@@ -59,6 +60,7 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
  */
@@ -87,6 +89,61 @@ const UNREAD = {
 
 /** @param {GhIssue} issue @param {string} label */
 const has = (issue, label) => issue.labels.some((l) => l.name === label);
+
+/** Conclusions that stop Railway deploying a commit. */
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled', 'action_required']);
+
+/**
+ * What on develop HEAD stops staging running it. Railway deploys a develop commit only once every
+ * GitHub check on it passes (checkSuites in .railway/railway.ts) and skips it for good otherwise:
+ * re-running the check doesn't bring the deploy back (T36). Only each workflow's newest run
+ * counts. Pure.
+ * @param {CommitRun[]} runs
+ */
+export function deployBlockers(runs) {
+  /** @type {Map<string, CommitRun>} */
+  const newest = new Map();
+  for (const run of runs) {
+    const seen = newest.get(run.workflowName);
+    if (!seen || run.databaseId > seen.databaseId) newest.set(run.workflowName, run);
+  }
+  const done = [...newest.values()].filter((run) => run.status === 'completed');
+  return {
+    failed: done.filter((run) => FAILED.has(run.conclusion)),
+    rerun: done.filter((run) => run.conclusion === 'success' && run.attempt > 1),
+  };
+}
+
+const REDEPLOY =
+  "redeploy develop's latest commit in Railway (the staging environment's app service, Deploy latest commit)";
+
+/**
+ * Why staging isn't running develop HEAD, and the one thing that fixes it.
+ * @param {Facts} facts
+ */
+function stagingProblem(facts) {
+  const sha = facts.developSha.slice(0, 7);
+  const { failed, rerun } = deployBlockers(facts.developRuns ?? []);
+  const [first] = failed;
+  if (first) {
+    const names = failed.map((run) => `${run.workflowName} (${run.url})`).join(', ');
+    return {
+      detail: `staging can't run ${sha}: Railway deploys develop only once every check on it passes, and ${names} ${failed.length > 1 ? 'have' : 'has'} ${first.conclusion === 'cancelled' ? 'stopped' : 'failed'}`,
+      fix: `Get ${first.workflowName} passing on develop. If it failed for want of a secret, set that secret for the staging environment yourself (gh secret set <NAME> --env staging --repo ${facts.repo}), or make the workflow skip with a warning while it's missing. Re-running the check doesn't make Railway deploy: once it passes, ${REDEPLOY}, then run /factory:verify again.`,
+    };
+  }
+  const [again] = rerun;
+  if (again) {
+    return {
+      detail: `staging still isn't running ${sha}: ${again.workflowName} failed on it before passing on a re-run, and Railway doesn't deploy a commit again after its checks are re-run`,
+      fix: `In Railway, ${REDEPLOY}, then run /factory:verify again.`,
+    };
+  }
+  return {
+    detail: facts.preview?.detail ?? 'staging not read',
+    fix: "Staging isn't running develop HEAD: look at the staging deploy logs in Railway, fix the deploy, then run /factory:verify again.",
+  };
+}
 
 /**
  * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', which
@@ -204,6 +261,7 @@ export function assess(facts, { plugin }) {
   if (!green) return failed();
   const web = facts.platforms.includes('web');
   const preview = facts.preview;
+  const problem = stagingProblem(facts);
   const staged = check(
     'staging',
     !web || Boolean(preview?.ready),
@@ -211,8 +269,8 @@ export function assess(facts, { plugin }) {
       ? 'no web platform'
       : preview?.ready
         ? `staging runs ${facts.developSha.slice(0, 7)}`
-        : (preview?.detail ?? 'staging not read'),
-    `Staging isn't running develop HEAD: look at the staging deploy logs in Railway, fix the deploy, then run /factory:verify again.`,
+        : problem.detail,
+    problem.fix,
   );
   if (!staged) return failed();
 
@@ -417,6 +475,22 @@ function main(argv) {
       facts.ci = waitForCi(repo, developSha, ciTimeout * 60_000, interval * 1000);
       facts.preview = null;
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('web')) {
+        /** @returns {CommitRun[]} */
+        const runsOnHead = () =>
+          ghJson([
+            'run',
+            'list',
+            ...r,
+            '--commit',
+            developSha,
+            '--limit',
+            '50',
+            '--json',
+            'databaseId,workflowName,status,conclusion,attempt,url',
+          ]);
+        facts.developRuns = runsOnHead();
+        // A failed check means Railway skipped this commit: look once instead of waiting 15 minutes.
+        const skipped = deployBlockers(facts.developRuns).failed.length > 0;
         const out = spawnSync(
           process.execPath,
           [
@@ -426,6 +500,7 @@ function main(argv) {
             ...r,
             '--interval',
             String(Math.max(interval, 1)),
+            ...(skipped ? ['--timeout', '0'] : []),
           ],
           { encoding: 'utf8' },
         );
@@ -436,6 +511,8 @@ function main(argv) {
           const why = (out.stderr || '').trim().split('\n')[0] || `exit ${out.status}`;
           facts.preview = { url: '', ready: false, detail: `staging couldn't be checked (${why})` };
         }
+        // A check may have failed, or been re-run, while staging was awaited.
+        if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();
       }
       result = assess(facts, { plugin });
     }

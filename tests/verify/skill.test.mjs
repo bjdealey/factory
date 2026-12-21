@@ -37,6 +37,7 @@ describe('the verify skill', () => {
       'verify-plan.mjs',
       'ledger.mjs',
       'fix-loop.mjs',
+      'merge-bump.mjs',
       'dossier.mjs',
       'wait-pr.mjs',
       'release-watch.mjs',
@@ -46,6 +47,13 @@ describe('the verify skill', () => {
     for (const script of new Set(scripts)) {
       assert.ok(existsSync(`${PLUGIN}bin/${script}`), `bin/${script} exists`);
     }
+  });
+
+  it('merges the version bump itself, before opening the release PR (T36)', () => {
+    const merge = SKILL.indexOf('bin/merge-bump.mjs');
+    const dossier = SKILL.indexOf('bin/dossier.mjs');
+    assert.ok(merge > 0 && dossier > merge, 'merge-bump runs before the dossier');
+    assert.match(SKILL, /Don't merge it any other\s+way\./);
   });
 
   it('handles every next step verify-plan and fix-loop can print', () => {

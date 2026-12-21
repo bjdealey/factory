@@ -21,8 +21,8 @@ run `/factory:verify` again.
 
 | Result                                              | Next                                           |
 | --------------------------------------------------- | ---------------------------------------------- |
-| Every check passed and the version bump merged      | `release`: open the release PR                 |
-| Every check passed, version bump didn't merge       | `blocked`: its PR needs a look                 |
+| Every check passed and the version bump is prepared | `release`: merge it, then open the release PR  |
+| Every check passed, no version bump was prepared    | `blocked`: run Verify again                    |
 | A check never answered                              | `blocked`: run `/factory:verify` again         |
 | Blocking findings, loops left, all fixable by Build | `fix`: issues filed, Build runs                |
 | Blocking findings, one only you can fix             | `blocked`, with build-fixable ones still filed |

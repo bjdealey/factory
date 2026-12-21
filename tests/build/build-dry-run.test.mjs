@@ -167,11 +167,40 @@ describe('build.js, a run', () => {
       implement?.prompt ?? '',
       /Repo: o\/r\. The factory plugin's folder .*: \/plugins\/factory\n/,
     );
+    assert.match(implement?.prompt ?? '', /\nPR title: feat: {2}\(#1\)$/);
     const review = calls.find((c) => c.kind === 'review');
     assert.equal(review?.opts.isolation, undefined, 'reviewers only read');
     assert.equal(review?.opts.model, 'sonnet');
     assert.deepEqual(review?.opts.schema.required, ['blocking', 'nits', 'summary']);
     assert.equal(calls.find((c) => c.kind === 'merge')?.opts.isolation, 'worktree');
+  });
+
+  it("titles each PR with the issue's conventional-commit type (T36)", async () => {
+    const { calls } = await run({
+      issues: [
+        issue(1, { title: 'Filter by tag', kind: 'feat' }),
+        issue(2, { title: 'No Sentry release', kind: 'fix' }),
+        issue(3, { title: 'Odd "$(x)"', kind: 'chore' }),
+      ],
+    });
+    const titles = calls
+      .filter((c) => c.kind === 'implement')
+      .map((c) => /\nPR title: (.*)$/.exec(c.prompt)?.[1])
+      .sort();
+    assert.deepEqual(titles, [
+      'feat: Filter by tag (#1)',
+      "feat: Odd ''(x)' (#3)",
+      'fix: No Sentry release (#2)',
+    ]);
+    const subjects = calls
+      .filter((c) => c.kind === 'merge')
+      .map((c) => /\nMerge subject: (.*)$/.exec(c.prompt)?.[1])
+      .sort();
+    assert.deepEqual(subjects, [
+      'feat: Filter by tag (#1) (#101)',
+      "feat: Odd ''(x)' (#3) (#103)",
+      'fix: No Sentry release (#2) (#102)',
+    ]);
   });
 
   it('sizes the review panel by risk, with an Opus lead and accessibility for high-risk web issues', async () => {

@@ -28,7 +28,8 @@ issues and the release PR are public.
 
 ## After the checks pass
 
-The release lead runs `bin/release-version.mjs --write` on a `chore/release-v<x>` branch, opens
-a PR into `develop`, waits for its checks and merges it: `package.json` and `CHANGELOG.md` carry
-the version `release.yml` will tag. If that PR can't merge, Verify blocks instead of opening the
+The release lead runs `bin/release-version.mjs --write` on a `chore/version-<x>` branch and opens
+a PR into `develop`. The Verify session merges it with `bin/merge-bump.mjs` once its checks pass
+(T36: auto mode refused the agent's own merge): `package.json` and `CHANGELOG.md` carry the
+version `release.yml` will tag. If that PR can't merge, Verify blocks instead of opening the
 release PR.

@@ -24,7 +24,7 @@ These steps are the whole skill: don't invoke it again or search for its files. 
 - **Test the real staging deployment of `develop` HEAD**, never a local build.
 - **Never merge into `main`**, never run or re-run `release.yml`, and never open the release PR
   while a blocking finding stands. The only merge here is the version bump into `develop`, which
-  the release lead does after its checks pass.
+  you make in step 4 with `merge-bump.mjs`, never by hand or through an agent.
 - **No secrets or personal data** in issues, comments or the dossier: the repo is public.
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"` and the
   scripts below.
@@ -77,7 +77,24 @@ your turn: you're woken when it finishes. Don't poll it.
 | `fix`     | It filed `issues` as `factory:ready`, `factory:found-in-verify`. Say in one line what Verify found and that Build fixes it (`reason` gives the loop). `ledger set-stage build`, then invoke `factory:build`. |
 | `blocked` | `ledger block "<reason>" [--issue <first issue>]`, then report a table of the blocking findings (check, title, fix, issue) and the warnings. Stop.                                                           |
 
-## 4. Open the release PR
+## 4. Merge the version bump, then open the release PR
+
+The release lead opened the version bump PR into `develop` (`release.pr`; 0 when `develop`
+already carries the version). Merge it by running this **in the background** (it waits up to 30
+minutes for the PR's checks) and wait for it to finish:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/merge-bump.mjs" --result .factory/verify-result.json
+```
+
+It merges only a PR that targets `develop` and changes nothing but `package.json` and
+`CHANGELOG.md`, at the head its checks passed on. Exit 0 (`ready`): go on. Exit 1, exit 4, or
+the command refused: `ledger block "version bump PR #<pr> not merged: <detail>"`, then tell the
+user that it only bumps the version, and that merging it into `develop` (`gh pr merge <pr>
+--squash`) and running `/factory:resume` is all that's needed. Stop. Don't merge it any other
+way.
+
+Then open the release PR:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/dossier.mjs" --result .factory/verify-result.json --out .factory/dossier.md --publish

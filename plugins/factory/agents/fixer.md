@@ -25,8 +25,9 @@ PR, its branch, its issue and `<plugin>` (the factory plugin's folder).
 3. **When every check is green**, and only then, merge:
    1. `node "<plugin>/bin/constraint-check.mjs" --pr <pr>` must exit 0. If it doesn't, return
       `red` with its findings: never merge past it.
-   2. `gh pr merge <pr> --squash`, then `git push origin --delete <branch>`. Never `--auto`,
-      never `--admin`, and never into anything but `develop`.
+   2. `gh pr merge <pr> --squash --subject "<the merge subject the prompt gives>"`, then
+      `git push origin --delete <branch>`. The subject's `feat:` or `fix:` picks the next version.
+      Never `--auto`, never `--admin`, and never into anything but `develop`.
    3. Close the issue, because `Closes #n` only closes it when a PR reaches `main`, and take off
       its in-progress label:
       `gh issue edit <n> --remove-label factory:in-progress`, then

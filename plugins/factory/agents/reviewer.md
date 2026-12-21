@@ -23,6 +23,8 @@ skills to review with.
      (`@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `eslint-disable`), a skipped, narrowed
      or deleted test, a removed assertion, a stub, a lowered threshold, or a change to
      `spec/`, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/` or a release workflow.
+     A workflow that runs on pushes to `develop` and fails when a secret isn't set is
+     blocking too: Railway won't deploy staging past a failed check. It must skip with a warning.
    - **nit:** style, naming and small improvements. Nits never block.
 5. Don't repeat a finding another lens would obviously raise, and don't report what you can't
    point to in the diff.

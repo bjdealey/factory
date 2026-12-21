@@ -41,7 +41,7 @@ dealt with the block. Then act on the exit code:
 
 | Exit | What you do |
 | --- | --- |
-| 0 | Run each `fixups[].command` (each closes an issue whose PR already merged), then go to step 2. |
+| 0 | Run each `fixups[].command` (each closes an issue whose PR already merged, clears a stale label, or marks the draft PR of an issue that is ready again ready for review), then go to step 2. |
 | 1 | If the only failed check is `develop-has-main`, run its `fix` (it waits for CI's `sync-develop` run, or merges `main` into `develop`, which is allowed), then run step 1 again. If `develop-ci` is then the only failed check and its `fix` starts `Wait for it:`, run that and step 1 again. Do each at most once. Otherwise, for the first failed check: `ledger block "<detail>: <fix>"`, tell the user the `detail` and the `fix`, and stop. A `guard` failure needs no block: just say what its `fix` says and stop. |
 | 3 | Nothing is left to build. Run the `fixups`, then go to step 4 as if the run had ended with the `blocked` issues it lists (none means every issue is done). |
 | 4 | GitHub couldn't be read. Say so, and that `/factory:resume` carries on once it can be. Stop. |

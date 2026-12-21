@@ -58,6 +58,24 @@ describe('Build agents', () => {
     assert.match(read('agents/fixer.md'), /gh issue edit <n> --remove-label factory:in-progress/);
   });
 
+  it('never add a check on develop that fails while a secret is missing (T36)', () => {
+    assert.match(read('agents/implementer.md'), /::warning::<NAME> isn't set/);
+    assert.match(read('agents/implementer.md'), /gh secret set <NAME> --env staging/);
+    assert.match(read('agents/reviewer.md'), /fails when a secret isn't set is\s+blocking/);
+  });
+
+  it('title each PR with the conventional-commit type the prompt gives (T36)', () => {
+    assert.match(read('agents/implementer.md'), /--title "<the PR title the prompt gives>"/);
+    assert.match(
+      BUILD_JS,
+      /PR title: \$\{quote\(`\$\{issue\.kind\}: \$\{issue\.title\} \(#\$\{issue\.number\}\)`\)\}/,
+    );
+    assert.match(
+      read('agents/fixer.md'),
+      /gh pr merge <pr> --squash --subject "<the merge subject the prompt gives>"/,
+    );
+  });
+
   it('build with the pipeline skills, in pipeline order', () => {
     const implementer = read('agents/implementer.md');
     const order = [
