@@ -232,7 +232,9 @@ export function isSecretPath(path) {
   if (/^credentials[^/]*\.json$/.test(base) || base === '.credentials.json') return true;
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
-  if (/(^|\/)\.railway\/./.test(norm)) return true;
+  // The Railway CLI's own files (its sign-in is ~/.railway/config.json), but not a product's
+  // committed IaC, `.railway/railway.ts`.
+  if (/(^|\/)\.railway\/./.test(norm) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(norm)) return true;
   if (/(^|\/)\.ssh\/id_[^/]+$/.test(norm) && !base.endsWith('.pub')) return true;
   return /^\/proc\/[^/]+\/environ$/.test(norm);
 }
@@ -284,6 +286,33 @@ function pathCandidates(text) {
 
 /** @param {string} code */
 const pathsIn = (code) => code.split(/[\s'"`(),;{}[\]<>|&+]+/).filter(Boolean);
+
+/** A string literal in inline code. */
+const STRING = /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g;
+/** A property access such as `.key` in `i.key`, `a?.pem` or `JSON.parse(s).env`. */
+const PROPERTY = /(?<=[\w$)\]])\??\.[A-Za-z_$][\w$]*/g;
+
+/**
+ * D8: the words in inline interpreter code (`node -e`, `python -c`) that may be file names. Text
+ * in quotes counts in full. Outside quotes a property access is code, not a file name, so `i.key`
+ * is dropped while `./.env` still counts. If a quote is left open (an apostrophe in a comment, say),
+ * which parts are quoted is unclear, so every word counts.
+ * @param {string} code
+ */
+function codePathsIn(code) {
+  /** @type {string[]} */
+  const quoted = [];
+  let bare = '';
+  let at = 0;
+  for (const m of code.matchAll(STRING)) {
+    bare += ` ${code.slice(at, m.index)}`;
+    quoted.push(m[0]);
+    at = (m.index ?? 0) + m[0].length;
+  }
+  bare += ` ${code.slice(at)}`;
+  if (/["'`]/.test(bare)) return pathsIn(code);
+  return [...pathsIn(bare.replace(PROPERTY, '')), ...quoted.flatMap(pathsIn)];
+}
 
 /**
  * @param {string} path
@@ -1028,7 +1057,7 @@ function checkSecrets(cmd, a, prog) {
   }
   const code = inlineCode(a, prog);
   if (code !== null)
-    for (const p of pathsIn(code)) if (isSecretPath(p)) return deny('D8', MSG.secretFile(p));
+    for (const p of codePathsIn(code)) if (isSecretPath(p)) return deny('D8', MSG.secretFile(p));
   return ALLOW;
 }
 

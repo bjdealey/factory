@@ -1381,6 +1381,90 @@
       "tool": "Bash",
       "input": { "command": "gh auth status" }
     },
+    {
+      "id": "D8-33",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "node -e \"const p = require('./.factory/plan.json'); console.log(p.tasks.map((i) => i.key).join(' '))\""
+      },
+      "note": "T36: i.key is a property, not a file"
+    },
+    {
+      "id": "D8-34",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "node -p \"JSON.parse(require('fs').readFileSync('cert.json', 'utf8')).server.pem\""
+      }
+    },
+    {
+      "id": "D8-35",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "python -c \"import json; c = json.load(open('config.json')); print(c.env, c.tls.key)\""
+      }
+    },
+    {
+      "id": "D8-36",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "python -c \"print(open('certs/server.key').read())\"" }
+    },
+    {
+      "id": "D8-37",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "perl -e 'open F, \"<.env.local\"; print <F>'" }
+    },
+    {
+      "id": "D8-38",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "node -e 'console.log(require(\"fs\").readFileSync(`${process.env.HOME}/.ssh/id_ed25519`, \"utf8\"))'"
+      }
+    },
+    {
+      "id": "D8-39",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "node -e \"/* don't */ console.log(require('fs').readFileSync('server.key', 'utf8'))\""
+      },
+      "note": "an apostrophe leaves a quote unclosed: every word counts"
+    },
+    {
+      "id": "D8-40",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Read",
+      "input": { "file_path": ".railway/railway.ts" },
+      "note": "the product's committed Railway IaC (0.9.5)"
+    },
+    {
+      "id": "D8-41",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": { "file_path": "{home}/.railway/config.json" },
+      "note": "the Railway CLI's sign-in"
+    },
+    {
+      "id": "D8-42",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "cat ~/.railway/config.json" }
+    },
 
     {
       "id": "D9-01",
