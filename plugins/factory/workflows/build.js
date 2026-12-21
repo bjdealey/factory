@@ -280,12 +280,28 @@ function where(finding) {
   return finding.line ? `${finding.file}:${finding.line}` : finding.file;
 }
 
-function implementPrompt(issue) {
-  return [
+/**
+ * `previous` is what the last attempt returned. A retry starts afresh in a new worktree, but the
+ * last attempt's worktree can still hold its branch, so the retry gets a branch of its own (CP6).
+ * @param {{ summary: string, branch: string } | null} previous
+ */
+function implementPrompt(issue, attempt, previous) {
+  const lines = [
     context(issue),
     'Mode: build. Build this issue and open its PR into develop.',
     `PR title: ${quote(`${issue.kind}: ${issue.title} (#${issue.number})`)}`,
-  ].join('\n');
+  ];
+  if (attempt > 1) {
+    const base =
+      previous && previous.branch ? previous.branch : `feat/${issue.number}-<short-slug>`;
+    lines.push(
+      `This is attempt ${attempt} of ${IMPLEMENT_ATTEMPTS}. The previous attempt opened no PR` +
+        (previous ? ` and said: ${quote(previous.summary, 600)}` : '.'),
+      'Its branch may still be checked out in another worktree. That is not another agent at work: ' +
+        `start afresh from origin/develop on the branch ${quote(`${base}-${attempt}`)} instead.`,
+    );
+  }
+  return lines.join('\n');
 }
 
 function fixPrompt(issue, pr, branch, findings) {
@@ -318,17 +334,18 @@ function mergePrompt(issue, pr, branch, attempt, last) {
 }
 
 /** Text that goes into a double-quoted shell argument. */
-function quote(text) {
+function quote(text, max = 300) {
   return String(text)
     .replace(/[\r\n]+/g, ' ')
     .replace(/["`$\\]/g, "'")
-    .slice(0, 300);
+    .slice(0, max);
 }
 
 function blockPrompt(issue, pr, phase, reason, action) {
   const command =
     `node "${plugin}/bin/block-issue.mjs" ${issue.number} --repo ${repo} --phase ${phase}` +
-    `${pr ? ` --pr ${pr}` : ''} --reason "${quote(reason)}" --action "${quote(action)}"`;
+    // The owner reads these on the issue, so they get more room than a title (CP6).
+    `${pr ? ` --pr ${pr}` : ''} --reason "${quote(reason, 1000)}" --action "${quote(action, 600)}"`;
   return [
     'Run exactly this one command with Bash, change nothing else, and return whether it exited 0',
     '(ok) with the last line it printed (detail):',
@@ -420,7 +437,10 @@ async function buildIssue(issue, ticket) {
 
   // Implement and open the PR (skipped when an earlier run opened it).
   if (!pr) {
-    let last = '';
+    /** @type {{ summary: string, branch: string } | null} */
+    let previous = null;
+    /** What each attempt that answered said, for the block reason. */
+    const said = [];
     let opened = 0;
     let answered = 0;
     const failures = [];
@@ -428,7 +448,7 @@ async function buildIssue(issue, ticket) {
       const result = await spend(
         ticket,
         attempt === 1,
-        implementPrompt(issue),
+        implementPrompt(issue, attempt, previous),
         {
           agentType: 'factory:implementer',
           isolation: 'worktree',
@@ -446,7 +466,9 @@ async function buildIssue(issue, ticket) {
         pr = result.pr;
         branch = result.branch;
       } else {
-        last = result ? result.summary : 'the implementer stopped without a result';
+        const summary = result ? result.summary : 'the implementer stopped without a result';
+        previous = { summary, branch: result && result.branch ? result.branch : '' };
+        if (result) said.push(`attempt ${attempt}: ${summary}`);
         if (result && result.pr > 0) opened = result.pr;
       }
     }
@@ -455,7 +477,10 @@ async function buildIssue(issue, ticket) {
       return block(issue, ticket, 'implement', opened, failed.reason, found, failed.action);
     }
     if (!pr) {
-      const reason = `the implementer couldn't make Verify pass in ${IMPLEMENT_ATTEMPTS} attempts: ${last}`;
+      // Every attempt's own words: the first often found the cause, and a retry can fail for
+      // another reason (CP6).
+      const words = said.length === 1 ? said[0].replace(/^attempt \d+: /, '') : said.join(' ');
+      const reason = `the implementer couldn't make Verify pass in ${IMPLEMENT_ATTEMPTS} attempts: ${words}`;
       return block(issue, ticket, 'implement', opened, reason, found);
     }
   }

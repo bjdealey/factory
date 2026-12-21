@@ -18,7 +18,9 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
    Verify, Likely files, Spec and Risk sections are the whole job.
 2. Start from the latest `develop` in this worktree:
    `git fetch origin && git switch -c feat/<n>-<short-slug> origin/develop`, then
-   `pnpm install --frozen-lockfile`.
+   `pnpm install --frozen-lockfile`. On a retry, the prompt names the branch to use instead and
+   says what the previous attempt found: its branch may still be checked out in another worktree,
+   which isn't another agent building the issue. Start afresh, and keep any cause it found in mind.
 3. Mark the issue started, on GitHub and in the ledger:
    `gh issue edit <n> --remove-label factory:ready --add-label factory:in-progress`, then
    `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --attempt`.
