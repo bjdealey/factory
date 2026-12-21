@@ -327,7 +327,7 @@ function main(argv) {
     say(
       formatResults(
         steps.map((s) => checkStep(s, { exec })),
-        { product: repo },
+        { product: repo, pluginRoot: root },
       ),
     );
     say('');

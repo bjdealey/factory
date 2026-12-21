@@ -193,6 +193,39 @@ describe('build-plan assess', () => {
     assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
   });
 
+  it('waits for a sync-develop run still going, and merges on top of origin otherwise (T36)', () => {
+    const fix = (/** @type {any} */ syncDevelop) =>
+      assess(facts({ mainAhead: 1, syncDevelop }), OPTIONS).checks.find(
+        (c) => c.id === 'develop-has-main',
+      )?.fix;
+    assert.equal(
+      fix({ databaseId: 55, status: 'in_progress', conclusion: '', url: 'u' }),
+      'Wait for sync-develop, which merges main into develop after each push to main: gh run watch 55 --repo o/r --exit-status',
+    );
+    for (const run of [
+      null,
+      { databaseId: 55, status: 'completed', conclusion: 'failure', url: 'u' },
+    ])
+      assert.match(
+        fix(run) ?? '',
+        /git switch develop && git merge --ff-only origin\/develop && git merge --no-edit origin\/main/,
+      );
+  });
+
+  it("stops before launching when Windows can't hold a worktree's git folder this deep (T36)", () => {
+    const at = (/** @type {string} */ platform, /** @type {number} */ worktreeGitDir) =>
+      assess(facts({ platform, worktreeGitDir }), OPTIONS).checks.find(
+        (c) => c.id === 'worktree-path',
+      );
+    assert.equal(at('win32', 220)?.ok, true);
+    assert.equal(at('linux', 300)?.ok, true);
+    const deep = at('win32', 251);
+    assert.equal(deep?.ok, false);
+    assert.match(deep?.detail ?? '', /251 characters; Git for Windows stops above 220/);
+    assert.match(deep?.fix ?? '', /git clone https:\/\/github\.com\/o\/r\.git C:\\code\\r/);
+    assert.match(deep?.fix ?? '', /run \/factory:resume there/);
+  });
+
   it('notices a gate 1 the ledger passed but GitHub never merged', () => {
     const result = assess(facts({ gate1Merged: false }), OPTIONS);
     const gate1 = result.checks.find((c) => c.id === 'gate1');

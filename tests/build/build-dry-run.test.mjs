@@ -279,9 +279,49 @@ describe('build.js, a run', () => {
     assert.equal(result.blocked[0].phase, 'implement');
     assert.match(
       result.blocked[0].reason,
-      /in 2 attempts: the implementer stopped without a result/,
+      /the implementer agent failed in all 2 attempts without a result \(it returned nothing\), so #1 itself was never tried/,
     );
     assert.equal(result.blocked[0].pr, 0);
+  });
+
+  it('blames the agent, not the issue, when every attempt crashed, and says what it said (T36)', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) => {
+      if (c.kind === 'implement') throw new Error("fatal: '$GIT_DIR' too big");
+      return undefined;
+    });
+    const [blocked] = result.blocked;
+    assert.match(blocked.reason, /without a result \(fatal: '\$GIT_DIR' too big\)/);
+    assert.match(blocked.action, /^Nothing in #1 needs changing: /);
+    assert.doesNotMatch(blocked.action, /acceptance criteria/);
+  });
+
+  it('keeps the issue to blame when an attempt did answer', async () => {
+    let attempt = 0;
+    const { result } = await run({ issues: [issue(1)] }, (c) => {
+      if (c.kind !== 'implement') return undefined;
+      attempt += 1;
+      if (attempt === 1) throw new Error('overloaded');
+      return { status: 'failed', pr: 0, branch: '', summary: 'Verify still fails', newIssues: [] };
+    });
+    assert.match(
+      result.blocked[0].reason,
+      /couldn't make Verify pass in 2 attempts: Verify still fails/,
+    );
+    assert.match(result.blocked[0].action, /acceptance criteria or Verify command achievable/);
+  });
+
+  it('blames the agent when every CI-and-merge attempt crashed', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) => {
+      if (c.kind === 'merge') throw new Error('worktree failed');
+      return undefined;
+    });
+    const [blocked] = result.blocked;
+    assert.equal(blocked.phase, 'ci');
+    assert.match(
+      blocked.reason,
+      /the CI-and-merge agent failed in all 3 attempts without a result \(worktree failed\)/,
+    );
+    assert.match(blocked.action, /^Nothing in PR #\d+ needs changing: /);
   });
 
   it('reports a block it could not record, for the skill to record', async () => {

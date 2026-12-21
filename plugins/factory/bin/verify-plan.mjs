@@ -14,6 +14,7 @@ import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
+import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 
 const BIN = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(BIN, '..');
@@ -49,6 +50,7 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {string} developSha
  * @property {number} ahead commits develop has that main lacks
  * @property {number} mainAhead commits main has that develop lacks
+ * @property {import('./lib/sync-develop.mjs').SyncRun | null} [syncDevelop] the newest sync-develop run, read when main is ahead
  * @property {GhIssue[]} openTasks open factory:task issues
  * @property {{ body: string, createdAt: string }[]} found every found-in-verify issue
  * @property {string} previousTag
@@ -176,7 +178,7 @@ export function assess(facts, { plugin }) {
     facts.mainAhead === 0
       ? 'develop contains main'
       : `main has ${facts.mainAhead} commit(s) develop lacks`,
-    'Merge main into develop: git fetch origin && git switch develop && git merge --no-edit origin/main && git push origin develop',
+    syncDevelopFix(repo, facts.syncDevelop),
   );
   const skills = check(
     'skills',
@@ -335,6 +337,7 @@ function main(argv) {
   try {
     git(['fetch', '--quiet', '--tags', 'origin', 'main', 'develop']);
     const developSha = git(['rev-parse', 'origin/develop']).trim();
+    const mainAhead = Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim());
     const previousTag = latestTag(repo);
     const mcp = existsSync('.mcp.json') ? readFileSync('.mcp.json', 'utf8') : '';
     const [releasePr = null] = ghJson([
@@ -368,7 +371,8 @@ function main(argv) {
       releasePr,
       developSha,
       ahead: Number(git(['rev-list', '--count', 'origin/main..origin/develop']).trim()),
-      mainAhead: Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim()),
+      mainAhead,
+      syncDevelop: mainAhead > 0 ? newestSyncRun(repo) : null,
       openTasks: ghJson([
         'issue',
         'list',

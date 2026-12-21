@@ -117,6 +117,13 @@ describe('verify-plan assess', () => {
       /factory:doctor/,
     );
     assert.match(plan({ mainAhead: 2 }).detail, /main has 2 commit\(s\) develop lacks/);
+    assert.match(
+      plan({
+        mainAhead: 2,
+        syncDevelop: { databaseId: 8, status: 'queued', conclusion: '', url: 'u' },
+      }).checks.find((c) => c.id === 'develop-has-main')?.fix ?? '',
+      /^Wait for sync-develop, .*: gh run watch 8 --repo /,
+    );
   });
 
   it('reads ci and staging only when everything cheaper passed', () => {

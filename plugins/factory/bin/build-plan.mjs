@@ -12,6 +12,7 @@ import { ESTIMATES } from './budget.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { PLUGIN_ROOT } from './lib/plugin.mjs';
+import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 import { parseTaskIssue } from './lib/task-issue.mjs';
 import { planWaves } from './lib/waves.mjs';
 
@@ -22,6 +23,10 @@ exit codes: 0 ready to launch, 1 a check failed, 2 bad usage, 3 nothing left to 
 
 const BIN = dirname(fileURLToPath(import.meta.url));
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
+/** Git for Windows stops when $GIT_DIR is longer than this (PATH_MAX 260, less 40). */
+const WINDOWS_GIT_DIR_MAX = 220;
+/** Room for a worktree's name, such as worktree-wf_91d546cc-885-1, in .git/worktrees/. */
+const WORKTREE_NAME = 40;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
@@ -35,6 +40,9 @@ const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
  * @property {boolean} gate1Merged the spec PR is merged on GitHub
  * @property {Probe} guard
  * @property {number} mainAhead commits on main that develop lacks
+ * @property {import('./lib/sync-develop.mjs').SyncRun | null} [syncDevelop] the newest sync-develop run, read when main is ahead
+ * @property {string} [platform] process.platform
+ * @property {number} [worktreeGitDir] how long a Build worktree's git folder would be
  * @property {GhRun | null} developCi the newest ci run on develop
  * @property {Probe} protection
  * @property {Probe} skills
@@ -62,6 +70,14 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.guard.detail,
     'Open a new Claude Code session in the product folder and run /factory:build there: the guard only loads in a session started inside the product repo.',
   );
+  // Build's agents each work in a git worktree; on Windows a deep checkout makes git refuse them.
+  const gitDir = facts.worktreeGitDir ?? 0;
+  check(
+    'worktree-path',
+    facts.platform !== 'win32' || gitDir <= WINDOWS_GIT_DIR_MAX,
+    `a worktree's git folder here would be about ${gitDir} characters; Git for Windows stops above ${WINDOWS_GIT_DIR_MAX}`,
+    `This folder's path is too long for Build's worktrees. Clone the repo somewhere short, such as git clone https://github.com/${repo}.git C:\\code\\${repo.split('/')[1]}, then open a new Claude Code session in that folder and run /factory:resume there.`,
+  );
   const gate1 = facts.gate1;
   check(
     'gate1',
@@ -79,7 +95,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.mainAhead === 0
       ? 'develop contains main'
       : `main has ${facts.mainAhead} commit(s) develop lacks`,
-    'Merge main into develop: git fetch origin && git switch develop && git merge --no-edit origin/main && git push origin develop',
+    syncDevelopFix(repo, facts.syncDevelop),
   );
   const ci = facts.developCi;
   check(
@@ -243,12 +259,23 @@ function main(argv) {
       '--json',
       'status,conclusion,url',
     ]);
+    const mainAhead = Number(ghJson(['api', `repos/${repo}/compare/develop...main`]).ahead_by);
+    const commonDir = spawnSync(
+      'git',
+      ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+      {
+        encoding: 'utf8',
+      },
+    ).stdout.trim();
     facts = {
       repo,
       gate1,
       gate1Merged,
       guard: guardProbe(repo),
-      mainAhead: Number(ghJson(['api', `repos/${repo}/compare/develop...main`]).ahead_by),
+      mainAhead,
+      syncDevelop: mainAhead > 0 ? newestSyncRun(repo) : null,
+      platform: process.platform,
+      worktreeGitDir: commonDir.length + '/worktrees/'.length + WORKTREE_NAME,
       developCi,
       protection: probe(
         ['protect-repo.mjs', repo, '--check'],
