@@ -13,6 +13,8 @@ export default tseslint.config(
       'playwright-report/**',
       'test-results/**',
       '.factory/**',
+      // Build's agents work in worktrees here, each a whole copy of the repo (CP6).
+      '.claude/**',
     ],
   },
   js.configs.recommended,
