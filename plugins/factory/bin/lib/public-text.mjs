@@ -1,0 +1,42 @@
+// @ts-check
+// Product repos are public, and their Railway addresses are account-specific: no issue, PR or
+// comment the factory writes names one (CP7). Railway's generated domains look like
+// <service>-<environment>-<hash>.up.railway.app, so the environment says which variable it is.
+
+const RAILWAY_HOST = /(?:https?:\/\/)?([a-z0-9-]+)\.up\.railway\.app\b/gi;
+
+/**
+ * The text with each Railway address swapped for the repo variable that holds it: `$STAGING_URL`
+ * or `$PRODUCTION_URL` (`export STAGING_URL=$(gh variable get STAGING_URL)` sets it), or
+ * `<a Railway URL>` when the address names neither environment.
+ * @param {string} text
+ * @returns {string}
+ */
+export function redactRailwayUrls(text) {
+  return text.replace(RAILWAY_HOST, (_, /** @type {string} */ host) => {
+    const name = host.toLowerCase();
+    if (name.includes('staging')) return '$STAGING_URL';
+    if (name.includes('production')) return '$PRODUCTION_URL';
+    return '<a Railway URL>';
+  });
+}
+
+const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b']);
+
+/**
+ * For a `gh issue ...` or `gh pr ...` call, which writes public text, the arguments and stdin with
+ * Railway addresses swapped out. Any other call is returned as it is: `gh variable set
+ * STAGING_URL --body <url>` must keep its URL.
+ * @param {string[]} args
+ * @param {string | undefined} input
+ * @returns {{ args: string[], input: string | undefined }}
+ */
+export function publicGhText(args, input) {
+  if (args[0] !== 'issue' && args[0] !== 'pr') return { args, input };
+  return {
+    args: args.map((arg, i) =>
+      i > 0 && TEXT_FLAGS.has(args[i - 1]) ? redactRailwayUrls(arg) : arg,
+    ),
+    input: input === undefined ? undefined : redactRailwayUrls(input),
+  };
+}

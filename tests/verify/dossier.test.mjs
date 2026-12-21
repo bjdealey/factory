@@ -71,7 +71,8 @@ describe('renderDossier', () => {
       text,
       /Sentry release: \[source maps ✓\]\(https:\/\/sentry\.example\.test\/r\/1\)/,
     );
-    assert.match(text, /Staging: https:\/\/app-staging\.example\.test \(sha abc1234\)/);
+    assert.match(text, /Staging: the repo's `STAGING_URL` \(sha abc1234\)/);
+    assert.doesNotMatch(text, /app-staging\.example\.test/);
     assert.match(text, /High-risk changes: #9 \(each had the full review panel/);
     assert.match(text, /still open:\n {2}- No rate limit on exports/);
     assert.match(text, /Launch note: Tell early users/);

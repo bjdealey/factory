@@ -20,8 +20,8 @@ the release's `<sha>` and the `<previous tag>` instead.
   requests to GitHub, and `git` or `grep` in this checkout. Never change a file, a label, an
   issue or anything in Sentry.
 - **The repo is public.** Your `comment` and `hypothesis` are posted on GitHub: write them in
-  your own words, with no error message, stack trace, user data, email, URL query string or
-  anything that looks like a secret. File paths and function names from this repo are fine.
+  your own words, with no error message, stack trace, user data, email, URL query string, Railway
+  URL or anything that looks like a secret. File paths and function names from this repo are fine.
 
 ## For each issue
 

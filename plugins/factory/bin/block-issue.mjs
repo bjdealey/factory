@@ -7,6 +7,7 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
+import { redactRailwayUrls } from './lib/public-text.mjs';
 import { recordIssue } from './lib/ledger-cli.mjs';
 
 const USAGE = `usage: node block-issue.mjs <issue> --phase <implement|review|ci> --reason "<why>" --action "<what unblocks it>" [--pr <n>] [--repo <owner/name>]
@@ -99,7 +100,7 @@ function main(argv) {
       ghRun(['issue', 'edit', String(issue), ...repo, '--add-label', 'factory:blocked', ...remove]);
     }
     done.push('labelled factory:blocked');
-    const comment = issueComment(block);
+    const comment = redactRailwayUrls(issueComment(block)); // as ghRun posts it
     const already = view.comments.some((/** @type {{ body: string }} */ c) => c.body === comment);
     if (!already)
       ghRun(['issue', 'comment', String(issue), ...repo, '--body-file', '-'], { input: comment });

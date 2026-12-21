@@ -65,7 +65,6 @@ jobs:
     # only main; a redeploy you start runs from main too, and checks out the tag.
     environment:
       name: production
-      url: ${{ vars.PRODUCTION_URL }}
     permissions:
       contents: write # the tag and GitHub Release
       issues: write # the issue when a release fails
@@ -210,6 +209,8 @@ jobs:
               jq -r '.checks[] | "- \(if .ok then "✅" else "❌" end) \(.name): \(.detail)"' rollback-smoke.json 2> /dev/null || echo "- (no result: see the run log)"
             fi
           } > issue.md
+          # The repo is public: no Railway address in the issue (a failed fetch names the host).
+          sed -i -E 's#(https?://)?[A-Za-z0-9-]+\.up\.railway\.app#the production URL#g' issue.md
           gh issue create --title "$title" --body-file issue.md --label bug
 
       - name: Open an issue about the failed deploy
@@ -217,10 +218,12 @@ jobs:
         run: |
           {
             echo "<!-- factory:release-rollback $TAG -->"
-            echo "A step before the smoke check failed, so $TAG most likely never reached production. Check $PRODUCTION_URL/healthz."
+            echo "A step before the smoke check failed, so $TAG most likely never reached production. Check production's /healthz."
             echo
             echo "Release: $TAG (${SHA:0:7}). Run: $RUN_URL"
           } > issue.md
+          # The repo is public: no Railway address in the issue (a failed fetch names the host).
+          sed -i -E 's#(https?://)?[A-Za-z0-9-]+\.up\.railway\.app#the production URL#g' issue.md
           gh issue create --title "Release $TAG didn't deploy" --body-file issue.md --label bug
 
       - name: Fail the release

@@ -69,6 +69,19 @@ describe('release.yml', () => {
     assert.doesNotMatch(workflow, /RAILWAY_API_TOKEN/);
   });
 
+  it('puts no Railway address in public text: no environment URL, none in the issues (CP7)', () => {
+    assert.doesNotMatch(workflow, /url: \$\{\{ vars\.PRODUCTION_URL \}\}/);
+    for (const name of [
+      'Open an issue about the failed release',
+      'Open an issue about the failed deploy',
+    ]) {
+      const text = step(release, name);
+      assert.doesNotMatch(text, /echo .*\$PRODUCTION_URL/, name);
+      const sed = text.indexOf("up\\.railway\\.app#the production URL#g' issue.md");
+      assert.ok(sed > 0 && sed < text.indexOf('gh issue create'), name);
+    }
+  });
+
   it('never puts untrusted input straight into a shell', () => {
     for (const line of workflow.split('\n')) {
       if (/\$\{\{\s*(?:inputs|github\.event)\./.test(line)) {
