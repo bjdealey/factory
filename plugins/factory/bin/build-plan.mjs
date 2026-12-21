@@ -31,7 +31,7 @@ const WORKTREE_NAME = 40;
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
  * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
- * @typedef {{ number: number, state: string, headRefName: string, body: string }} GhPr
+ * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean }} GhPr
  * @typedef {{ status: string, conclusion: string, url: string }} GhRun
  *
  * @typedef {object} Facts
@@ -145,7 +145,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
   const blocked = [];
   /** @type {{ issue: number, pr: number, command: string }[]} */
   const fixups = [];
-  /** @type {{ number: number, title: string, dependsOn: number[], risk: string, areas: string[], pr: number, branch: string }[]} */
+  /** @type {{ number: number, title: string, kind: 'feat' | 'fix', dependsOn: number[], risk: string, areas: string[], pr: number, branch: string }[]} */
   const buildable = [];
   for (const issue of facts.issues) {
     const labels = new Set(issue.labels.map((l) => l.name));
@@ -170,9 +170,20 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
       const open = linked.find((pr) => pr.state === 'OPEN');
       const parsed = parseTaskIssue(issue.body);
       const risk = [...labels].find((l) => l.startsWith('risk:'))?.slice(5) ?? parsed.risk;
+      // Blocking an issue turns its PR into a draft, which GitHub won't merge (T36): the issue
+      // is ready again, so its PR is too.
+      if (open?.isDraft)
+        fixups.push({
+          issue: issue.number,
+          pr: open.number,
+          command: `gh pr ready ${open.number} --repo ${repo}`,
+        });
       buildable.push({
         number: issue.number,
         title: issue.title,
+        // The PR title's conventional-commit type, which release-version.mjs reads to pick the
+        // next version: what Verify found, or a bug, is a fix; any other task is a feature.
+        kind: labels.has('factory:found-in-verify') || labels.has('bug') ? 'fix' : 'feat',
         dependsOn: parsed.dependsOn,
         risk: ['low', 'medium', 'high'].includes(risk) ? risk : 'high',
         areas: [...labels].filter((l) => l.startsWith('area:')).map((l) => l.slice(5)),
@@ -320,7 +331,7 @@ function main(argv) {
         '--limit',
         '500',
         '--json',
-        'number,state,headRefName,body',
+        'number,state,headRefName,body,isDraft',
       ]),
     };
   } catch (err) {

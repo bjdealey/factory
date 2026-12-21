@@ -7,11 +7,11 @@ import { finding, runVerify, STAGING } from './harness.mjs';
 const ALWAYS = ['e2e', 'browser-sweep', 'observability', 'security-performance', 'docs'];
 
 describe('verify.js', () => {
-  it('all green: runs the checks in parallel, then the release lead bumps the version', async () => {
+  it('all green: runs the checks in parallel, then the release lead opens the version bump', async () => {
     const { result, calls, maxStartedBeforeFirstAnswer } = await runVerify();
     assert.equal(result.status, 'pass');
     assert.equal(result.releaseReady, true);
-    assert.deepEqual(result.release, { version: '0.1.0', pr: 50, merged: true, notes: [] });
+    assert.deepEqual(result.release, { version: '0.1.0', pr: 50, notes: [] });
     assert.deepEqual(
       calls.map((c) => c.check),
       [...ALWAYS, 'release'],
@@ -51,7 +51,7 @@ describe('verify.js', () => {
       assert.match(c.prompt, new RegExp(`Staging: ${STAGING}`));
     }
     assert.equal(call('release').opts.agentType, 'factory:release-lead');
-    assert.equal(call('release').opts.schema.required.join(), 'version,pr,merged,notes');
+    assert.equal(call('release').opts.schema.required.join(), 'version,pr,notes');
   });
 
   it('reviews migrations only when some changed since the last tag', async () => {
@@ -103,10 +103,8 @@ describe('verify.js', () => {
     assert.ok(!twice.calls.some((c) => c.check === 'release'));
   });
 
-  it('reports a version bump that did not merge, and can skip release preparation', async () => {
-    const red = await runVerify({}, (call) =>
-      call.check === 'release' ? { version: '0.1.0', pr: 51, merged: false, notes: [] } : undefined,
-    );
+  it('reports a release lead that prepared nothing, and can skip release preparation', async () => {
+    const red = await runVerify({}, (call) => (call.check === 'release' ? null : undefined));
     assert.equal(red.result.status, 'pass');
     assert.equal(red.result.releaseReady, false);
 

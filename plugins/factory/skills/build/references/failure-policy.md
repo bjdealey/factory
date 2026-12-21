@@ -26,7 +26,8 @@ the next build picks them up.
 
 Labelling it `factory:ready` again means removing `factory:blocked` too. Then `/factory:resume`
 (or `/factory:build`) unblocks the stage and builds what's left. An issue with an open PR carries
-on from review.
+on from review, and Build marks that PR ready for review again first, since GitHub won't merge a
+draft.
 
 ## Other stops
 

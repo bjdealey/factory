@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
-import { assess } from '../../plugins/factory/bin/verify-plan.mjs';
+import { assess, deployBlockers } from '../../plugins/factory/bin/verify-plan.mjs';
 import { finding, STAGING } from './harness.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def5';
@@ -145,6 +145,95 @@ describe('verify-plan assess', () => {
     assert.equal(staging.next, 'blocked');
     assert.match(staging.detail, /staging runs 9999999.*Railway/);
     assert.equal(plan({ platforms: ['api'], preview: null }).next, 'verify');
+  });
+
+  it('says a failed check on develop HEAD is why staging never deployed it (T36)', () => {
+    const run = (/** @type {Record<string, any>} */ extra) => ({
+      databaseId: 1,
+      workflowName: 'ci',
+      status: 'completed',
+      conclusion: 'success',
+      attempt: 1,
+      url: 'https://github.com/o/r/actions/runs/1',
+      ...extra,
+    });
+    const behind = { url: STAGING, ready: false, detail: 'gave up after 0 s: reports 607d6af' };
+    const failed = plan({
+      preview: behind,
+      developRuns: [
+        run({}),
+        run({
+          databaseId: 2,
+          workflowName: 'sentry-staging',
+          conclusion: 'failure',
+          url: 'https://github.com/o/r/actions/runs/2',
+        }),
+      ],
+    });
+    assert.equal(failed.next, 'blocked');
+    const check = failed.checks.find((c) => c.id === 'staging');
+    assert.match(
+      check?.detail ?? '',
+      /^staging can't run abc1234: Railway deploys develop only once every check on it passes, and sentry-staging \(https:\/\/github\.com\/o\/r\/actions\/runs\/2\) has failed$/,
+    );
+    assert.match(check?.fix ?? '', /gh secret set <NAME> --env staging --repo o\/r/);
+    assert.match(check?.fix ?? '', /Re-running the check doesn't make Railway deploy/);
+
+    const rerun = plan({
+      preview: behind,
+      developRuns: [run({}), run({ databaseId: 2, workflowName: 'sentry-staging', attempt: 2 })],
+    });
+    const again = rerun.checks.find((c) => c.id === 'staging');
+    assert.match(again?.detail ?? '', /sentry-staging failed on it before passing on a re-run/);
+    assert.match(again?.fix ?? '', /^In Railway, redeploy develop's latest commit/);
+
+    // Staging running HEAD is all that matters; with no failed check the old advice stands.
+    assert.equal(plan({ developRuns: [run({ conclusion: 'failure' })] }).next, 'verify');
+    const plain = plan({ preview: behind, developRuns: [run({})] });
+    assert.match(plain.detail, /reports 607d6af.*look at the staging deploy logs in Railway/);
+  });
+
+  it('counts only the newest run of each workflow on develop HEAD', () => {
+    const runs = [
+      {
+        databaseId: 5,
+        workflowName: 'ci',
+        status: 'completed',
+        conclusion: 'cancelled',
+        attempt: 1,
+        url: 'u5',
+      },
+      {
+        databaseId: 6,
+        workflowName: 'ci',
+        status: 'completed',
+        conclusion: 'success',
+        attempt: 1,
+        url: 'u6',
+      },
+      {
+        databaseId: 7,
+        workflowName: 'e2e',
+        status: 'in_progress',
+        conclusion: '',
+        attempt: 1,
+        url: 'u7',
+      },
+      {
+        databaseId: 8,
+        workflowName: 'lint',
+        status: 'completed',
+        conclusion: 'timed_out',
+        attempt: 1,
+        url: 'u8',
+      },
+    ];
+    const { failed, rerun } = deployBlockers(runs);
+    assert.deepEqual(
+      failed.map((r) => r.url),
+      ['u8'],
+    );
+    assert.deepEqual(rerun, []);
   });
 
   it('an open release PR that describes develop HEAD waits at Gate 2; a stale one re-verifies', () => {

@@ -31,9 +31,10 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
 5. Done means: the issue's **Verify** command passes, `pnpm factory:check` passes, and every
    acceptance criterion is met. Commit with a message naming the issue.
 6. Invoke `agent-skills:git-workflow-and-versioning`, push, and open the PR into `develop`:
-   `gh pr create --base develop --title "<issue title> (#<n>)" --label risk:<risk> --label area:<area>`
+   `gh pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area>`
    with a body that starts `Closes #<n>`, then lists what changed, the Verify command's output
-   (last lines) and any assumptions.
+   (last lines) and any assumptions. Keep the title exactly: its `feat:` or `fix:` becomes the
+   squash commit's type, which picks the next version.
 7. `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --pr <pr>`.
 
 ## Fix mode
@@ -52,6 +53,15 @@ nothing and that `git rev-parse HEAD` equals the SHA `git ls-remote origin refs/
 prints. If either fails, return `failed` with the command that failed and its error in
 `summary`. Never report a push that didn't land: a review of the old branch would repeat its
 findings (T36).
+
+## A workflow that needs a secret
+
+Railway deploys `develop` to staging only once every check on the commit passes, so a check
+that fails because a secret isn't set yet stops every staging deploy (T36). In a workflow that
+runs on pushes to `develop`, test each secret it needs first and, while one is empty, print
+`::warning::<NAME> isn't set for <environment>, so this step is skipped` and end that job
+successfully. Say in the PR body which secret the owner must set and where
+(`gh secret set <NAME> --env staging`): you never set secrets yourself.
 
 ## Never
 

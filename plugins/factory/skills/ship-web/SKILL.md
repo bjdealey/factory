@@ -60,7 +60,7 @@ the deploy in Sentry.
   production before the next release. `railway config plan --environment <name>
   --detailed-exit-code` exits 0 when Railway matches the file, 2 when it doesn't.
 - The version is `package.json`'s. `release.yml` refuses a version that's already released, so
-  Verify's `chore/release-v<x>` PR must bump it, and so must a hotfix PR (patch).
+  Verify's `chore/version-<x>` PR must bump it, and so must a hotfix PR (patch).
 - Merges that touch only `spec/`, `docs/`, `tasks/` or `CONSTRAINTS.md` don't deploy.
 
 ## rollback

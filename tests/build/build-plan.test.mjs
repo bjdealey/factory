@@ -65,6 +65,7 @@ describe('build-plan assess', () => {
         {
           number: 2,
           title: 'Issue 2',
+          kind: 'feat',
           dependsOn: [],
           risk: 'high',
           areas: ['web'],
@@ -74,6 +75,7 @@ describe('build-plan assess', () => {
         {
           number: 3,
           title: 'Issue 3',
+          kind: 'feat',
           dependsOn: [2],
           risk: 'low',
           areas: ['api'],
@@ -138,12 +140,70 @@ describe('build-plan assess', () => {
     assert.deepEqual(result.args.issues[0], {
       number: 5,
       title: 'Issue 5',
+      kind: 'feat',
       dependsOn: [],
       risk: 'medium',
       areas: [],
       pr: 51,
       branch: 'feat/5-export',
     });
+  });
+
+  it('marks the draft PR of an issue that is ready again ready for review', () => {
+    // T36: blocking #26 turned its PR into a draft; relabelled ready, Build couldn't merge it.
+    const result = assess(
+      facts({
+        issues: [task(6, ['factory:ready']), task(7, ['factory:in-progress'])],
+        prs: [
+          { number: 60, state: 'OPEN', headRefName: 'feat/6-x', body: 'Closes #6', isDraft: true },
+          { number: 70, state: 'OPEN', headRefName: 'feat/7-y', body: 'Closes #7', isDraft: false },
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(result.fixups, [{ issue: 6, pr: 60, command: 'gh pr ready 60 --repo o/r' }]);
+    assert.deepEqual(
+      result.args.issues.map((i) => [i.number, i.pr]),
+      [
+        [6, 60],
+        [7, 70],
+      ],
+    );
+  });
+
+  it("leaves a blocked issue's draft PR as it is", () => {
+    const result = assess(
+      facts({
+        issues: [task(6, ['factory:blocked', 'factory:ready'])],
+        prs: [
+          { number: 60, state: 'OPEN', headRefName: 'feat/6-x', body: 'Closes #6', isDraft: true },
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(result.fixups, []);
+    assert.deepEqual(result.blocked, [{ number: 6, title: 'Issue 6' }]);
+  });
+
+  it('gives what Verify found and bugs a fix: PR title, and every other task feat:', () => {
+    const result = assess(
+      facts({
+        issues: [
+          task(2, ['factory:ready']),
+          task(3, ['factory:ready', 'factory:found-in-verify']),
+          task(4, ['factory:ready', 'bug']),
+        ],
+      }),
+      OPTIONS,
+    );
+    assert.deepEqual(
+      result.args.issues.map((i) => [i.number, i.kind]),
+      [
+        [2, 'feat'],
+        [3, 'fix'],
+        [4, 'fix'],
+      ],
+    );
   });
 
   it('leaves blocked and planned issues out, and shows what their dependents wait for', () => {

@@ -87,12 +87,13 @@ describe('Verify agents', () => {
     assert.match(body, /public/);
   });
 
-  it('release-lead runs on Opus and never merges into main', () => {
+  it('release-lead runs on Opus, opens the version bump PR and never merges anything (T36)', () => {
     const { fields, body } = frontmatter('release-lead');
     assert.equal(fields.name, 'release-lead');
     assert.equal(fields.model, 'opus');
     assert.match(body, /release-version\.mjs/);
-    assert.match(body, /never into `main`/i);
-    assert.match(body, /Never `--auto`/);
+    assert.match(body, /titled `chore: bump version to <version>`/);
+    assert.match(body, /\*\*Don't merge it\*\*/);
+    assert.doesNotMatch(body, /gh pr merge/);
   });
 });

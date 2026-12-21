@@ -14,20 +14,20 @@ export const meta = {
 
 // The factory's Verify stage (SPEC-verify), Phases A and C. The checks run in parallel against
 // the staging deployment of develop. If one blocks, the workflow returns the findings and the
-// skill runs the fix loop (Phase B) through Build. If all pass, the release lead opens and merges
-// the version bump PR into develop. Nothing here asks anyone anything.
+// skill runs the fix loop (Phase B) through Build. If all pass, the release lead opens the version
+// bump PR into develop, which the skill merges itself (merge-bump.mjs). Nothing here asks anyone
+// anything.
 //
 // A workflow script can't import modules, read files or the clock: the findings schema is
 // generated into this file (`npm run workflows`), and every change is made by an agent.
 
 const RELEASE_SCHEMA = {
   type: 'object',
-  required: ['version', 'pr', 'merged', 'notes'],
+  required: ['version', 'pr', 'notes'],
   additionalProperties: false,
   properties: {
     version: { type: 'string' },
     pr: { type: 'integer', minimum: 0 },
-    merged: { type: 'boolean' },
     notes: { type: 'array', items: { type: 'string' } },
   },
 };
@@ -244,7 +244,7 @@ if (input.prepareRelease !== false) {
     phase: 'Release',
   });
 }
-const prepared = input.prepareRelease === false || Boolean(release && release.merged);
+const prepared = input.prepareRelease === false || Boolean(release && release.version);
 return {
   status: 'pass',
   missing: [],

@@ -49,7 +49,7 @@ export const finding = (extra = {}) => ({
 /** @param {Call} call */
 function defaults(call) {
   if (call.check === 'release') {
-    return { version: '0.1.0', pr: 50, merged: true, notes: [] };
+    return { version: '0.1.0', pr: 50, notes: [] };
   }
   return {
     blocking: [],
