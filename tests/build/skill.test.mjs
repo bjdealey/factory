@@ -64,6 +64,13 @@ describe('Build agents', () => {
     assert.match(read('agents/reviewer.md'), /fails when a secret isn't set is\s+blocking/);
   });
 
+  it("replace a leftover branch rather than taking it for another agent's work (CP6)", () => {
+    const implementer = read('agents/implementer.md');
+    assert.match(implementer, /If the branch already exists/);
+    assert.match(implementer, /not\s+another agent at work/);
+    assert.match(implementer, /add `-2` \(then `-3`, \.\.\.\) to the name until it's free/);
+  });
+
   it('title each PR with the conventional-commit type the prompt gives (T36)', () => {
     assert.match(read('agents/implementer.md'), /--title "<the PR title the prompt gives>"/);
     assert.match(

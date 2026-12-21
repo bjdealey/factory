@@ -18,7 +18,12 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
    Verify, Likely files, Spec and Risk sections are the whole job.
 2. Start from the latest `develop` in this worktree:
    `git fetch origin && git switch -c feat/<n>-<short-slug> origin/develop`, then
-   `pnpm install --frozen-lockfile`.
+   `pnpm install --frozen-lockfile`. On a retry, the prompt names the branch to use instead and
+   says what the previous attempt found. If the branch already exists (locally, in another
+   worktree or on origin), it's left over from an earlier attempt or a run that was cut off, not
+   another agent at work: Build runs one implementer per issue. Without an open PR it's yours to
+   replace: add `-2` (then `-3`, ...) to the name until it's free, start afresh from
+   `origin/develop`, and keep in mind any cause the issue's comments or new issues name.
 3. Mark the issue started, on GitHub and in the ledger:
    `gh issue edit <n> --remove-label factory:ready --add-label factory:in-progress`, then
    `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --attempt`.

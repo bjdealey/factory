@@ -339,6 +339,97 @@ describe('build.js, a run', () => {
     assert.match(result.blocked[0].action, /acceptance criteria or Verify command achievable/);
   });
 
+  it('gives a retry its own branch and what the last attempt found (CP6)', async () => {
+    const { calls } = await run({ issues: [issue(44)] }, (c) =>
+      c.kind === 'implement' && c.attempt === 1
+        ? {
+            status: 'failed',
+            pr: 0,
+            branch: 'feat/44-starter-todos',
+            summary: 'todos.invalid never resolves, so Verify\'s curl fails; filed "#47"',
+            newIssues: [],
+          }
+        : undefined,
+    );
+    const [first, second] = calls.filter((c) => c.kind === 'implement');
+    assert.doesNotMatch(first.prompt, /attempt|branch/);
+    assert.match(second.prompt, /attempt 2 of 2\. The previous attempt opened no PR and said: /);
+    assert.match(second.prompt, /todos\.invalid never resolves.*filed '#47'/);
+    assert.match(second.prompt, /not another agent at work/);
+    assert.match(second.prompt, /on the branch feat\/44-starter-todos-2 instead/);
+  });
+
+  it('names a retry branch from the issue when the last attempt gave none', async () => {
+    const { calls } = await run({ issues: [issue(5)] }, (c) => {
+      if (c.kind === 'implement' && c.attempt === 1) throw new Error('overloaded');
+      return undefined;
+    });
+    const second = calls.filter((c) => c.kind === 'implement')[1];
+    assert.match(second.prompt, /opened no PR and said: the implementer stopped without a result/);
+    assert.match(second.prompt, /on the branch feat\/5-<short-slug>-2 instead/);
+  });
+
+  it("blocks with every attempt's words, not just the last one's (CP6)", async () => {
+    const { result, calls } = await run({ issues: [issue(44)] }, (c) => {
+      if (c.kind !== 'implement') return undefined;
+      const summary =
+        c.attempt === 1
+          ? `todos.invalid never resolves (RFC 2606). ${'x'.repeat(250)}`
+          : 'curl still fails: the host is reserved';
+      return { status: 'failed', pr: 0, branch: `feat/44-${c.attempt}`, summary, newIssues: [] };
+    });
+    const { reason } = result.blocked[0];
+    assert.match(reason, /in 2 attempts: attempt 1: todos\.invalid never resolves/);
+    assert.match(reason, /attempt 2: curl still fails: the host is reserved$/);
+    const record = calls.find((c) => c.kind === 'block');
+    assert.match(record?.prompt ?? '', /attempt 2: curl still fails: the host is reserved"/);
+  });
+
+  it('ends blocked when an earlier run blocked an issue, as the cut-off run would have (CP6)', async () => {
+    const { result, calls } = await run({
+      issues: [issue(43)],
+      done: [42],
+      blocked: [{ number: 44, title: 'Load starter todos' }],
+    });
+    assert.equal(result.status, 'blocked');
+    assert.deepEqual(
+      result.done.map((/** @type {any} */ d) => d.number),
+      [43],
+    );
+    assert.deepEqual(result.blocked, [
+      {
+        number: 44,
+        pr: 0,
+        phase: 'earlier run',
+        reason: 'Load starter todos: blocked before this run; the block comment on #44 says why',
+        action: 'Do what the block comment on #44 says, then label it factory:ready again.',
+        recorded: true,
+      },
+    ]);
+    assert.equal(count(calls, { kind: 'block' }), 0, 'already recorded, so no block agent');
+    assert.equal(
+      calls.some((c) => c.n === 44),
+      false,
+      'never builds it',
+    );
+  });
+
+  it('skips a dependent of an issue blocked before this run, saying so', async () => {
+    const { result } = await run({
+      issues: [issue(2, { dependsOn: [1] }), issue(3)],
+      blocked: [1],
+    });
+    assert.equal(result.status, 'blocked');
+    assert.deepEqual(result.skipped, [{ number: 2, reason: 'depends on #1, which is blocked' }]);
+    assert.equal(result.blocked[0].number, 1);
+  });
+
+  it('still ends ok with nothing blocked before or during the run', async () => {
+    const { result } = await run({ issues: [issue(1)], blocked: [] });
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.blocked, []);
+  });
+
   it('blames the agent when every CI-and-merge attempt crashed', async () => {
     const { result } = await run({ issues: [issue(1)] }, (c) => {
       if (c.kind === 'merge') throw new Error('worktree failed');
