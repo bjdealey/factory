@@ -140,6 +140,17 @@ export function startRun(ledger, workflow, now) {
     .map((run) => Number(run.id.slice(prefix.length)))
     .reduce((max, n) => Math.max(max, n), 0);
   const id = `${workflow}-${latest + 1}`;
+  // One session runs a workflow at a time, so an earlier run still marked running was cut off
+  // (its session was killed or closed) before it could record an end (CP6).
+  for (const run of runs) {
+    if (run.workflow === workflow && run.status === 'running') {
+      Object.assign(run, {
+        status: 'interrupted',
+        endedAt: now,
+        note: `no end was recorded: ${id} started after it`,
+      });
+    }
+  }
   runs.push({
     id,
     workflow,

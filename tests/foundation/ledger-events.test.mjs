@@ -47,7 +47,6 @@ describe('ledger runs', () => {
     initLedger(dir);
     assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-1');
     assert.equal(ledger(dir, ['run-start', 'verify']).stdout, 'verify-1');
-    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-2');
     const end = ledger(dir, [
       'run-end',
       'build-1',
@@ -65,6 +64,26 @@ describe('ledger runs', () => {
     assert.equal(run.agentCalls, 84);
     assert.equal(run.note, 'all green');
     assert.notEqual(run.endedAt, null);
+    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-2');
+  });
+
+  test('run-start closes an earlier run of the same workflow that never ended (CP6)', () => {
+    const dir = makeFactoryDir();
+    initLedger(dir);
+    ledger(dir, ['run-start', 'build']);
+    ledger(dir, ['run-start', 'verify']);
+    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-2');
+    const runs = readLedgerFile(dir).runs;
+    const byId = (/** @type {string} */ id) =>
+      runs.find((/** @type {{ id: string }} */ r) => r.id === id);
+    assert.equal(byId('build-1').status, 'interrupted');
+    assert.equal(byId('build-1').note, 'no end was recorded: build-2 started after it');
+    assert.notEqual(byId('build-1').endedAt, null);
+    assert.equal(byId('verify-1').status, 'running', 'another workflow is left alone');
+    assert.equal(byId('build-2').status, 'running');
+    const late = ledger(dir, ['run-end', 'build-1', 'ok', '--agent-calls', '3']);
+    assert.equal(late.code, 1);
+    assert.match(late.stderr, /already ended \(interrupted\)/);
   });
 
   test('run-end refuses unknown runs, runs already ended, and "running" as an outcome', () => {
