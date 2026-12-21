@@ -183,6 +183,28 @@ describe('rebuildLedger rules', () => {
     assert.equal(rebuilt.stage, 'verify');
   });
 
+  test('a closed issue still labelled blocked counts as done, not as unfinished (CP7)', () => {
+    const github = githubState('gate2-pending');
+    github.releasePrs = [];
+    const [first] = github.issues;
+    github.issues = [
+      ...github.issues,
+      {
+        ...first,
+        number: 99,
+        state: 'CLOSED',
+        labels: [{ name: 'factory:task' }, { name: 'factory:blocked' }],
+        closedByPullRequestsReferences: [],
+      },
+    ];
+    const rebuilt = rebuildLedger(/** @type {any} */ (github), null, {
+      platforms: ['web'],
+      now: NOW,
+    });
+    assert.equal(rebuilt.issues.find((/** @type {any} */ i) => i.number === 99)?.state, 'done');
+    assert.equal(rebuilt.stage, 'verify');
+  });
+
   test('a released product already in operate stays in operate', () => {
     const previous = /** @type {any} */ ({ ...expectedLedger('released'), stage: 'operate' });
     const rebuilt = rebuildLedger(/** @type {any} */ (githubState('released')), previous, {

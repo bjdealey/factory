@@ -157,8 +157,9 @@ function toGate(pr) {
 function toIssue(issue, previous) {
   const labels = new Set(issue.labels.map((label) => label.name));
   let state = 'planned';
-  if (labels.has('factory:blocked')) state = 'blocked';
-  else if (issue.state === 'CLOSED') state = 'done';
+  // Closed comes first: a blocked issue the owner closes (dropped, say) often keeps its label (CP7).
+  if (issue.state === 'CLOSED') state = 'done';
+  else if (labels.has('factory:blocked')) state = 'blocked';
   else if (labels.has('factory:in-progress')) state = 'in-progress';
   else if (labels.has('factory:ready')) state = 'ready';
   const linked = (issue.closedByPullRequestsReferences ?? []).map((pr) => pr.number);
