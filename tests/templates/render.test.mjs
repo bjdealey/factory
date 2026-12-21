@@ -87,6 +87,11 @@ describe('templates/common', () => {
     assert.ok(![...plan.keys()].some((f) => f.endsWith('.tmpl') || f.endsWith('_gitignore')));
   });
 
+  it("keeps Build's worktrees out of git and eslint, so the quality gate leaves the main checkout alone (CP6)", () => {
+    assert.match(text('.gitignore'), /^\.claude\/worktrees\/$/m);
+    assert.match(text('eslint.config.mjs'), /'\.claude\/\*\*'/);
+  });
+
   it('leaves no placeholder unfilled', () => {
     for (const [file, contents] of plan) {
       assert.doesNotMatch(String(contents), /(?<!\$)\{\{/, file);

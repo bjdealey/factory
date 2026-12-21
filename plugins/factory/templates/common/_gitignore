@@ -13,8 +13,10 @@ test-results/
 .env*
 !.env.example
 
-# Claude: personal settings stay local
+# Claude: personal settings stay local, and Build's agents work in worktrees here. Untracked, those
+# would make the quality gate check the main checkout, and eslint lint every worktree (CP6).
 .claude/settings.local.json
+.claude/worktrees/
 
 # Factory: the ledger, logs and run records stay local; the hooks and Operate files are committed
 .factory/*
