@@ -122,7 +122,7 @@ export function renderDossier(d) {
       : ['- No factory issues: maintenance changes only.']),
     '## Evidence',
     `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}${evidence.length ? ` · ${evidence.join(' · ')}` : ''}`,
-    `- Staging: ${d.stagingUrl} (sha ${d.sha.slice(0, 7)})`,
+    `- Staging: the repo's \`STAGING_URL\` (sha ${d.sha.slice(0, 7)})`,
     "## Risks and how they're handled",
     `- High-risk changes: ${high.length ? `${high.map((s) => `#${s.number}`).join(', ')} (each had the full review panel: lead, security, performance and accessibility)` : 'none'}`,
     `- Doubt-review risks from Gate 1 still open: ${d.gate1Risks.length ? '' : 'none'}`.trimEnd(),

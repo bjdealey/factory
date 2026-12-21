@@ -166,6 +166,7 @@ function checkPrompt(check) {
   return [
     `Repo: ${repo}. The factory plugin's folder (<plugin>): ${plugin}. Previous release: ${previousTag || 'none'}.`,
     `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
+    'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
     `Your check: ${check.id}. ${check.task}`,
     `Use these skills, in order: ${check.skills.join(', ')}.`,
     `What blocks the release: ${check.blocks}`,

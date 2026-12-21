@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { publicGhText } from './public-text.mjs';
 
 /** `gh` failed or returned something unusable: offline, signed out, or no access (exit 4). */
 export class GitHubUnavailableError extends Error {}
@@ -48,14 +49,16 @@ export function ghSucceeds(args, { cwd = process.cwd(), env = process.env } = {}
 /**
  * Runs a `gh` command that may change something (bootstrap's scripts), optionally with text on
  * stdin for `--input -`. Returns stdout; throws GitHubUnavailableError with gh's first error
- * line, which for an API call starts with the HTTP status (e.g. "HTTP 404").
+ * line, which for an API call starts with the HTTP status (e.g. "HTTP 404"). An issue or PR
+ * title, body or comment goes out with no Railway address in it (public-text.mjs).
  * @param {string[]} args
  * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, input?: string }} [options]
  * @returns {string}
  */
 export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = {}) {
+  const text = publicGhText(args, input);
   try {
-    return runGh(args, cwd, env, input);
+    return runGh(text.args, cwd, env, text.input);
   } catch (err) {
     throw new GitHubUnavailableError(
       `\`gh ${args.slice(0, 2).join(' ')}\` failed: ${firstErrorLine(err)}`,

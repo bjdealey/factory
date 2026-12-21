@@ -14,7 +14,8 @@ spec PR (Gate 1) and the release PR (Gate 2). Everything between them runs witho
 - The guard hook blocks merges into `main`, production deploys, secret reads and edits to the
   factory's own files. When it blocks a call, do what its message says; don't look for a way round.
 - Don't edit `.claude/settings*.json`, `.factory/hooks/**` or `.github/workflows/release*.yml`.
-- Secrets never pass through Claude. Refer to them by name only.
+- Secrets never pass through Claude. Refer to them by name only. The repo is public: never write
+  a Railway URL into a commit, issue, PR or comment; write `$STAGING_URL` or `$PRODUCTION_URL`.
 - Work is done when `pnpm factory:check` passes. The quality gate runs it when you stop.
 - Every change has tests. Follow `spec/SPEC.md` and `CONSTRAINTS.md`; if they disagree with an
   issue, the spec wins and the issue gets a comment.

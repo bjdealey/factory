@@ -97,6 +97,27 @@ describe('block-issue.mjs', () => {
     assert.match(out.warnings[0], /no ledger here/);
   });
 
+  it('posts no Railway URL, and still changes nothing the second time (CP7)', () => {
+    const args = [
+      '7',
+      '--phase',
+      'implement',
+      '--reason',
+      'GET https://app-staging-1a2b3c4d.up.railway.app/api/todos returns HTML',
+      '--action',
+      'Fix the routes, then label #7 factory:ready again.',
+    ];
+    const first = node('block-issue.mjs', args);
+    assert.equal(first.status, 0, first.stderr);
+    const log = readFileSync(join(dir, 'calls.log'), 'utf8');
+    assert.doesNotMatch(log, /railway\.app/);
+    const [comment] = state().issues[0].comments;
+    assert.match(comment.body, /GET \$STAGING_URL\/api\/todos returns HTML/);
+    const before = state();
+    assert.equal(node('block-issue.mjs', args).status, 0);
+    assert.deepEqual(state(), before);
+  });
+
   it('changes nothing the second time', () => {
     block();
     const before = state();

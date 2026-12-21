@@ -1,0 +1,58 @@
+// @ts-check
+// CP7: product repos are public, so no issue, PR or comment the factory writes names a Railway URL.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { publicGhText, redactRailwayUrls } from '../../plugins/factory/bin/lib/public-text.mjs';
+
+describe('redactRailwayUrls', () => {
+  it('swaps each Railway address for the variable that holds it', () => {
+    assert.equal(
+      redactRailwayUrls(
+        'curl -s https://app-staging-1a2b3c4d.up.railway.app/api/todos | head, then E2E_BASE_URL=https://app-staging-1a2b3c4d.up.railway.app pnpm e2e',
+      ),
+      'curl -s $STAGING_URL/api/todos | head, then E2E_BASE_URL=$STAGING_URL pnpm e2e',
+    );
+    assert.equal(
+      redactRailwayUrls('getaddrinfo ENOTFOUND App-Production-1a2b.UP.railway.app'),
+      'getaddrinfo ENOTFOUND $PRODUCTION_URL',
+    );
+    assert.equal(redactRailwayUrls('see http://worker-x9.up.railway.app.'), 'see <a Railway URL>.');
+  });
+
+  it('leaves other addresses alone, Railway docs and custom domains included', () => {
+    const text = 'https://docs.railway.app/guides https://todos.example.com http://localhost:3000';
+    assert.equal(redactRailwayUrls(text), text);
+  });
+});
+
+describe('publicGhText', () => {
+  const url = 'https://app-staging-ab12.up.railway.app';
+  it('cleans the title, body and stdin of an issue or PR call', () => {
+    const out = publicGhText(
+      ['issue', 'create', '--title', `${url} is down`, '--body-file', '-', '--label', 'bug'],
+      `Check ${url}/healthz`,
+    );
+    assert.deepEqual(out.args, [
+      'issue',
+      'create',
+      '--title',
+      '$STAGING_URL is down',
+      '--body-file',
+      '-',
+      '--label',
+      'bug',
+    ]);
+    assert.equal(out.input, 'Check $STAGING_URL/healthz');
+    assert.deepEqual(publicGhText(['pr', 'comment', '3', '-b', url], undefined), {
+      args: ['pr', 'comment', '3', '-b', '$STAGING_URL'],
+      input: undefined,
+    });
+  });
+
+  it('changes no other call: setting STAGING_URL must keep its value', () => {
+    const args = ['variable', 'set', 'STAGING_URL', '--body', url];
+    assert.deepEqual(publicGhText(args, undefined), { args, input: undefined });
+    const api = publicGhText(['api', 'repos/o/r', '--input', '-'], `{"x":"${url}"}`);
+    assert.equal(api.input, `{"x":"${url}"}`);
+  });
+});
