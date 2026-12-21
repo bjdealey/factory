@@ -654,7 +654,15 @@ let budgetHit = false;
 const outcomes = new Map();
 const newIssues = [];
 
-const plan = planWaves(issues, { done: Array.isArray(input.done) ? input.done : [] });
+/** Issues blocked before this run, which it doesn't build but still reports (CP6). */
+const earlier = (Array.isArray(input.blocked) ? input.blocked : [])
+  .map((b) => (Number.isInteger(b) ? { number: b, title: '' } : b))
+  .filter((b) => b && Number.isInteger(b.number) && !issues.some((i) => i.number === b.number))
+  .map((b) => ({ number: b.number, title: typeof b.title === 'string' ? b.title : '' }));
+const plan = planWaves(issues, {
+  done: Array.isArray(input.done) ? input.done : [],
+  blocked: earlier.map((b) => b.number),
+});
 if (plan.cycle) {
   const error = `dependencies form a cycle: ${plan.cycle.map((x) => `#${x}`).join(' → ')}`;
   log(error);
@@ -735,11 +743,11 @@ const list = issues.map(
 const pick = (...states) => list.filter((o) => states.includes(o.state));
 const status = pick('interrupted', 'not-started').length
   ? 'interrupted'
-  : pick('blocked', 'skipped').length
+  : pick('blocked', 'skipped').length || earlier.length
     ? 'blocked'
     : 'ok';
 log(
-  `${pick('done').length} merged, ${pick('blocked').length} blocked, ${pick('skipped').length} skipped, ` +
+  `${pick('done').length} merged, ${pick('blocked').length + earlier.length} blocked, ${pick('skipped').length} skipped, ` +
     `${pick('interrupted', 'not-started').length} left for the next run; ${calls} of ${maxAgentCalls} agent calls`,
 );
 return {
@@ -748,14 +756,24 @@ return {
   maxAgentCalls,
   runId: input.runId ?? null,
   done: pick('done').map(({ number, pr, nits }) => ({ number, pr, nits })),
-  blocked: pick('blocked').map(({ number, pr, phase, reason, action, recorded }) => ({
-    number,
-    pr,
-    phase,
-    reason,
-    action,
-    recorded,
-  })),
+  blocked: [
+    ...pick('blocked').map(({ number, pr, phase, reason, action, recorded }) => ({
+      number,
+      pr,
+      phase,
+      reason,
+      action,
+      recorded,
+    })),
+    ...earlier.map(({ number, title }) => ({
+      number,
+      pr: 0,
+      phase: 'earlier run',
+      reason: `${title ? `${title}: ` : ''}blocked before this run; the block comment on #${number} says why`,
+      action: `Do what the block comment on #${number} says, then label it factory:ready again.`,
+      recorded: true,
+    })),
+  ],
   skipped: pick('skipped').map(({ number, reason }) => ({ number, reason })),
   unfinished: pick('interrupted', 'not-started').map(({ number, pr, reason }) => ({
     number,

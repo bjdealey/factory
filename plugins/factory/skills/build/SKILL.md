@@ -88,4 +88,5 @@ building: they go in the release dossier, not this build.
 Nothing here depends on this session. If it closes mid-run, `/factory:resume` brings you back to
 step 1: `build-plan.mjs` reads what merged from GitHub, carries on issues whose PR is open from
 review, and skips everything that's done. The cut-off run is recorded as `interrupted` when the
-next `run-start build` begins.
+next `run-start build` begins. Issues it blocked stay blocked: step 1 passes them to the workflow,
+which reports them and ends `blocked`, as the cut-off run would have.

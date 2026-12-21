@@ -208,6 +208,9 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     plugin,
     issues: buildable,
     done,
+    // Blocked before this run (by a run that was cut off, say): the run still ends blocked, the
+    // way the uninterrupted run would have (CP6).
+    blocked,
     maxAgentCalls,
     maxParallel,
     reviewRounds: 2,

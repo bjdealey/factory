@@ -84,6 +84,7 @@ describe('build-plan assess', () => {
         },
       ],
       done: [],
+      blocked: [],
       maxAgentCalls: 160,
       maxParallel: 6,
       reviewRounds: 2,
@@ -219,6 +220,7 @@ describe('build-plan assess', () => {
       OPTIONS,
     );
     assert.deepEqual(result.blocked, [{ number: 2, title: 'Issue 2' }]);
+    assert.deepEqual(result.args.blocked, result.blocked, 'the workflow reports them too (CP6)');
     assert.deepEqual(result.waves, [[5]]);
     assert.deepEqual(result.skipped, [{ number: 3, reason: 'depends on #2, which is blocked' }]);
     assert.equal(result.ok, true);
