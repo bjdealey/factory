@@ -27,6 +27,15 @@
     "verify": { "run": ["git", "--version"], "minVersion": "2.28" }
   },
   {
+    "id": "git-identity",
+    "module": "bootstrap",
+    "scope": "machine",
+    "who": "you",
+    "do": "Give git your author name and email: the factory's agents commit as you. Use your GitHub noreply address (github.com/settings/emails shows it), which keeps your own email out of public repos.",
+    "command": "git config --global user.name \"<your name>\"; git config --global user.email \"<id>+<login>@users.noreply.github.com\"",
+    "verify": { "run": ["git", "var", "GIT_AUTHOR_IDENT"] }
+  },
+  {
     "id": "gh-auth",
     "module": "bootstrap",
     "scope": "machine",

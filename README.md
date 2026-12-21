@@ -34,7 +34,7 @@ It opens all of that as one **spec PR**: merging it is gate 1. The session waits
 
 ## Building
 
-Merging the spec PR starts `/factory:build` in the same session, and from there nothing asks you anything. It checks the preconditions (the guard is on, `develop` is green and contains `main`, the repo is protected, the skills are installed, and on Windows the product folder's path is short enough for git's worktrees, so keep it short, such as `C:\code\<name>`), then launches the `factory:build-workflow` workflow. The workflow takes every `factory:ready` issue in dependency order, at most six at a time:
+Merging the spec PR starts `/factory:build` in the same session, and from there nothing asks you anything. It checks the preconditions (the guard is on, `develop` is green and contains `main`, the repo is protected, the skills are installed, git has an author name and email to commit with, and on Windows the product folder's path is short enough for git's worktrees, so keep it short, such as `C:\code\<name>`), then launches the `factory:build-workflow` workflow. The workflow takes every `factory:ready` issue in dependency order, at most six at a time:
 
 - an implementer agent builds it test-first in its own worktree and opens a PR into `develop`;
 - a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);

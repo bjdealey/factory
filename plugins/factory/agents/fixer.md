@@ -17,14 +17,19 @@ PR, its branch, its issue and `<plugin>` (the factory plugin's folder).
    `origin/develop` into the branch and resolve it (no rebase, so no force-push). For a red
    check, read its log (`gh run view <run> --log-failed`), invoke
    `agent-skills:debugging-and-error-recovery` with the Skill tool, and fix the cause. Re-run the
-   issue's Verify command and `pnpm factory:check`, commit, push, and wait for the checks again.
+   issue's Verify command and `pnpm factory:check`, commit, push, and check the push landed:
+   `git rev-parse HEAD` must equal the SHA `git ls-remote origin refs/heads/<branch>` prints. If
+   a commit or push fails (no git author, a refused push), return `error` with its message. Then
+   wait for the checks again.
    One fix per call: if they fail again, return `red`.
 3. **When every check is green**, and only then, merge:
    1. `node "<plugin>/bin/constraint-check.mjs" --pr <pr>` must exit 0. If it doesn't, return
       `red` with its findings: never merge past it.
    2. `gh pr merge <pr> --squash`, then `git push origin --delete <branch>`. Never `--auto`,
       never `--admin`, and never into anything but `develop`.
-   3. Close the issue, because `Closes #n` only closes it when a PR reaches `main`:
+   3. Close the issue, because `Closes #n` only closes it when a PR reaches `main`, and take off
+      its in-progress label:
+      `gh issue edit <n> --remove-label factory:in-progress`, then
       `gh issue close <n> --reason completed --comment "Merged into develop in #<pr>; it ships with the next release."`
    4. `node "<plugin>/bin/ledger.mjs" issue <n> done --pr <pr>`.
 

@@ -43,6 +43,7 @@ const WORKTREE_NAME = 40;
  * @property {import('./lib/sync-develop.mjs').SyncRun | null} [syncDevelop] the newest sync-develop run, read when main is ahead
  * @property {string} [platform] process.platform
  * @property {number} [worktreeGitDir] how long a Build worktree's git folder would be
+ * @property {boolean} [gitIdentity] git can name a commit's author here
  * @property {GhRun | null} developCi the newest ci run on develop
  * @property {Probe} protection
  * @property {Probe} skills
@@ -77,6 +78,14 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.platform !== 'win32' || gitDir <= WINDOWS_GIT_DIR_MAX,
     `a worktree's git folder here would be about ${gitDir} characters; Git for Windows stops above ${WINDOWS_GIT_DIR_MAX}`,
     `This folder's path is too long for Build's worktrees. Clone the repo somewhere short, such as git clone https://github.com/${repo}.git C:\\code\\${repo.split('/')[1]}, then open a new Claude Code session in that folder and run /factory:resume there.`,
+  );
+  check(
+    'git-identity',
+    facts.gitIdentity !== false,
+    facts.gitIdentity === false
+      ? "git has no author name and email here, so Build's agents can't commit"
+      : 'git has an author here',
+    'Give git an author in your own terminal: git config --global user.name "<your name>" and git config --global user.email "<your GitHub noreply address, <id>+<login>@users.noreply.github.com, from github.com/settings/emails>". The noreply address keeps your own email out of public repos (GitHub refuses pushes that would publish it, if you\'ve turned that on). Then run /factory:build again.',
   );
   const gate1 = facts.gate1;
   check(
@@ -142,14 +151,18 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     const labels = new Set(issue.labels.map((l) => l.name));
     const linked = prsByIssue.get(issue.number) ?? [];
     const merged = linked.find((pr) => pr.state === 'MERGED');
+    const unlabel = `gh issue edit ${issue.number} --repo ${repo} --remove-label factory:in-progress`;
     if (issue.state === 'CLOSED') {
       done.push(issue.number);
+      // A closed issue still marked in progress (T36: the fixer closed it and left the label).
+      if (labels.has('factory:in-progress'))
+        fixups.push({ issue: issue.number, pr: merged?.number ?? 0, command: unlabel });
     } else if (merged) {
       done.push(issue.number);
       fixups.push({
         issue: issue.number,
         pr: merged.number,
-        command: `gh issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
+        command: `${labels.has('factory:in-progress') ? `${unlabel} && ` : ''}gh issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
       });
     } else if (labels.has('factory:blocked')) {
       blocked.push({ number: issue.number, title: issue.title });
@@ -276,6 +289,7 @@ function main(argv) {
       syncDevelop: mainAhead > 0 ? newestSyncRun(repo) : null,
       platform: process.platform,
       worktreeGitDir: commonDir.length + '/worktrees/'.length + WORKTREE_NAME,
+      gitIdentity: spawnSync('git', ['var', 'GIT_AUTHOR_IDENT'], { encoding: 'utf8' }).status === 0,
       developCi,
       protection: probe(
         ['protect-repo.mjs', repo, '--check'],

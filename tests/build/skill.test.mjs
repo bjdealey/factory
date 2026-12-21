@@ -48,6 +48,16 @@ describe('Build agents', () => {
     }
   });
 
+  it('check a push landed before reporting it, and clear in-progress on close (T36)', () => {
+    for (const name of ['implementer', 'fixer'])
+      assert.match(
+        read(`agents/${name}.md`),
+        /git rev-parse HEAD` (?:must )?equals? the SHA `git ls-remote origin refs\/heads\/<branch>`/,
+        name,
+      );
+    assert.match(read('agents/fixer.md'), /gh issue edit <n> --remove-label factory:in-progress/);
+  });
+
   it('build with the pipeline skills, in pipeline order', () => {
     const implementer = read('agents/implementer.md');
     const order = [

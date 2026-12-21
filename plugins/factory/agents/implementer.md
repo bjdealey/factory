@@ -40,9 +40,18 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
 
 The prompt lists the blocking findings and the PR. Check out its branch
 (`git fetch origin && git switch <branch>`), fix every finding, re-run the issue's Verify
-command and `pnpm factory:check`, commit and push. Don't argue with a finding in code
+command and `pnpm factory:check`, commit and push (then check it landed, below). Don't argue with a finding in code
 comments: fix it, or explain in your result why it can't be fixed without breaking an
 acceptance criterion.
+
+## Check the push landed
+
+A commit or push can fail for reasons that aren't the code: git has no author, or GitHub refuses
+the push. Before you return `opened` or `pushed`, check that `git status --porcelain` prints
+nothing and that `git rev-parse HEAD` equals the SHA `git ls-remote origin refs/heads/<branch>`
+prints. If either fails, return `failed` with the command that failed and its error in
+`summary`. Never report a push that didn't land: a review of the old branch would repeat its
+findings (T36).
 
 ## Never
 
