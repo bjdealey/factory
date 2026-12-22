@@ -23,8 +23,9 @@ use, and what blocks the release.
 
 - **blocking:** exactly what the prompt says blocks this check. Set `fixBy: "build"` when a code
   change fixes it (it becomes a GitHub issue for Build), and `fixBy: "you"` when only the user
-  can, such as a missing Sentry project, token or setting. Give each a short `title`, the
-  `problem`, the `fix`, a `risk` (by the factory's rubric: user data, money, auth or security is
+  can, such as a missing Sentry project, token or setting. Give each a short `title` that names
+  the change to make ("Register the /api routes before the page's catch-all", not the symptom:
+  it becomes the fix PR's title and its changelog line), the `problem`, the `fix`, a `risk` (by the factory's rubric: user data, money, auth or security is
   high), the `area` (web, api or shared), a `verify` command that shows it's fixed, and up to 5
   likely `files`.
 - **warnings:** anything worth knowing that doesn't block. One line each.

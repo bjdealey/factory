@@ -90,6 +90,116 @@ describe('verify.js', () => {
     assert.equal(result.loop, 1);
   });
 
+  it('merges findings that share a cause into one, titled by the fix (CP7)', async () => {
+    const seen = {
+      e2e: finding({ title: 'Todos E2E fails: GET /api/todos returns HTML', area: 'web' }),
+      observability: finding({ title: '/api/debug-sentry returns the page', area: 'api' }),
+      'security-performance': finding({
+        title: 'Page catch-all registered before /api routes',
+        area: 'api',
+        risk: 'high',
+      }),
+    };
+    const fix = {
+      title: "Register the /api routes before the page's catch-all",
+      problem:
+        'Every GET /api/* returns index.html: e2e, observability and security-performance saw it.',
+      fix: 'Move the static routes below the /api routes, with a test that builds the app with a page.',
+      risk: 'high',
+      area: 'api',
+      verify: 'pnpm test',
+      files: ['apps/api/src/app.ts', 'apps/api/src/app.test.ts'],
+    };
+    const { result, calls } = await runVerify({ previousTag: 'v0.0.4' }, (call) => {
+      if (call.check === 'group findings')
+        return { groups: [{ members: [0, 1, 2], finding: fix }] };
+      const found = seen[/** @type {keyof typeof seen} */ (call.check)];
+      return found ? { blocking: [found], warnings: [], evidence: [] } : undefined;
+    });
+    const group = calls.find((c) => c.check === 'group findings');
+    assert.ok(group);
+    assert.equal(group.opts.model, 'sonnet');
+    assert.deepEqual(group.opts.schema.required, ['groups']);
+    assert.ok(
+      !('fixBy' in group.opts.schema.properties.groups.items.properties.finding.properties),
+    );
+    assert.match(group.prompt, /0\. \[e2e\] Todos E2E fails/);
+    assert.match(group.prompt, /2\. \[security-performance\] Page catch-all/);
+    assert.match(group.prompt, /git diff v0\.0\.4\.\.\.origin\/develop/);
+    assert.match(group.prompt, /\$STAGING_URL/);
+    assert.equal(result.status, 'fail');
+    assert.deepEqual(result.blocking, [
+      { ...fix, check: 'e2e+observability+security-performance', fixBy: 'build' },
+    ]);
+    assert.equal(result.agentCalls, 6, 'five checks and one grouping call');
+    assert.deepEqual(
+      result.checks
+        .filter((/** @type {any} */ c) => c.blocking)
+        .map((/** @type {any} */ c) => c.check),
+      ['e2e', 'observability', 'security-performance'],
+      'each check still reports what it found',
+    );
+  });
+
+  it('keeps findings with their own cause apart, and files them one by one if the grouping is bad', async () => {
+    const three = (/** @type {any} */ answer) =>
+      runVerify({}, (call) => {
+        if (call.check === 'group findings') return answer;
+        if (['e2e', 'docs', 'browser-sweep'].includes(call.check))
+          return {
+            blocking: [finding({ title: `${call.check} finding` })],
+            warnings: [],
+            evidence: [],
+          };
+        return undefined;
+      });
+    const merged = { ...finding({ title: 'One fix for two' }) };
+    delete merged.fixBy;
+    const partial = await three({
+      groups: [{ members: [0, 2], finding: merged }, { members: [1] }],
+    });
+    assert.deepEqual(
+      partial.result.blocking.map((/** @type {any} */ f) => [f.check, f.title]),
+      [
+        ['e2e+docs', 'One fix for two'],
+        ['browser-sweep', 'browser-sweep finding'],
+      ],
+    );
+    for (const bad of [
+      { groups: [{ members: [0, 1], finding: merged }] },
+      {
+        groups: [
+          { members: [0, 1], finding: merged },
+          { members: [1, 2], finding: merged },
+        ],
+      },
+      { groups: [{ members: [0, 1, 2] }] },
+      { groups: [{ members: [0] }, { members: [1] }, { members: [2] }, { members: [3] }] },
+      null,
+    ]) {
+      const { result, logs } = await three(bad);
+      assert.equal(result.blocking.length, 3, JSON.stringify(bad));
+      assert.ok(
+        logs.some((l) => /filed on its own/.test(l)),
+        JSON.stringify(bad),
+      );
+    }
+  });
+
+  it("doesn't group a single finding for Build, or ones only you can fix", async () => {
+    const { result, calls } = await runVerify({}, (call) =>
+      call.check === 'e2e'
+        ? {
+            blocking: [finding(), finding({ fixBy: 'you', title: 'Set up Sentry' })],
+            warnings: [],
+            evidence: [],
+          }
+        : undefined,
+    );
+    assert.ok(!calls.some((c) => c.check === 'group findings'));
+    assert.equal(result.blocking.length, 2);
+  });
+
   it('asks a check again once if its agent dies, and reports it missing if it dies twice', async () => {
     const once = await runVerify({}, (call) =>
       call.check === 'docs' && call.attempt === 1 ? null : undefined,

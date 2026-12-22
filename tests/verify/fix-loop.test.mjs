@@ -93,6 +93,34 @@ describe('found-in-verify issues', () => {
     assert.ok(!issue.labels.includes('factory:planned'));
   });
 
+  it('name every check that saw a merged finding (CP7)', () => {
+    const issue = findingIssue(
+      finding({
+        check: 'e2e+observability+security-performance',
+        title: "Register the /api routes before the page's catch-all",
+      }),
+      1,
+      0,
+    );
+    assert.equal(issue.key, 'verify-l1-e2e-observability-security-performance-1');
+    assert.equal(taskKey(issue.body), issue.key);
+    assert.match(
+      issue.body,
+      /<!-- factory:found-in-verify loop=1 check=e2e\+observability\+security-performance -->/,
+    );
+    assert.match(
+      issue.body,
+      /Verify's e2e, observability and security-performance checks pass against staging/,
+    );
+    assert.match(
+      issue.body,
+      /found by Verify's e2e, observability and security-performance checks/,
+    );
+    const single = findingIssue(finding({ check: 'e2e' }), 1, 0);
+    assert.equal(single.key, 'verify-l1-e2e-1');
+    assert.match(single.body, /Verify's e2e check passes against staging/);
+  });
+
   it('count loops from their markers, ignoring an earlier build-out', () => {
     const body = (/** @type {number} */ loop) => findingIssue(finding(), loop, 0).body;
     const issues = [

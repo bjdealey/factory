@@ -113,19 +113,28 @@ export function decide(result, loop, maxLoops = MAX_LOOPS) {
  * @param {number} index
  */
 export function findingIssue(finding, loop, index) {
-  const key = `verify-l${loop}-${finding.check}-${index + 1}`.slice(0, 60);
+  // A finding several checks saw (the workflow merged them) names them all: e2e+observability.
+  const ids = String(finding.check ?? 'verify').split('+');
+  const checks =
+    ids.length > 1
+      ? `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]} checks`
+      : `${ids[0]} check`;
+  const key = `verify-l${loop}-${ids.join('-').slice(0, 40)}-${index + 1}`;
   const body = renderTaskIssue(
     {
       key,
       title: finding.title,
       goal: finding.problem,
-      acceptance: [finding.fix, `Verify's ${finding.check} check passes against staging`],
+      acceptance: [
+        finding.fix,
+        `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} against staging`,
+      ],
       verify: finding.verify || 'pnpm factory:check',
       likelyFiles: finding.files.slice(0, 5),
       spec: 'spec/SPEC.md',
       dependsOn: [],
       risk: finding.risk,
-      riskReason: `found by Verify's ${finding.check} check`,
+      riskReason: `found by Verify's ${checks}`,
       areas: [finding.area],
     },
     new Map(),
