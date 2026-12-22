@@ -13,7 +13,12 @@
         "required": ["title", "problem", "fix", "fixBy", "risk", "area", "verify", "files"],
         "additionalProperties": false,
         "properties": {
-          "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120,
+            "description": "The change to make, as an issue title: \"Register the /api routes before the page's catch-all\", not the symptom. It becomes the fix PR's title and its changelog line; the symptom goes in problem."
+          },
           "problem": { "type": "string", "minLength": 1, "maxLength": 1000 },
           "fix": { "type": "string", "minLength": 1, "maxLength": 500 },
           "fixBy": { "type": "string", "enum": ["build", "you"] },

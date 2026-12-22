@@ -6,7 +6,8 @@ export const meta = {
   phases: [
     {
       title: 'Checks',
-      detail: 'E2E, browser sweep, observability, migrations, security and performance, docs',
+      detail:
+        'E2E, browser sweep, observability, migrations, security and performance, docs; findings with one cause merged',
     },
     { title: 'Release', detail: 'the release lead bumps the version and lists launch notes' },
   ],
@@ -46,7 +47,13 @@ const VERIFY_SCHEMA = {
         required: ['title', 'problem', 'fix', 'fixBy', 'risk', 'area', 'verify', 'files'],
         additionalProperties: false,
         properties: {
-          title: { type: 'string', minLength: 3, maxLength: 120 },
+          title: {
+            type: 'string',
+            minLength: 3,
+            maxLength: 120,
+            description:
+              'The change to make, as an issue title: "Register the /api routes before the page\'s catch-all", not the symptom. It becomes the fix PR\'s title and its changelog line; the symptom goes in problem.',
+          },
           problem: { type: 'string', minLength: 1, maxLength: 1000 },
           fix: { type: 'string', minLength: 1, maxLength: 500 },
           fixBy: { type: 'string', enum: ['build', 'you'] },
@@ -74,6 +81,35 @@ const VERIFY_SCHEMA = {
   },
 };
 // ---- end of generated code ----
+
+// What the grouping agent returns: every finding's number once, and for a group of two or more,
+// the one finding Build should fix (a blocking finding, minus fixBy).
+const ITEM = VERIFY_SCHEMA.properties.blocking.items;
+const GROUPS_SCHEMA = {
+  type: 'object',
+  required: ['groups'],
+  additionalProperties: false,
+  properties: {
+    groups: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['members'],
+        additionalProperties: false,
+        properties: {
+          members: { type: 'array', minItems: 1, items: { type: 'integer', minimum: 0 } },
+          finding: {
+            ...ITEM,
+            required: ITEM.required.filter((key) => key !== 'fixBy'),
+            properties: Object.fromEntries(
+              Object.entries(ITEM.properties).filter(([key]) => key !== 'fixBy'),
+            ),
+          },
+        },
+      },
+    },
+  },
+};
 
 const input = args && typeof args === 'object' ? args : {};
 for (const key of ['repo', 'plugin', 'stagingUrl', 'sha']) {
@@ -173,6 +209,67 @@ function checkPrompt(check) {
   ].join('\n');
 }
 
+/**
+ * Checks that hit the same bug each report it: in CP7 one route-order bug failed three checks,
+ * became three issues and was fixed three times. With two or more findings for Build, one agent
+ * groups the ones a single change fixes. An answer that doesn't account for every finding exactly
+ * once is ignored, and each finding is filed on its own as before.
+ */
+async function groupFindings(found) {
+  const build = found.filter((finding) => finding.fixBy === 'build');
+  if (build.length < 2) return found;
+  const list = build
+    .map(
+      (f, n) =>
+        `${n}. [${f.check}] ${f.title}\n   problem: ${f.problem}\n   fix: ${f.fix}\n   files: ${f.files.join(', ') || 'none named'}`,
+    )
+    .join('\n');
+  const answer = await spend(
+    [
+      `Repo: ${repo}. Staging runs ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
+      "Verify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.",
+      list,
+      `Read the release diff (${previousTag ? `git diff ${previousTag}...origin/develop` : 'the whole tree'}) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.`,
+      'Return every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.',
+      'The repo is public: no secrets, personal data or Sentry event text, and write the staging address as $STAGING_URL.',
+    ].join('\n\n'),
+    { model: 'sonnet', schema: GROUPS_SCHEMA, label: 'group findings', phase: 'Checks' },
+  );
+  const groups = validGroups(answer, build.length);
+  if (!groups) {
+    log("Couldn't group the findings, so each is filed on its own.");
+    return found;
+  }
+  if (groups.every((group) => group.members.length === 1)) return found;
+  const merged = groups.map((group) => {
+    if (group.members.length === 1) return build[group.members[0]];
+    const checks = [...new Set(group.members.map((n) => build[n].check))];
+    return {
+      ...group.finding,
+      check: checks.join('+'),
+      fixBy: 'build',
+      files: group.finding.files.slice(0, 5),
+    };
+  });
+  log(`${build.length} findings for Build share causes: ${merged.length} to fix`);
+  return [...merged, ...found.filter((finding) => finding.fixBy !== 'build')];
+}
+
+/** The groups, if they hold every finding number below `count` exactly once; else null. */
+function validGroups(answer, count) {
+  if (!answer || !Array.isArray(answer.groups)) return null;
+  const seen = new Set();
+  for (const group of answer.groups) {
+    if (!group || !Array.isArray(group.members) || group.members.length === 0) return null;
+    for (const n of group.members) {
+      if (!Number.isInteger(n) || n < 0 || n >= count || seen.has(n)) return null;
+      seen.add(n);
+    }
+    if (group.members.length > 1 && !group.finding) return null;
+  }
+  return seen.size === count ? answer.groups : null;
+}
+
 /** Runs one check, once more if its agent dies; null if it never answers. */
 async function runCheck(check) {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -202,6 +299,7 @@ const warnings = CHECKS.flatMap((check, i) =>
   results[i] ? results[i].warnings.map((text) => `${check.id}: ${text}`) : [],
 );
 const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : []));
+const toFile = await groupFindings(blocking);
 const missing = checks.filter((c) => !c.ran).map((c) => c.check);
 const base = {
   repo,
@@ -222,7 +320,7 @@ if (missing.length || blocking.length) {
     missing,
     agentCalls: calls,
     checks,
-    blocking,
+    blocking: toFile,
     warnings,
     evidence,
     release: null,

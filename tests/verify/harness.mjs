@@ -51,6 +51,7 @@ function defaults(call) {
   if (call.check === 'release') {
     return { version: '0.1.0', pr: 50, notes: [] };
   }
+  if (call.check === 'group findings') return { groups: [] }; // ignored: filed one by one
   return {
     blocking: [],
     warnings: [],

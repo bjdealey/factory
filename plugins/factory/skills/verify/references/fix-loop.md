@@ -7,6 +7,10 @@ again. `bin/fix-loop.mjs` makes every decision; the skill only follows it.
    `factory:ready`, `factory:found-in-verify`, `risk:<level>` and `area:<area>`, in the issue
    format Build reads, with a `<!-- factory:found-in-verify loop=<n> check=<id> -->` marker.
    Running the script twice files nothing twice: an open issue with the same key is reused.
+   Checks that hit the same bug each report it, so when two or more findings are for Build, the
+   workflow first asks one agent to merge the ones a single change fixes. A merged finding names
+   every check that saw it (`check=e2e+observability`) and is titled by the fix, not the
+   symptom, since the title becomes the fix PR's title and its changelog line.
 2. The skill sets the stage to `build` and invokes `/factory:build`, which builds just those
    issues (they're the only ready ones), then hands back to `/factory:verify`.
 3. Verify runs every check again on the new `develop` HEAD.

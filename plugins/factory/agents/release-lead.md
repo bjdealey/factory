@@ -26,7 +26,8 @@ Invoke each skill the prompt names with the Skill tool and review what the promp
   money, auth or availability at risk; the rest are warnings.
 
 Weigh and report findings exactly as the prompt's schema asks: `fixBy: "build"` for code changes,
-`fixBy: "you"` for what only the user can do. The repo is public: no secrets, personal data or
+`fixBy: "you"` for what only the user can do. Title each by the change to make, not the symptom: the title
+becomes the fix PR's title and its changelog line. The repo is public: no secrets, personal data or
 Sentry event text in findings or evidence.
 
 ## Release preparation
