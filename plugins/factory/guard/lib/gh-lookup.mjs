@@ -47,13 +47,37 @@ function runGh(args, cwd, env) {
 }
 
 /**
+ * The REST endpoint for a PR named by number or by URL, or null when only `gh pr view` can find
+ * it (a branch, the current branch's PR, or a repo on another host).
+ * @param {string | null} selector
+ * @param {string | null} repo
+ * @returns {string | null}
+ */
+export function prEndpoint(selector, repo) {
+  if (!selector) return null;
+  const url = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(
+    selector,
+  );
+  if (url) return `repos/${url[1]}/${url[2]}/pulls/${url[3]}`;
+  const number = /^\d+$/.exec(selector);
+  if (!number) return null;
+  if (!repo) return `repos/{owner}/{repo}/pulls/${selector}`; // gh fills these in from the checkout
+  const named = /^(?:github\.com\/)?([\w.-]+)\/([\w.-]+)$/.exec(repo);
+  return named ? `repos/${named[1]}/${named[2]}/pulls/${selector}` : null;
+}
+
+/**
  * The base branch of a pull request (`selector` is a number, URL or branch; null means the
- * current branch's PR).
+ * current branch's PR). A number or URL is looked up over REST, because cloud sessions refuse
+ * GitHub's GraphQL, which `gh pr view` uses (CP8); a branch still needs `gh pr view`. One lookup
+ * only: two in a row could outlast the hook's timeout, and a hook that times out allows the call.
  * @param {string | null} selector
  * @param {{ cwd: string, repo: string | null, env?: NodeJS.ProcessEnv }} where
  * @returns {Lookup}
  */
 export function prBase(selector, { cwd, repo, env = process.env }) {
+  const endpoint = prEndpoint(selector, repo);
+  if (endpoint) return runGh(['api', endpoint, '--jq', '.base.ref'], cwd, env);
   const args = ['pr', 'view'];
   if (selector) args.push(selector);
   if (repo) args.push('--repo', repo);

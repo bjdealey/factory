@@ -1,7 +1,9 @@
 // @ts-check
 // Stands in for `gh` in the guard tests (FACTORY_GH_BIN points here). It answers only the two
 // lookups the guard makes, from the tables below, and fails like gh for anything else.
+//   gh api repos/<owner>/<repo>/pulls/<n> --jq .base.ref   ({owner}/{repo} need a checkout)
 //   gh pr view [<selector>] … --json baseRefName --jq .baseRefName
+// GH_STUB_NO_GRAPHQL=1 refuses gh pr view the way a cloud session does.
 //   gh run view <id> … --json workflowName,path --jq …
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -40,8 +42,26 @@ function inRepo() {
   }
 }
 
-if (!inRepo()) {
+const rest =
+  args[0] === 'api' ? /^repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(args[1] ?? '') : null;
+
+if (rest && rest[1] === '{owner}' && !inRepo()) {
   fail('failed to run git: fatal: not a git repository (or any of the parent directories): .git');
+} else if (rest) {
+  const [, owner, repo, n] = rest;
+  const base =
+    PRS[n] ??
+    PRS[
+      `https://github.com/${owner === '{owner}' ? 'o' : owner}/${repo === '{repo}' ? 'r' : repo}/pull/${n}`
+    ];
+  if (base) process.stdout.write(`${base}\n`);
+  else fail(`HTTP 404: Not Found (https://api.github.com/${args[1]})`);
+} else if (!inRepo()) {
+  fail('failed to run git: fatal: not a git repository (or any of the parent directories): .git');
+} else if (args[0] === 'pr' && args[1] === 'view' && process.env.GH_STUB_NO_GRAPHQL) {
+  fail(
+    'HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API (gh api repos/{owner}/{repo}/...).',
+  );
 } else if (args[0] === 'pr' && args[1] === 'view') {
   // With no selector gh uses the current branch's PR: in the repo on release/v1 that targets main.
   const base = selector
