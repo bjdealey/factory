@@ -176,6 +176,65 @@ describe('guard cases', () => {
   }
 });
 
+describe('guard in a cloud session, where gh pr view is refused (CP8)', () => {
+  const cloud = { GH_STUB_NO_GRAPHQL: '1' };
+  /** @param {string} tool @param {Record<string, unknown>} input */
+  const call = (tool, input) =>
+    runGuard(
+      {
+        hook_event_name: 'PreToolUse',
+        cwd: repoDir('feature'),
+        tool_name: tool,
+        tool_input: input,
+      },
+      repoDir('feature'),
+      cloud,
+    );
+
+  it('still sees that a PR targets main, by number, by URL or through the GitHub MCP tool', async () => {
+    for (const [tool, input] of /** @type {[string, Record<string, unknown>][]} */ ([
+      ['Bash', { command: 'gh pr merge 5 --repo o/r --squash' }],
+      ['Bash', { command: 'gh pr merge 41 --squash' }],
+      ['Bash', { command: 'gh pr merge https://github.com/o/r/pull/9 --squash' }],
+      ['mcp__github__merge_pull_request', { owner: 'o', repo: 'r', pullNumber: 5 }],
+    ])) {
+      const r = await call(tool, input);
+      assert.equal(r.code, 2, JSON.stringify(input));
+      assert.match(
+        r.stderr,
+        /^blocked: D1: merging into main is your Gate 2/,
+        JSON.stringify(input),
+      );
+    }
+  });
+
+  it('lets a merge into develop through, by number or through the GitHub MCP tool', async () => {
+    for (const [tool, input] of /** @type {[string, Record<string, unknown>][]} */ ([
+      ['Bash', { command: 'gh pr merge 7 --repo o/r --squash' }],
+      ['Bash', { command: 'gh pr merge 12 --squash' }],
+      ['mcp__github__merge_pull_request', { owner: 'o', repo: 'r', pullNumber: 7 }],
+    ])) {
+      const r = await call(tool, input);
+      assert.equal(r.code, 0, `${JSON.stringify(input)}: ${r.stderr}`);
+    }
+  });
+
+  it('still fails closed when only gh pr view could tell: a branch name, or an unknown PR', async () => {
+    const branch = await call('Bash', { command: 'gh pr merge feat/12-thing --squash' });
+    assert.equal(branch.code, 2);
+    assert.match(
+      branch.stderr,
+      /^blocked: D1: couldn't confirm that PR feat\/12-thing targets develop \(HTTP 403/,
+    );
+    const unknown = await call('Bash', { command: 'gh pr merge 99 --repo o/r --squash' });
+    assert.equal(unknown.code, 2);
+    assert.match(
+      unknown.stderr,
+      /^blocked: D1: couldn't confirm that PR 99 targets develop \(HTTP 404/,
+    );
+  });
+});
+
 describe('guard input handling', () => {
   it('blocks when the hook input is not JSON', async () => {
     const r = await runGuard(/** @type {any} */ ('not json'), repoDir('feature'));

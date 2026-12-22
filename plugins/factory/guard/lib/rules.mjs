@@ -36,7 +36,7 @@ const MSG = {
   prUnknown: (pr, why) =>
     `couldn't confirm that PR ${pr} targets develop (${why}) — merge one PR by its number, from inside the repo.`,
   apiMerge:
-    'merging through the API skips the base-branch check — use gh pr merge <n> --squash for PRs into develop.',
+    'merging through the API skips the base-branch check — use gh pr merge <n> --squash for a PR into develop (in a cloud session, the GitHub MCP merge tool).',
   alias: 'gh aliases can hide merges and other guarded commands — run the full gh command instead.',
   pushMain:
     'pushing to main is your Gate 2 — push a feature branch and open a PR into develop instead.',
