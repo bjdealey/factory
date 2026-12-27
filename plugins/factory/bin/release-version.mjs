@@ -249,7 +249,9 @@ function mergedTree(base, ref, cwd) {
  * again. A commit on main that isn't a release (a hotfix) or changes no file shipped nothing of
  * develop's, so the one before it is tried. With no match at all, `since..HEAD` stands.
  * Known limits, which list shipped commits again: a squash-merged release that was retitled is
- * stepped over, and so is a hotfix that was also committed on develop.
+ * stepped over, and so is a hotfix that was also committed on develop. One that leaves commits out:
+ * if main had a commit develop hadn't merged at the cut, a revert and reapply of the whole release
+ * made before the sync aren't listed (together they change nothing).
  * @param {string} since a tag or commit @param {string} cwd
  * @returns {string} '' when `since..HEAD` is already right
  */
