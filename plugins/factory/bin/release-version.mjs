@@ -6,8 +6,9 @@
 // changes bump the major. A version already ahead of the last tag is kept, so running it twice
 // changes nothing, unless a release PR already took that version to main without getting a tag:
 // that release failed or rolled back, production and Sentry saw it, so the version is spent and
-// the next one counts only what was merged since. Run it in a checkout of the product repo; the
-// release lead commits the result.
+// the next one counts only what was merged since. The release PR may be merged with a merge commit
+// or squashed (git 2.38 or newer). Run it in a checkout of the product repo; the release lead
+// commits the result.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -167,8 +168,12 @@ function latestTag(cwd) {
 const PR_MERGE = /^Merge pull request #(\d+) from (\S+)$/;
 const BRANCH_MERGE = /^Merge (?:remote-tracking )?branch '[^']+'(?: of \S+)? into \S+$/;
 
-/** A release PR: develop into main, merged with a merge commit. @param {string} subject */
-const isReleaseMerge = (subject) => /\/develop$/.test(PR_MERGE.exec(subject)?.[2] ?? '');
+// A squash-merged release PR keeps only its title (dossier.mjs writes it).
+const SQUASHED_RELEASE = /^Release v\d+\.\d+\.\d+(?: \(#\d+\))?$/;
+
+/** A release PR: develop into main, merged with a merge commit or squashed. @param {string} subject */
+const isRelease = (subject) =>
+  SQUASHED_RELEASE.test(subject) || /\/develop$/.test(PR_MERGE.exec(subject)?.[2] ?? '');
 
 /**
  * Commits as the changelog should see them. Build squash-merges, so each commit on develop is
@@ -181,7 +186,7 @@ const isReleaseMerge = (subject) => /\/develop$/.test(PR_MERGE.exec(subject)?.[2
  */
 export function fromMerges(commits) {
   return commits.flatMap((c) => {
-    if (BRANCH_MERGE.test(c.subject) || isReleaseMerge(c.subject)) return [];
+    if (BRANCH_MERGE.test(c.subject) || isRelease(c.subject)) return [];
     const pr = PR_MERGE.exec(c.subject);
     if (!pr) return [c];
     const [title = '', ...rest] = c.body.trim().split('\n');
@@ -199,18 +204,69 @@ export function fromMerges(commits) {
  */
 function attemptedRelease(previousTag, cwd) {
   const range = previousTag ? [`${previousTag}..HEAD`] : ['HEAD'];
-  for (const line of git(['log', '--merges', '--format=%H%x1f%s', ...range], cwd).split('\n')) {
+  for (const line of git(['log', '--format=%H%x1f%s', ...range], cwd).split('\n')) {
     const [sha = '', subject = ''] = line.split('\x1f');
-    if (!sha || !isReleaseMerge(subject.trim())) continue;
+    if (!sha || !isRelease(subject.trim())) continue;
     const version = JSON.parse(git(['show', `${sha}:package.json`], cwd)).version;
     return { sha, version: typeof version === 'string' ? version : '0.0.0' };
   }
   return null;
 }
 
-/** @param {string} since a tag or commit, '' for all of history @param {string} cwd @returns {Commit[]} */
+/**
+ * The tree that merging ref into base gives, '' if they conflict.
+ * @param {string} base @param {string} ref @param {string} cwd
+ */
+function mergedTree(base, ref, cwd) {
+  const args = ['merge-tree', '--write-tree', base, ref];
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status === 1) return '';
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+}
+
+/**
+ * The develop commit that a squashed release was cut from. A squash commit shares no history with
+ * develop, so `since..HEAD` can't tell what it shipped, but its content can: merging that develop
+ * commit into main as it was gives the squash commit's tree, also when main had a hotfix develop
+ * didn't. A commit on main that no develop commit gives (a hotfix) shipped nothing of develop's, so
+ * the one before it is tried. If none is ever found, everything since `since` counts, which may
+ * repeat a changelog line but never loses one.
+ * @param {string} since a tag or commit @param {string} cwd
+ * @returns {string} '' when `since..HEAD` is already right
+ */
+function squashedFrom(since, cwd) {
+  const develop = git(['rev-list', '--first-parent', 'HEAD'], cwd).trim().split('\n');
+  const onDevelop = new Set(develop);
+  /** @param {string} ref */
+  const resolve = (ref) => git(['rev-parse', ref], cwd).trim();
+  let commit = resolve(`${since}^{commit}`);
+  while (!onDevelop.has(commit)) {
+    const line = git(['rev-list', '--parents', '-n', '1', commit], cwd).trim();
+    const [, before = '', merged = ''] = line.split(' ');
+    // A merge commit of develop: `since..HEAD` already leaves out what it brought.
+    if (!before || onDevelop.has(merged)) break;
+    const released = resolve(`${commit}^{tree}`);
+    const unchanged = resolve(`${before}^{tree}`);
+    for (const candidate of develop) {
+      const tree = mergedTree(before, candidate, cwd);
+      if (tree === released) return candidate;
+      // This one adds nothing to main, so neither does anything older.
+      if (tree === unchanged) break;
+    }
+    commit = before;
+  }
+  return '';
+}
+
+/**
+ * What merged into develop since a release or an attempted one.
+ * @param {string} since a tag or commit, '' for all of history @param {string} cwd
+ * @returns {Commit[]}
+ */
 function commitsSince(since, cwd) {
-  const range = since ? [`${since}..HEAD`] : ['HEAD'];
+  const released = since ? [since, squashedFrom(since, cwd)].filter(Boolean) : [];
+  const range = ['HEAD', ...(released.length ? ['--not', ...released] : [])];
   const out = git(['log', '--first-parent', '--format=%s%x1f%b%x1e', ...range], cwd);
   return fromMerges(
     out
