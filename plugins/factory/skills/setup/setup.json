@@ -22,9 +22,9 @@
     "module": "bootstrap",
     "scope": "machine",
     "who": "you",
-    "do": "Install git 2.28 or later.",
+    "do": "Install git 2.38 or later.",
     "link": "https://git-scm.com/downloads",
-    "verify": { "run": ["git", "--version"], "minVersion": "2.28" }
+    "verify": { "run": ["git", "--version"], "minVersion": "2.38" }
   },
   {
     "id": "git-identity",
