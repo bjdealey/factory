@@ -8,7 +8,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { prBase, runWorkflow } from './lib/gh-lookup.mjs';
+import { lookupBudget, prBase, runWorkflow } from './lib/gh-lookup.mjs';
 import { redact } from './lib/redact.mjs';
 import { currentBranch, factoryDir, ledgerStage } from './lib/repo.mjs';
 import { evaluate, looksRisky } from './lib/rules.mjs';
@@ -73,6 +73,7 @@ function main() {
     process.env.CLAUDE_PROJECT_DIR || (typeof input.cwd === 'string' && input.cwd) || process.cwd();
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : projectDir;
 
+  const left = lookupBudget();
   /** @type {Verdict} */
   let verdict;
   try {
@@ -81,8 +82,8 @@ function main() {
       home: homedir(),
       branchAt: currentBranch,
       stageAt: ledgerStage,
-      prBase: (selector, where) => prBase(selector, where),
-      runWorkflow: (runId, where) => runWorkflow(runId, where),
+      prBase: (selector, where) => prBase(selector, { ...where, left }),
+      runWorkflow: (runId, where) => runWorkflow(runId, { ...where, left }),
     });
   } catch (err) {
     let call;

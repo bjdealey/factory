@@ -1,10 +1,12 @@
 // @ts-check
 // Stands in for `gh` in the guard tests (FACTORY_GH_BIN points here). It answers only the two
-// lookups the guard makes, from the tables below, and fails like gh for anything else.
-//   gh api repos/<owner>/<repo>/pulls/<n> --jq .base.ref   ({owner}/{repo} need a checkout)
+// lookups the guard makes, from the tables below, and fails like gh for anything else (gh api
+// takes no --repo, and gh run view --json has no path field).
+//   gh api repos/<owner>/<repo>/pulls/<n> --jq .base.ref         ({owner}/{repo} need a checkout)
+//   gh api repos/<owner>/<repo>/actions/runs/<id> --jq ".name, .path"
 //   gh pr view [<selector>] … --json baseRefName --jq .baseRefName
 // GH_STUB_NO_GRAPHQL=1 refuses gh pr view the way a cloud session does.
-//   gh run view <id> … --json workflowName,path --jq …
+// GH_STUB_DELAY_MS makes every answer that slow.
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
@@ -18,11 +20,21 @@ const PRS = {
   12: 'develop',
   'feat/12-thing': 'develop',
 };
-/** @type {Record<string, string>} run id → workflow name and file */
+/**
+ * Run id → the run's name and workflow file, in repo o/r ('' is a field GitHub left out).
+ * @type {Record<string, [string, string]>}
+ */
 const RUNS = {
-  100: 'release .github/workflows/release.yml',
-  101: 'ci .github/workflows/ci.yml',
+  100: ['release', '.github/workflows/release.yml'],
+  101: ['ci', '.github/workflows/ci.yml'],
+  102: ['Ship it', '.github/workflows/release.yml'],
+  103: ['Release', '.github/workflows/ship.yml'],
+  104: ['ci', ''],
+  105: ['', '.github/workflows/ci.yml'],
 };
+
+const delay = Number(process.env.GH_STUB_DELAY_MS) || 0;
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
 
 const args = process.argv.slice(2);
 const selector = args[2] && !args[2].startsWith('-') ? args[2] : '';
@@ -42,11 +54,22 @@ function inRepo() {
   }
 }
 
-const rest =
-  args[0] === 'api' ? /^repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/.exec(args[1] ?? '') : null;
+/** @param {RegExp} endpoint @param {string} jq */
+const api = (endpoint, jq) =>
+  args.length === 4 && args[0] === 'api' && args[2] === '--jq' && args[3] === jq
+    ? endpoint.exec(args[1])
+    : null;
+const rest = api(/^repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/, '.base.ref');
+const runs = api(/^repos\/([^/]+)\/([^/]+)\/actions\/runs\/(\d+)$/, '.name, .path');
 
-if (rest && rest[1] === '{owner}' && !inRepo()) {
+if ((rest ?? runs)?.[1] === '{owner}' && !inRepo()) {
   fail('failed to run git: fatal: not a git repository (or any of the parent directories): .git');
+} else if (runs) {
+  const [, owner, repo, id] = runs;
+  const ours = ['{owner}/{repo}', 'o/r'].includes(`${owner}/${repo}`);
+  const run = ours ? RUNS[id] : undefined;
+  if (run) process.stdout.write(`${run[0]}\n${run[1]}\n`);
+  else fail('gh: Not Found (HTTP 404)');
 } else if (rest) {
   const [, owner, repo, n] = rest;
   const base =
@@ -74,10 +97,6 @@ if (rest && rest[1] === '{owner}' && !inRepo()) {
     fail(
       `GraphQL: Could not resolve to a PullRequest with the number of ${selector}. (repository.pullRequest)`,
     );
-} else if (args[0] === 'run' && args[1] === 'view') {
-  const run = RUNS[selector];
-  if (run) process.stdout.write(`${run}\n`);
-  else fail(`HTTP 404: Not Found (https://api.github.com/repos/o/r/actions/runs/${selector})`);
 } else {
   fail(`stub gh: no answer for: gh ${args.join(' ')}`);
 }

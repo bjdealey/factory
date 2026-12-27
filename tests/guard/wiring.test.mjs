@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
+import { BUDGET_MS } from '../../plugins/factory/guard/lib/gh-lookup.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const GUARD_DIR = join(PLUGIN, 'guard');
@@ -113,7 +114,9 @@ describe('settings template', () => {
     }
     assert.ok(matcher.test('mcp__github__merge_pull_request'));
     assert.ok(matcher.test('mcp__railway__deploy'));
-    assert.ok(entry.hooks[0].timeout >= 5, 'room for a gh lookup');
+    // A hook that times out allows the call, so the lookups must give up well before it does.
+    assert.ok(BUDGET_MS <= (entry.hooks[0].timeout - 5) * 1000, `${BUDGET_MS} ms of lookups`);
+    assert.ok(BUDGET_MS >= 5000, 'room for a slow gh lookup');
   });
 
   it('runs the quality gate on Stop and SubagentStop, with room for the 6-minute check', () => {
