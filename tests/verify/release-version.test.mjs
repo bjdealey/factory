@@ -519,6 +519,53 @@ describe('release-version.mjs in a git checkout', () => {
       assert.match(out.entry, /- the trial \(#16\)/);
     });
 
+    it('after a hotfix also committed on develop: what never shipped still counts', () => {
+      commit('feat: switch it on (#15)');
+      change('fix: the hotfix', 'hotfix.txt');
+      bump('0.1.1');
+      hotfix('squash', '0.1.1');
+      syncDevelop();
+      const out = plan();
+      assert.deepEqual([out.previous, out.version], ['v0.1.1', '0.2.0']);
+      assert.match(out.entry, /- switch it on \(#15\)/);
+    });
+
+    it('counts a revert of the whole release and its reapply, merged before the sync', () => {
+      change('feat: in the release (#15)', 'b.txt');
+      bump('0.2.0');
+      const cut = git(['rev-parse', 'HEAD']);
+      git(['revert', '--no-commit', 'HEAD~2..HEAD']);
+      commit('revert: the release (#16)');
+      git(['revert', '--no-commit', 'HEAD']);
+      commit('revert: bring it back (#17)');
+      release('0.2.0', { from: cut });
+      syncDevelop();
+      const out = plan();
+      assert.deepEqual([out.previous, out.version], ['v0.2.0', '0.2.1']);
+      assert.equal(
+        out.entry,
+        entryOf('0.2.1', 'Changed', 'bring it back (#17)', 'the release (#16)'),
+      );
+    });
+
+    for (const subject of ['chore: redeploy', 'Release v0.1.2 (#10)']) {
+      it(`a tagged commit on main that changes no file (${subject}) repeats nothing`, () => {
+        change('fix: in the release (#14)', 'b.txt');
+        bump('0.1.1');
+        release('0.1.1');
+        syncDevelop();
+        git(['checkout', '-q', 'main']);
+        commit(subject);
+        git(['tag', 'v0.1.2']);
+        git(['checkout', '-q', 'develop']);
+        syncDevelop();
+        change('fix: after it (#16)', 'c.txt');
+        const out = plan();
+        assert.equal(out.previous, 'v0.1.2');
+        assert.equal(out.entry, entryOf(out.version, 'Fixed', 'after it (#16)'));
+      });
+    }
+
     it("finds the release's content when main had a hotfix develop didn't", () => {
       change('feat: in the release (#15)', 'b.txt');
       bump('0.2.0');

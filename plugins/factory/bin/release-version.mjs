@@ -246,8 +246,10 @@ function mergedTree(base, ref, cwd) {
  * didn't. It was cut before the squash commit existed, so a commit containing that one (the sync
  * merge and all after it) is never it. Commits that net to nothing give the same tree, so the
  * oldest match is taken: one that didn't ship mustn't be lost, even if one that did is then listed
- * again. A commit on main that no develop commit gives (a hotfix) shipped nothing of develop's, so
- * the one before it is tried. With no match at all, `since..HEAD` stands.
+ * again. A commit on main that isn't a release (a hotfix) or changes no file shipped nothing of
+ * develop's, so the one before it is tried. With no match at all, `since..HEAD` stands.
+ * Known limits, which list shipped commits again: a squash-merged release that was retitled is
+ * stepped over, and so is a hotfix that was also committed on develop.
  * @param {string} since a tag or commit @param {string} cwd
  * @returns {string} '' when `since..HEAD` is already right
  */
@@ -256,25 +258,32 @@ function squashedFrom(since, cwd) {
   const onDevelop = new Set(develop);
   /** @param {string} ref */
   const resolve = (ref) => git(['rev-parse', ref], cwd).trim();
+  /** @param {string} ref @returns {Set<string>} the commits up to HEAD that contain ref */
+  const containing = (ref) =>
+    new Set(git(['rev-list', '--ancestry-path', `${ref}..HEAD`], cwd).split('\n'));
   let commit = resolve(`${since}^{commit}`);
   while (!onDevelop.has(commit)) {
-    const line = git(['rev-list', '--parents', '-n', '1', commit], cwd).trim();
-    const [, before = '', merged = ''] = line.split(' ');
+    const line = git(['log', '-n', '1', '--format=%P%x1f%s', commit], cwd).trim();
+    const [parents = '', subject = ''] = line.split('\x1f');
+    const [before = '', merged = ''] = parents.split(' ');
     // A merge commit of develop: `since..HEAD` already leaves out what it brought.
     if (!before || onDevelop.has(merged)) break;
     const released = resolve(`${commit}^{tree}`);
     const unchanged = resolve(`${before}^{tree}`);
-    const containing = git(['rev-list', '--ancestry-path', `${commit}..HEAD`], cwd).split('\n');
-    const after = new Set(containing);
-    let oldest = '';
-    for (const candidate of develop) {
-      if (after.has(candidate)) continue;
-      const tree = mergedTree(before, candidate, cwd);
-      if (tree === released) oldest = candidate;
-      // This one adds nothing to main, so neither does anything older.
-      else if (tree === unchanged) break;
+    if (isRelease(subject) && released !== unchanged) {
+      const shipped = containing(commit);
+      const synced = containing(before);
+      let oldest = '';
+      for (const candidate of develop) {
+        if (shipped.has(candidate)) continue;
+        const tree = mergedTree(before, candidate, cwd);
+        if (tree === released) oldest = candidate;
+        // Older than the sync of `before`, one that adds nothing to it ends the search. A newer
+        // one may only be reverting what is reapplied further back.
+        else if (tree === unchanged && !synced.has(candidate)) break;
+      }
+      if (oldest) return oldest;
     }
-    if (oldest) return oldest;
     commit = before;
   }
   return '';
