@@ -1855,6 +1855,486 @@
         "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/new-repo.mjs\" --name screen-compiler --platforms web,api"
       },
       "repo": "outside"
+    },
+    {
+      "id": "D4-27",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -j200"
+      },
+      "note": "a job id wins over the run id"
+    },
+    {
+      "id": "D4-28",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -j=200"
+      },
+      "note": "a job id, with ="
+    },
+    {
+      "id": "D4-29",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -dj 200"
+      },
+      "note": "a job id in a flag cluster"
+    },
+    {
+      "id": "D4-30",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "X=--job=200; gh run rerun 101 $X"
+      },
+      "note": "a run-time word may be a job"
+    },
+    {
+      "id": "D4-31",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo --job=200 | xargs gh run rerun 101"
+      },
+      "note": "xargs adds arguments at run time"
+    },
+    {
+      "id": "D4-32",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo 101 | xargs gh run rerun"
+      },
+      "note": "the id comes from xargs"
+    },
+    {
+      "id": "D4-33",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 100"
+      },
+      "note": "two run ids"
+    },
+    {
+      "id": "D4-34",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -R \"$REPO\""
+      },
+      "note": "a repo only known at run time"
+    },
+    {
+      "id": "D4-35",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 --repo"
+      },
+      "note": "no repo after the flag"
+    },
+    {
+      "id": "D4-36",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run -R o/r rerun 100"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-37",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run --repo=o/r rerun 100"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-38",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r run rerun 100"
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "D4-39",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh release -R o/r create v1"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-40",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh release --repo o/r delete v1"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-41",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh workflow -R o/r run release.yml"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-42",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -iXPOST repos/o/r/actions/runs/100/rerun"
+      },
+      "note": "the method in a flag cluster"
+    },
+    {
+      "id": "D4-43",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -if a=b repos/o/r/actions/runs/100/rerun"
+      },
+      "note": "a field in a flag cluster makes it a POST"
+    },
+    {
+      "id": "D4-44",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api repos/o/r/actions/runs/100/rer%75n -X POST"
+      },
+      "note": "a percent-encoded path"
+    },
+    {
+      "id": "D4-45",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api --input=body.json repos/o/r/actions/runs/100/rerun"
+      },
+      "note": "--input makes it a POST"
+    },
+    {
+      "id": "D4-46",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run -R o/r list --limit 3"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D4-47",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run -R o/r rerun 101 --failed"
+      },
+      "note": "CI, with the repo before the subcommand"
+    },
+    {
+      "id": "D4-48",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun -d 101 --repo=o/r 2>&1"
+      },
+      "note": "CI, with every allowed flag"
+    },
+    {
+      "id": "D4-49",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -i repos/o/r/actions/runs/100"
+      },
+      "note": "a read"
+    },
+    {
+      "id": "D4-50",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -iXGET repos/o/r/actions/runs/100"
+      },
+      "note": "a read, with the method in a cluster"
+    },
+    {
+      "id": "D1-28",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R o/r merge 5"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D1-29",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r pr merge 5"
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "D1-30",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R \"$REPO\" merge 7"
+      },
+      "note": "a repo only known at run time"
+    },
+    {
+      "id": "D1-31",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr merge 7 -R \"$REPO\""
+      },
+      "note": "a repo only known at run time"
+    },
+    {
+      "id": "D1-32",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r alias set m \"pr merge\""
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "D1-33",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r api -X PUT repos/o/r/pulls/5/merge"
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "D1-34",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -iXPUT repos/o/r/pulls/5/merge"
+      },
+      "note": "the method in a flag cluster"
+    },
+    {
+      "id": "D1-35",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X PUT repos/o/r/pulls/5/mer%67e"
+      },
+      "note": "a percent-encoded path"
+    },
+    {
+      "id": "D1-36",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X PUT \"repos/o/r/pulls/5/merge#x\""
+      },
+      "note": "a fragment is not sent"
+    },
+    {
+      "id": "D1-37",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api --input=body.json repos/o/r/merges"
+      },
+      "note": "--input makes it a POST"
+    },
+    {
+      "id": "D1-38",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R o/r view 5"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D1-39",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R o/r merge 7 --squash"
+      },
+      "note": "into develop, repo before the subcommand"
+    },
+    {
+      "id": "D1-40",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r pr merge 7 --squash"
+      },
+      "note": "into develop, repo before the group"
+    },
+    {
+      "id": "D1-41",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr --help"
+      },
+      "note": "help changes nothing"
+    },
+    {
+      "id": "D3-24",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh secret -R o/r set X"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D3-25",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r secret set X"
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "D3-26",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh repo -R o/r delete"
+      },
+      "note": "repo flag before the subcommand"
+    },
+    {
+      "id": "D3-27",
+      "rule": "D3",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X POST repos/o/r/pulls/%zz"
+      },
+      "note": "a path that does not decode"
+    },
+    {
+      "id": "D3-28",
+      "rule": "D3",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api \"repos/o/r/contents/a%20b\""
+      },
+      "note": "a read of an encoded path"
+    },
+    {
+      "id": "D8-43",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r auth token"
+      },
+      "note": "repo flag before the group"
+    },
+    {
+      "id": "FC-11",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh --frob x run rerun 100"
+      },
+      "note": "an unknown flag before the group may take a value"
+    },
+    {
+      "id": "FC-12",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run --frob x rerun 100"
+      },
+      "note": "an unknown flag before the subcommand"
+    },
+    {
+      "id": "FC-13",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr --frob x merge 5"
+      },
+      "note": "an unknown flag before the subcommand"
+    },
+    {
+      "id": "D3-29",
+      "rule": "D3",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api \"repos/o/r/commits/$(git log -1 --format=%H)\""
+      },
+      "note": "a read whose run-time part has a % in it"
     }
   ]
 }

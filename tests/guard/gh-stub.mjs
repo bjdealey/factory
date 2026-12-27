@@ -6,6 +6,7 @@
 //   gh api repos/<owner>/<repo>/actions/runs/<id> --jq ".name, .path"
 //   gh pr view [<selector>] … --json baseRefName --jq .baseRefName
 // GH_STUB_NO_GRAPHQL=1 refuses gh pr view the way a cloud session does.
+// GH_STUB_DELAY_MS makes every answer that slow.
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
@@ -31,6 +32,9 @@ const RUNS = {
   104: ['ci', ''],
   105: ['', '.github/workflows/ci.yml'],
 };
+
+const delay = Number(process.env.GH_STUB_DELAY_MS) || 0;
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
 
 const args = process.argv.slice(2);
 const selector = args[2] && !args[2].startsWith('-') ? args[2] : '';

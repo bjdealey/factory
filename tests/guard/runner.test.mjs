@@ -9,6 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
+import {
+  BUDGET_MS,
+  lookupBudget,
+  prBase,
+  runWorkflow,
+} from '../../plugins/factory/guard/lib/gh-lookup.mjs';
 
 const GUARD = fileURLToPath(new URL('../../plugins/factory/guard/guard.mjs', import.meta.url));
 const STUB = fileURLToPath(new URL('./gh-stub.mjs', import.meta.url));
@@ -261,7 +267,8 @@ describe('guard looking up the run to re-run (factory#37)', () => {
 
   it('says why it cannot tell: no run id, an unreadable repo, half an answer or a 404', async () => {
     for (const [command, why] of /** @type {[string, RegExp][]} */ ([
-      ['gh run rerun 101/../101', /that isn't a run id/],
+      ['gh run rerun 101/../101', /a rerun takes one run id/],
+      ['gh run rerun 101 -j200', /a rerun takes one run id/],
       ['gh run rerun 101 -R not-a-repo', /the repo couldn't be read/],
       ['gh run rerun 101 -R ghe.example.com/o/r', /the repo couldn't be read/],
       ['gh run rerun 104', /gh didn't give both the workflow's name and its file/],
@@ -273,6 +280,78 @@ describe('guard looking up the run to re-run (factory#37)', () => {
       assert.match(r.stderr, /^blocked: D4: couldn't confirm run /, command);
       assert.match(r.stderr, why, command);
     }
+  });
+});
+
+describe('guard with no checkout to find the repo in', () => {
+  it('says so when it blocks a re-run', async () => {
+    const dir = repoDir('outside');
+    const r = await runGuard(
+      { cwd: dir, tool_name: 'Bash', tool_input: { command: 'gh run rerun 101' } },
+      dir,
+    );
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /^blocked: D4: .*not a git repository/);
+  });
+});
+
+describe('guard time budget for gh lookups: a hook that times out allows the call', () => {
+  const where = () => ({
+    cwd: repoDir('feature'),
+    repo: 'o/r',
+    env: { ...process.env, FACTORY_GH_BIN: STUB },
+  });
+
+  it('is one budget per guard call: a chain that would outlast it is denied', async () => {
+    const slow = { FACTORY_LOOKUP_BUDGET_MS: '2000', GH_STUB_DELAY_MS: '250' };
+    for (const [command, rule] of [
+      [`${'gh run rerun 101; '.repeat(20)}gh run rerun 100`, 'D4'],
+      [`${'gh pr merge 7; '.repeat(20)}gh pr merge 5`, 'D1'],
+    ]) {
+      const dir = repoDir('feature');
+      const r = await runGuard({ cwd: dir, tool_name: 'Bash', tool_input: { command } }, dir, slow);
+      assert.equal(r.code, 2, command);
+      assert.equal(r.stderr.split(': ')[1], rule, r.stderr);
+      assert.match(r.stderr, /no time left for another gh lookup|gh timed out/);
+    }
+  });
+
+  it('lets an ordinary chain through', async () => {
+    const dir = repoDir('feature');
+    const command = 'gh pr merge 7 && gh run rerun 101 --failed && gh pr merge 8';
+    const r = await runGuard({ cwd: dir, tool_name: 'Bash', tool_input: { command } }, dir);
+    assert.equal(r.code, 0, r.stderr);
+  });
+
+  it('stops both kinds of lookup once it is spent, and cuts off one that outlasts it', () => {
+    let time = 0;
+    const left = lookupBudget({}, () => time);
+    assert.deepEqual(runWorkflow('101', { ...where(), left }), {
+      ok: true,
+      value: 'ci\n.github/workflows/ci.yml',
+    });
+    time = BUDGET_MS - 1;
+    assert.deepEqual(runWorkflow('101', { ...where(), left }), {
+      ok: false,
+      error: 'gh timed out',
+    });
+    time = BUDGET_MS;
+    for (const lookup of [
+      runWorkflow('101', { ...where(), left }),
+      prBase('7', { ...where(), left }),
+      prBase('feat/12-thing', { ...where(), left }),
+    ]) {
+      assert.equal(lookup.ok, false);
+      assert.match(lookup.ok ? '' : lookup.error, /no time left/);
+    }
+  });
+
+  it('can be shortened from the environment, never lengthened', () => {
+    const left = (/** @type {string} */ ms) =>
+      lookupBudget({ FACTORY_LOOKUP_BUDGET_MS: ms }, () => 0)();
+    assert.equal(left('500'), 500);
+    assert.equal(left('60000'), BUDGET_MS);
+    assert.equal(left('lots'), BUDGET_MS);
   });
 });
 
