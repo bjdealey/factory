@@ -269,8 +269,8 @@ describe('guard looking up the run to re-run (factory#37)', () => {
     for (const [command, why] of /** @type {[string, RegExp][]} */ ([
       ['gh run rerun 101/../101', /a rerun takes one run id/],
       ['gh run rerun 101 -j200', /a rerun takes one run id/],
-      ['gh run rerun 101 -R not-a-repo', /the repo couldn't be read/],
-      ['gh run rerun 101 -R ghe.example.com/o/r', /the repo couldn't be read/],
+      ['gh run rerun 101 -R not-a-repo', /a rerun takes one run id/],
+      ['gh run rerun 101 -R ghe.example.com/o/r', /a rerun takes one run id/],
       ['gh run rerun 104', /gh didn't give both the workflow's name and its file/],
       ['gh run rerun 105', /gh didn't give both the workflow's name and its file/],
       ['gh run rerun 101 -R other/repo', /HTTP 404/],
@@ -343,6 +343,17 @@ describe('guard time budget for gh lookups: a hook that times out allows the cal
     ]) {
       assert.equal(lookup.ok, false);
       assert.match(lookup.ok ? '' : lookup.error, /no time left/);
+    }
+  });
+
+  it('never builds an endpoint from a run id or a repo it cannot read', () => {
+    for (const [id, repo, why] of /** @type {[string, string, RegExp][]} */ ([
+      ['101/../101', 'o/r', /isn't a run id/],
+      ['101', 'ghe.example.com/o/r', /repo couldn't be read/],
+      ['101', '{o/r,x}', /repo couldn't be read/],
+    ])) {
+      const lookup = runWorkflow(id, { ...where(), repo, left: () => 5000 });
+      assert.match(lookup.ok ? '' : lookup.error, why, `${id} ${repo}`);
     }
   });
 

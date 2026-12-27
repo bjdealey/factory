@@ -11,7 +11,8 @@
  * @typedef {object} Word
  * @property {string} text        the word with quotes and escapes removed
  * @property {string} raw         the word as written
- * @property {boolean} dynamic    part of it is only known at run time ($VAR, $(…), %VAR%, …)
+ * @property {boolean} dynamic    part of it is only known at run time ($VAR, $(…), %VAR%, …),
+ *                                   or it is several words (bash's `{a,b}` and `{1..3}`)
  * @property {boolean} quoted
  * @property {Substitution[]} subs  command substitutions inside the word
  */
@@ -139,6 +140,23 @@ function parseInto(src, dialect, depth, via, out) {
 }
 
 /**
+ * Whether bash would make several words of one: `{a,b}` or `{1..3}`. Not `{}` or `{owner}`.
+ * @param {string} bare  the word's unquoted characters, in place
+ */
+function expandsBraces(bare) {
+  if (/\{(-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(\.\.-?\d+)?\}/.test(bare)) return true;
+  /** @type {boolean[]} for each open brace, whether it has had a comma */
+  const open = [];
+  for (let k = 0; k < bare.length; k++) {
+    if (bare[k] === '{') open.push(false);
+    else if (bare[k] === ',' && open.length) open[open.length - 1] = true;
+    // Inside a word, bash reads the `}` of a `{}` as text, so `x{},y}` still expands.
+    else if (bare[k] === '}' && !(k > 1 && bare[k - 1] === '{') && open.pop()) return true;
+  }
+  return false;
+}
+
+/**
  * Tokenises `src` into simple commands. Commands inside substitutions, subshells and
  * PowerShell script blocks are parsed straight into `out`.
  * @param {string} src
@@ -158,7 +176,8 @@ function scan(src, dialect, depth, via, out) {
   /** @param {boolean} pipeIn @returns {RawCommand} */
   const fresh = (pipeIn) => ({ words: [], redirects: [], heredoc: null, pipeIn });
   let cmd = fresh(false);
-  /** @type {(Word & { start: number }) | null} */
+  // `bare` keeps the unquoted characters in their places, to find brace expansions.
+  /** @type {(Word & { start: number, bare: string }) | null} */
   let word = null;
   /** @type {string | null} */
   let pendingOp = null;
@@ -170,10 +189,16 @@ function scan(src, dialect, depth, via, out) {
   /** @param {string} inner */
   const sub = (inner) => parseInto(inner, dialect, depth + 1, via, out);
   const cur = () =>
-    (word ??= { text: '', raw: '', dynamic: false, quoted: false, subs: [], start: i });
+    (word ??= { text: '', raw: '', dynamic: false, quoted: false, subs: [], start: i, bare: '' });
   /** @param {string} s */
   const add = (s) => {
     cur().text += s;
+  };
+  /** @param {string} c  a character written without quotes or escapes */
+  const addBare = (c) => {
+    const w = cur();
+    w.bare = w.bare.padEnd(w.text.length, '_') + c;
+    add(c);
   };
   /** @param {string} s @param {string} [inner] */
   const addDynamic = (s, inner) => {
@@ -185,9 +210,10 @@ function scan(src, dialect, depth, via, out) {
 
   function endWord() {
     if (!word) return;
-    const { start, ...rest } = word;
+    const { start, bare, ...rest } = word;
     /** @type {Word} */
     const done = { ...rest, raw: src.slice(start, i) };
+    if (bash && expandsBraces(bare)) done.dynamic = true;
     word = null;
     if (pendingOp === '<<' || pendingOp === '<<-') {
       heredocs.push({ delim: done.text, strip: pendingOp === '<<-', raw: cmd });
@@ -583,7 +609,7 @@ function scan(src, dialect, depth, via, out) {
     }
     if (c === '(') {
       if (bash && word !== null) {
-        add(c);
+        addBare(c);
         i++;
         continue;
       }
@@ -651,7 +677,7 @@ function scan(src, dialect, depth, via, out) {
       continue;
     }
 
-    add(c);
+    addBare(c);
     i++;
   }
   endCommand(false);

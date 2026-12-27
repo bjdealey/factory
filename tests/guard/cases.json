@@ -2117,16 +2117,6 @@
       "note": "repo flag before the group"
     },
     {
-      "id": "D1-30",
-      "rule": "D1",
-      "expect": "deny",
-      "tool": "Bash",
-      "input": {
-        "command": "gh pr -R \"$REPO\" merge 7"
-      },
-      "note": "a repo only known at run time"
-    },
-    {
       "id": "D1-31",
       "rule": "D1",
       "expect": "deny",
@@ -2335,6 +2325,366 @@
         "command": "gh api \"repos/o/r/commits/$(git log -1 --format=%H)\""
       },
       "note": "a read whose run-time part has a % in it"
+    },
+    {
+      "id": "FC-14",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R \"$REPO\" merge 7"
+      },
+      "note": "a repo only known at run time, ahead of the subcommand"
+    },
+    {
+      "id": "FC-15",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "X=\"o/r pr merge\"; gh -R $X 5"
+      },
+      "note": "the repo variable carries the group and subcommand"
+    },
+    {
+      "id": "FC-16",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "X=\"o/r run rerun\"; gh -R $X 100"
+      },
+      "note": "the repo variable carries the group and subcommand"
+    },
+    {
+      "id": "FC-17",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr -R $X 5"
+      },
+      "note": "the repo variable carries the subcommand"
+    },
+    {
+      "id": "FC-18",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R $(echo o/r pr merge) 5"
+      },
+      "note": "a substitution carries the subcommand"
+    },
+    {
+      "id": "FC-19",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R o/r -R $X run rerun 101"
+      },
+      "note": "a later repo variable may carry a job"
+    },
+    {
+      "id": "FC-20",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh -R$X 5"
+      },
+      "note": "the attached form"
+    },
+    {
+      "id": "FC-21",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh --repo=$X 100"
+      },
+      "note": "the attached long form"
+    },
+    {
+      "id": "FC-22",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh secret -R $X"
+      },
+      "note": "every guarded group"
+    },
+    {
+      "id": "FC-23",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh {pr,merge} 5"
+      },
+      "note": "braces make several words"
+    },
+    {
+      "id": "FC-24",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo pr merge 5 | xargs gh"
+      },
+      "note": "the group and subcommand come from xargs"
+    },
+    {
+      "id": "FC-25",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo merge 5 | xargs gh pr"
+      },
+      "note": "the subcommand comes from xargs"
+    },
+    {
+      "id": "FC-26",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo rerun 100 | xargs gh run"
+      },
+      "note": "the subcommand comes from xargs"
+    },
+    {
+      "id": "D1-42",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr merge -R {o/r,5}"
+      },
+      "note": "braces make the repo only known at run time"
+    },
+    {
+      "id": "D1-43",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh \"\" pr merge 5"
+      },
+      "note": "an empty word is not the group"
+    },
+    {
+      "id": "D1-44",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh pr \"\" merge 5"
+      },
+      "note": "an empty word is not the subcommand"
+    },
+    {
+      "id": "D1-45",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh \"\" api -X PUT repos/o/r/pulls/5/merge"
+      },
+      "note": "an empty word is not the group"
+    },
+    {
+      "id": "D1-46",
+      "rule": "D1",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X PUT repos/o/r/pulls/5%2F6/merge"
+      },
+      "note": "decoding must not loosen the match"
+    },
+    {
+      "id": "D1-47",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh browse --branch release"
+      },
+      "note": "a flag after an unguarded group"
+    },
+    {
+      "id": "D1-48",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh status --org api"
+      },
+      "note": "a flag after an unguarded group"
+    },
+    {
+      "id": "D1-49",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "echo 101 | xargs gh run view"
+      },
+      "note": "the subcommand is written out"
+    },
+    {
+      "id": "D1-50",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api repos/{owner}/{repo}/pulls"
+      },
+      "note": "placeholders are not a brace expansion"
+    },
+    {
+      "id": "D1-51",
+      "rule": "D1",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api repos/o/r/pulls --jq '{a,b}'"
+      },
+      "note": "quoted braces"
+    },
+    {
+      "id": "D2-31",
+      "rule": "D2",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "git push origin {main,x}"
+      },
+      "note": "braces make several branches"
+    },
+    {
+      "id": "D2-32",
+      "rule": "D2",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "git diff HEAD@{1}"
+      },
+      "note": "not a brace expansion"
+    },
+    {
+      "id": "D3-30",
+      "rule": "D3",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X POST repos/{owner}/{repo}/issues -f title=x"
+      },
+      "note": "a write with placeholders"
+    },
+    {
+      "id": "D4-51",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -R o/r -R {o/r,--job=200}"
+      },
+      "note": "braces smuggle a job"
+    },
+    {
+      "id": "D4-52",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun {101,-j200}"
+      },
+      "note": "braces smuggle a job"
+    },
+    {
+      "id": "D4-53",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run -R o/r rerun 101 -R o/x"
+      },
+      "note": "two repo flags"
+    },
+    {
+      "id": "D4-54",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -R o/r -R o/r"
+      },
+      "note": "two repo flags, even the same"
+    },
+    {
+      "id": "D4-55",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -R o/r/x"
+      },
+      "note": "not owner/name"
+    },
+    {
+      "id": "D4-56",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -Rbad"
+      },
+      "note": "not owner/name"
+    },
+    {
+      "id": "D4-57",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh '' run rerun 100"
+      },
+      "note": "an empty word is not the group"
+    },
+    {
+      "id": "D4-58",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X POST repos/o/r/actions/runs/1%2F2/rerun"
+      },
+      "note": "decoding must not loosen the match"
+    },
+    {
+      "id": "D4-59",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gh api -X POST repos/o/r/actions/workflows/release%2Fx/dispatches"
+      },
+      "note": "decoding must not loosen the match"
+    },
+    {
+      "id": "D4-60",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gh run rerun 101 -R=github.com/o/r"
+      },
+      "note": "CI, repo in the short attached form"
     }
   ]
 }

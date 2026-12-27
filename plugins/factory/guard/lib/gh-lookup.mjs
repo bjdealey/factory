@@ -76,6 +76,9 @@ function runGh(args, cwd, env, left) {
   return value ? { ok: true, value } : { ok: false, error: 'gh returned nothing' };
 }
 
+/** `owner/name`, or with github.com in front: the only repos a REST path is built from. */
+export const REPO = /^(?:github\.com\/)?([\w.-]+)\/([\w.-]+)$/;
+
 /**
  * The `repos/<owner>/<name>` that starts a REST path. With no repo named, gh fills {owner} and
  * {repo} in from the checkout. Null for a repo it can't read, or one on another host.
@@ -84,7 +87,7 @@ function runGh(args, cwd, env, left) {
  */
 function repoPath(repo) {
   if (!repo) return 'repos/{owner}/{repo}';
-  const named = /^(?:github\.com\/)?([\w.-]+)\/([\w.-]+)$/.exec(repo);
+  const named = REPO.exec(repo);
   return named ? `repos/${named[1]}/${named[2]}` : null;
 }
 

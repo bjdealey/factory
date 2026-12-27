@@ -3,6 +3,7 @@
 // and returns allow, or deny with the rule id and a one-line reason for Claude. Everything here
 // is pure apart from the lookups in `ctx`. Any tool without a rule is allowed.
 import { resolve } from 'node:path';
+import { REPO } from './gh-lookup.mjs';
 import { argv, parseCommand, programName } from './shell.mjs';
 
 /** @typedef {import('./shell.mjs').Command} Command */
@@ -64,7 +65,8 @@ const MSG = {
   /** @param {string} run @param {string} why */
   runUnknown: (run, why) =>
     `couldn't confirm run ${run} isn't a release run (${why}) — check it with gh run view, then rerun it by its id.`,
-  rerunArgs: 'a rerun takes one run id, with only --failed, --debug and --repo, all written out',
+  rerunArgs:
+    'a rerun takes one run id, with only --failed, --debug and one --repo owner/name, all written out',
   rerunApi: 'rerunning through the API skips the release-run check — use gh run rerun <run-id>.',
   /** @param {string} verb */
   railwayEnv: (verb) =>
@@ -451,23 +453,32 @@ function userOnlyScript(cmd, prog) {
 }
 
 /**
- * gh's group and subcommand, wherever -R/--repo and its value sit around them. `flagged` means
- * some other flag came first, which may have taken the next word as its value. `gh api` has no
- * subcommand: what follows it is its own.
+ * gh's group and subcommand, wherever -R/--repo and its value sit around them; empty words are
+ * passed over. `runtime`: a word up to the subcommand, a repo value included, is only known at
+ * run time, so it may stand for several. `flagged`: another flag may have taken one of them as
+ * its value. `gh api` has no subcommand: what follows it is its own.
  * @param {Command} cmd
  */
 function ghCommand(cmd) {
   const w = cmd.words;
   /** @type {{ word: Word, next: number }[]} */
   const found = [];
+  let runtime = false;
   let flagged = false;
   for (let k = 1; k < w.length && found.length < 2 && found[0]?.word.text !== 'api'; k++) {
     const t = w[k].text;
-    if (t === '-R' || t === '--repo') k++;
-    else if (!t.startsWith('-')) found.push({ word: w[k], next: k + 1 });
-    else flagged ||= !/^(-R.|--repo=|-h$|--help$)/.test(t);
+    runtime ||= w[k].dynamic;
+    if (t === '-R' || t === '--repo') {
+      k++;
+      runtime ||= Boolean(w[k]?.dynamic);
+    } else if (!t.startsWith('-')) {
+      if (t) found.push({ word: w[k], next: k + 1 });
+    } else if (!/^(-R.|--repo=|-h$|--help$)/.test(t)) {
+      // After a group the rules don't judge, a flag changes nothing.
+      flagged ||= !found.length || GUARDED_GH.has(found[0].word.text);
+    }
   }
-  return { group: found[0], sub: found[1], flagged };
+  return { group: found[0], sub: found[1], runtime, flagged };
 }
 
 /**
@@ -486,8 +497,10 @@ function hiddenSubcommand(cmd, prog) {
   if (!['gh', 'git', 'railway', 'eas'].includes(prog)) return null;
   const unknown = `${prog}'s subcommand is only known at run time`;
   if (prog === 'gh') {
-    const { group, sub, flagged } = ghCommand(cmd);
-    if (group?.word.dynamic || sub?.word.dynamic) return unknown;
+    const { group, sub, runtime, flagged } = ghCommand(cmd);
+    if (runtime) return unknown;
+    if (cmd.incomplete && (!group || (!sub && group.word.text !== 'api')))
+      return "gh's subcommand comes from xargs";
     return flagged && w.some((x) => GUARDED_GH.has(x.text))
       ? "a flag before gh's subcommand may hide it"
       : null;
@@ -658,7 +671,7 @@ function destination(spec, current) {
       if (!branch) return null;
       text = text.split(s.raw).join(branch);
     }
-    if (/[$%`]/.test(text)) return null;
+    if (/[$%`{]/.test(text)) return null;
   }
   text = text.replace(/^\+/, '');
   const colon = text.indexOf(':');
@@ -713,7 +726,7 @@ function checkGh(cmd, a, cwd, ctx) {
     case 'workflow':
       return sub === 'run' ? checkWorkflowRun(cmd, after) : ALLOW;
     case 'run':
-      return sub === 'rerun' ? checkRerun(cmd, after, cwd, repo, ctx) : ALLOW;
+      return sub === 'rerun' ? checkRerun(cmd, found, cwd, ctx) : ALLOW;
     case 'release':
       return ['create', 'edit', 'delete', 'upload', 'delete-asset'].includes(sub)
         ? deny('D4', MSG.release)
@@ -833,17 +846,21 @@ function checkApi(cmd, start) {
   const m = method !== null ? method.toUpperCase() : fields.length || input ? 'POST' : 'GET';
   const write = methodDynamic || !['GET', 'HEAD'].includes(m);
   // A path known only at run time needn't decode: writing to it is denied below anyway.
-  const path =
-    decoded(endpoint.text.replace(/[?#][\s\S]*$/, '')) ?? (endpoint.dynamic ? endpoint.text : null);
-  if (path === null) return deny('D3', MSG.endpointUnknown);
-  const ep = path
-    .toLowerCase()
-    .replace(/^https?:\/\/[^/]+\//, '')
-    .replace(/^\//, '');
+  const written = endpoint.text;
+  const read = decoded(written.replace(/[?#][\s\S]*$/, '')) ?? (endpoint.dynamic ? written : null);
+  if (read === null) return deny('D3', MSG.endpointUnknown);
+  // Judged both as written and as GitHub decodes it, so decoding only ever adds a match.
+  const paths = [written.replace(/\?[\s\S]*$/, ''), read].map((p) =>
+    p
+      .toLowerCase()
+      .replace(/^https?:\/\/[^/]+\//, '')
+      .replace(/^\//, ''),
+  );
+  const at = (/** @type {RegExp} */ re) => paths.some((p) => re.test(p));
   /** @param {string} name */
   const field = (name) => fields.find((f) => f.word.text.startsWith(`${name}=`));
 
-  if (ep === 'graphql') {
+  if (paths.includes('graphql')) {
     if (input) return deny('D3', MSG.queryUnknown);
     const q = field('query');
     if (!q) return ALLOW;
@@ -866,26 +883,28 @@ function checkApi(cmd, start) {
   }
   if (!write) return ALLOW;
   if (endpoint.dynamic) return deny('D3', MSG.endpointUnknown);
-  if (/\/pulls\/[^/]+\/merge$/.test(ep) || /\/merges$/.test(ep)) return deny('D1', MSG.apiMerge);
-  if (/\/git\/refs\/heads\/main$/.test(ep)) return deny('D2', MSG.apiMain);
+  if (at(/\/pulls\/[^/]+\/merge$/) || at(/\/merges$/)) return deny('D1', MSG.apiMerge);
+  if (at(/\/git\/refs\/heads\/main$/)) return deny('D2', MSG.apiMain);
   if (
-    /\/git\/refs\/heads\/develop$/.test(ep) &&
+    at(/\/git\/refs\/heads\/develop$/) &&
     (m === 'DELETE' || field('force')?.word.text === 'force=true')
   ) {
     return deny('D2', MSG.forceShared);
   }
-  if (/\/contents\//.test(ep)) {
+  if (at(/\/contents\//)) {
     const b = field('branch');
     if (!b || b.word.dynamic || b.word.text.slice(7) === 'main') return deny('D2', MSG.apiMain);
   }
-  if (D3_PATHS.some((re) => re.test(ep)) || (/^repos\/[^/]+\/[^/]+\/?$/.test(ep) && m !== 'POST')) {
-    return deny('D3', ep.includes('/secrets') ? MSG.secretWrite : MSG.protection);
+  if (D3_PATHS.some(at) || (at(/^repos\/[^/]+\/[^/]+\/?$/) && m !== 'POST')) {
+    return deny('D3', at(/\/secrets/) ? MSG.secretWrite : MSG.protection);
   }
-  if (/\/releases(\/|$)/.test(ep)) return deny('D4', MSG.release);
-  const dispatch = /\/actions\/workflows\/([^/]+)\/dispatches$/.exec(ep);
-  if (dispatch && (dispatch[1].includes('release') || /^\d+$/.test(dispatch[1])))
-    return deny('D4', MSG.releaseWorkflow);
-  if (/\/actions\/(runs|jobs)\/[^/]+\/rerun/.test(ep)) return deny('D4', MSG.rerunApi);
+  if (at(/\/releases(\/|$)/)) return deny('D4', MSG.release);
+  const release = paths.some((p) => {
+    const dispatch = /\/actions\/workflows\/([^/]+)\/dispatches$/.exec(p);
+    return dispatch && (dispatch[1].includes('release') || /^\d+$/.test(dispatch[1]));
+  });
+  if (release) return deny('D4', MSG.releaseWorkflow);
+  if (at(/\/actions\/(runs|jobs)\/[^/]+\/rerun/)) return deny('D4', MSG.rerunApi);
   return ALLOW;
 }
 
@@ -913,29 +932,36 @@ function checkWorkflowRun(cmd, start) {
 /**
  * A rerun is judged by the workflow of the run it names, so it may name nothing else: gh also
  * takes a job (`-j`), which wins over the run id. Allowed: one literal run id, --failed,
- * -d/--debug and a literal repo.
+ * -d/--debug and at most one literal -R/--repo, as owner/name.
  * @param {Command} cmd
- * @param {number} start
+ * @param {ReturnType<typeof ghCommand>} found
  * @param {string | null} cwd
- * @param {string | null} repo
  * @param {Context} ctx
  * @returns {Verdict}
  */
-function checkRerun(cmd, start, cwd, repo, ctx) {
-  let plain = !cmd.incomplete && !optionWord(cmd, ['-R', '--repo'])?.dynamic;
+function checkRerun(cmd, found, cwd, ctx) {
+  const skip = [found.group, found.sub].map((x) => (x ? x.next - 1 : 0));
+  let plain = !cmd.incomplete;
   /** @type {string[]} */
   const ids = [];
-  for (let k = start; k < cmd.words.length; k++) {
+  /** @type {string[]} */
+  const repos = [];
+  for (let k = 1; k < cmd.words.length; k++) {
+    if (skip.includes(k)) continue;
     const { text, dynamic } = cmd.words[k];
+    const attached = /^(?:--repo=|-R=?)(.+)$/.exec(text);
     if (dynamic) plain = false;
-    else if (/^\d+$/.test(text)) ids.push(text);
-    else if (text === '-R' || text === '--repo') {
+    if (text === '-R' || text === '--repo') {
       const value = cmd.words[++k];
-      if (!value || value.dynamic) plain = false;
-    } else if (!/^(--failed|--debug|-d|--repo=.+|-R.+)$/.test(text)) plain = false;
+      if (value?.dynamic) plain = false;
+      repos.push(value?.text ?? '');
+    } else if (attached) repos.push(attached[1]);
+    else if (/^\d+$/.test(text)) ids.push(text);
+    else if (!/^(--failed|--debug|-d)$/.test(text)) plain = false;
   }
   const [id] = ids;
-  if (!plain || ids.length !== 1)
+  const [repo = null] = repos;
+  if (!plain || ids.length !== 1 || repos.length > 1 || (repo !== null && !REPO.test(repo)))
     return deny('D4', MSG.runUnknown(id ?? '(none given)', MSG.rerunArgs));
   if (cwd === null) return deny('D4', MSG.runUnknown(id, "the folder isn't known"));
   const run = ctx.runWorkflow(id, { cwd, repo });
