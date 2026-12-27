@@ -1,5 +1,5 @@
 {
-  "about": "Guard cases (T14–T17). Each runs guard.mjs as a PreToolUse hook. 'repo' picks the folder the call runs in (runner.test.mjs builds them): feature (on feat/12-thing, stage build), release (on release/v1, whose PR targets main), main (on main), develop (on develop), define (stage define), outside (not a repo). {repo} and {home} are replaced by real paths. The gh stub (gh-stub.mjs) says PRs 5, 41 and pull/9 target main, PRs 7, 8 and 12 target develop, run 100 is release.yml and run 101 is ci.yml. Never weaken a case to make a guard change pass; ask before turning a deny into an allow.",
+  "about": "Guard cases (T14–T17). Each runs guard.mjs as a PreToolUse hook. 'repo' picks the folder the call runs in (runner.test.mjs builds them): feature (on feat/12-thing, stage build), release (on release/v1, whose PR targets main), main (on main), develop (on develop), define (stage define), outside (not a repo). {repo} and {home} are replaced by real paths. The gh stub (gh-stub.mjs) says PRs 5, 41 and pull/9 target main, PRs 7, 8 and 12 target develop, and in repo o/r run 100 is release.yml, 101 is ci.yml, 102 is release.yml under another name, 103 is named Release in another file, and 104 and 105 come back without a file or a name. Never weaken a case to make a guard change pass; ask before turning a deny into an allow.",
   "cases": [
     {
       "id": "D1-01",
@@ -759,6 +759,63 @@
       "expect": "allow",
       "tool": "Bash",
       "input": { "command": "gh run watch 100 --exit-status" }
+    },
+    {
+      "id": "D4-20",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 102" },
+      "note": "release.yml under another display name"
+    },
+    {
+      "id": "D4-21",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 103 --failed" },
+      "note": "named Release, whatever its file is called"
+    },
+    {
+      "id": "D4-22",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 104" },
+      "note": "no file in the answer: fail closed"
+    },
+    {
+      "id": "D4-23",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 105" },
+      "note": "no name in the answer: fail closed"
+    },
+    {
+      "id": "D4-24",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 101 -R not-a-repo" },
+      "note": "a repo the guard cannot read"
+    },
+    {
+      "id": "D4-25",
+      "rule": "D4",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "gh run rerun 101 -R o/r" },
+      "note": "CI, with the repo named"
+    },
+    {
+      "id": "D4-26",
+      "rule": "D4",
+      "expect": "deny",
+      "tool": "Bash",
+      "repo": "outside",
+      "input": { "command": "gh run rerun 101" },
+      "note": "no checkout and no --repo: the repo is unknown"
     },
 
     {

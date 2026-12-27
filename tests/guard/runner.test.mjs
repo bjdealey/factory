@@ -235,6 +235,47 @@ describe('guard in a cloud session, where gh pr view is refused (CP8)', () => {
   });
 });
 
+describe('guard looking up the run to re-run (factory#37)', () => {
+  /** @param {string} command */
+  const call = (command) =>
+    runGuard(
+      {
+        hook_event_name: 'PreToolUse',
+        cwd: repoDir('feature'),
+        tool_name: 'Bash',
+        tool_input: { command },
+      },
+      repoDir('feature'),
+      { GH_STUB_NO_GRAPHQL: '1' },
+    );
+
+  it('works over REST in a cloud session: a CI run re-runs, a release run does not', async () => {
+    for (const command of ['gh run rerun 101', 'gh run rerun 101 -R github.com/o/r']) {
+      const r = await call(command);
+      assert.equal(r.code, 0, `${command}: ${r.stderr}`);
+    }
+    const release = await call('gh run rerun 100 --repo o/r');
+    assert.equal(release.code, 2);
+    assert.match(release.stderr, /^blocked: D4: the release workflow runs only after Gate 2/);
+  });
+
+  it('says why it cannot tell: no run id, an unreadable repo, half an answer or a 404', async () => {
+    for (const [command, why] of /** @type {[string, RegExp][]} */ ([
+      ['gh run rerun 101/../101', /that isn't a run id/],
+      ['gh run rerun 101 -R not-a-repo', /the repo couldn't be read/],
+      ['gh run rerun 101 -R ghe.example.com/o/r', /the repo couldn't be read/],
+      ['gh run rerun 104', /gh didn't give both the workflow's name and its file/],
+      ['gh run rerun 105', /gh didn't give both the workflow's name and its file/],
+      ['gh run rerun 101 -R other/repo', /HTTP 404/],
+    ])) {
+      const r = await call(command);
+      assert.equal(r.code, 2, command);
+      assert.match(r.stderr, /^blocked: D4: couldn't confirm run /, command);
+      assert.match(r.stderr, why, command);
+    }
+  });
+});
+
 describe('guard input handling', () => {
   it('blocks when the hook input is not JSON', async () => {
     const r = await runGuard(/** @type {any} */ ('not json'), repoDir('feature'));

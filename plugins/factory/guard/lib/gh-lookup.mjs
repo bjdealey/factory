@@ -47,6 +47,18 @@ function runGh(args, cwd, env) {
 }
 
 /**
+ * The `repos/<owner>/<name>` that starts a REST path. With no repo named, gh fills {owner} and
+ * {repo} in from the checkout. Null for a repo it can't read, or one on another host.
+ * @param {string | null} repo
+ * @returns {string | null}
+ */
+function repoPath(repo) {
+  if (!repo) return 'repos/{owner}/{repo}';
+  const named = /^(?:github\.com\/)?([\w.-]+)\/([\w.-]+)$/.exec(repo);
+  return named ? `repos/${named[1]}/${named[2]}` : null;
+}
+
+/**
  * The REST endpoint for a PR named by number or by URL, or null when only `gh pr view` can find
  * it (a branch, the current branch's PR, or a repo on another host).
  * @param {string | null} selector
@@ -61,9 +73,8 @@ export function prEndpoint(selector, repo) {
   if (url) return `repos/${url[1]}/${url[2]}/pulls/${url[3]}`;
   const number = /^\d+$/.exec(selector);
   if (!number) return null;
-  if (!repo) return `repos/{owner}/{repo}/pulls/${selector}`; // gh fills these in from the checkout
-  const named = /^(?:github\.com\/)?([\w.-]+)\/([\w.-]+)$/.exec(repo);
-  return named ? `repos/${named[1]}/${named[2]}/pulls/${selector}` : null;
+  const base = repoPath(repo);
+  return base ? `${base}/pulls/${selector}` : null;
 }
 
 /**
@@ -86,14 +97,19 @@ export function prBase(selector, { cwd, repo, env = process.env }) {
 }
 
 /**
- * The workflow name and file of a run, e.g. `release .github/workflows/release.yml`.
+ * The workflow name and file of a run, one per line: `release`, then
+ * `.github/workflows/release.yml`. Looked up over REST, like `prBase` (`gh run view` has no field
+ * for the file). Only a number is a run id, and an answer without both is a failure.
  * @param {string} runId
  * @param {{ cwd: string, repo: string | null, env?: NodeJS.ProcessEnv }} where
  * @returns {Lookup}
  */
 export function runWorkflow(runId, { cwd, repo, env = process.env }) {
-  const args = ['run', 'view', runId];
-  if (repo) args.push('--repo', repo);
-  args.push('--json', 'workflowName,path', '--jq', '.workflowName + " " + .path');
-  return runGh(args, cwd, env);
+  if (!/^\d+$/.test(runId)) return { ok: false, error: "that isn't a run id" };
+  const base = repoPath(repo);
+  if (!base) return { ok: false, error: "the repo couldn't be read; name it as owner/repo" };
+  const run = runGh(['api', `${base}/actions/runs/${runId}`, '--jq', '.name, .path'], cwd, env);
+  // gh prints a missing field as an empty line, which the trim removes.
+  if (!run.ok || /^.+\n.+$/.test(run.value)) return run;
+  return { ok: false, error: "gh didn't give both the workflow's name and its file" };
 }
