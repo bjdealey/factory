@@ -12,6 +12,7 @@ import {
   changelogEntry,
   fromMerges,
   nextVersion,
+  oldGitError,
   setPackageVersion,
   updateChangelog,
 } from '../../plugins/factory/bin/release-version.mjs';
@@ -172,6 +173,22 @@ describe('CHANGELOG', () => {
     const text = '{\n  "name": "demo",\n  "version": "0.0.0",\n  "private": true\n}\n';
     assert.equal(setPackageVersion(text, '0.1.0'), text.replace('0.0.0', '0.1.0'));
     assert.throws(() => setPackageVersion('{"name":"x"}', '0.1.0'), /no "version"/);
+  });
+});
+
+describe('oldGitError', () => {
+  it('says which git is needed when the one found is older than 2.38', () => {
+    for (const found of ['2.28.0', '2.37.1 (Apple Git-137.1)', '1.9.5.windows.1']) {
+      const version = found.split(' ')[0]?.replace('.windows.1', '');
+      assert.equal(
+        oldGitError(`git version ${found}\n`),
+        `git 2.38 or newer is needed (found ${version})`,
+      );
+    }
+    for (const found of ['2.38.0', '2.56.1.windows.2', '3.0.0']) {
+      assert.equal(oldGitError(`git version ${found}\n`), '');
+    }
+    assert.equal(oldGitError('something else'), '');
   });
 });
 
@@ -433,6 +450,73 @@ describe('release-version.mjs in a git checkout', () => {
       hotfix('squash', '0.1.1');
       syncDevelop();
       assert.deepEqual([plan().version, plan().changed], ['0.1.1', false]);
+    });
+
+    // Several develop commits can give a release's tree: commits that net to nothing, and the sync
+    // merge itself. None of them may hide a commit that didn't ship.
+    /** @param {string} message undoes the previous commit */
+    const revert = (message) => {
+      git(['revert', '--no-commit', 'HEAD']);
+      commit(message);
+    };
+
+    it('a failed release, then a retry that changes no file: the spent version is not reused', () => {
+      change('fix: break production (#14)', 'b.txt');
+      bump('0.1.1');
+      release('0.1.1', { tag: false });
+      syncDevelop();
+      commit('fix: retry the release (#16)');
+      const out = plan();
+      assert.deepEqual([out.attempted, out.version, out.changed], ['0.1.1', '0.1.2', true]);
+      assert.equal(out.entry, entryOf('0.1.2', 'Fixed', 'retry the release (#16)'));
+    });
+
+    it('counts a commit that changes no file, merged before the sync merge', () => {
+      change('fix: in the release (#14)', 'b.txt');
+      bump('0.1.1');
+      const cut = git(['rev-parse', 'HEAD']);
+      commit('feat: switched on by a variable (#15)');
+      release('0.1.1', { from: cut });
+      syncDevelop();
+      change('fix: after it (#16)', 'c.txt');
+      const out = plan();
+      assert.deepEqual([out.version, out.bump], ['0.2.0', 'minor']);
+      assert.match(out.entry, /- switched on by a variable \(#15\)/);
+      assert.match(out.entry, /- after it \(#16\)/);
+      assert.ok(!out.entry.includes('in the release'), out.entry);
+    });
+
+    it('counts a feature and its revert, both merged after the release', () => {
+      change('feat: a trial (#15)', 'b.txt');
+      revert('revert: the trial (#16)');
+      const out = plan();
+      assert.deepEqual([out.version, out.bump], ['0.2.0', 'minor']);
+      assert.match(out.entry, /- a trial \(#15\)/);
+      assert.match(out.entry, /- the trial \(#16\)/);
+    });
+
+    it('counts a revert of what the release ships, merged before the sync merge', () => {
+      change('feat: in the release (#15)', 'b.txt');
+      bump('0.2.0');
+      const cut = git(['rev-parse', 'HEAD']);
+      git(['rm', '-q', 'b.txt']);
+      commit('revert: take it out again (#16)');
+      release('0.2.0', { from: cut });
+      syncDevelop();
+      const out = plan();
+      assert.deepEqual([out.previous, out.version], ['v0.2.0', '0.2.1']);
+      assert.equal(out.entry, entryOf('0.2.1', 'Changed', 'take it out again (#16)'));
+    });
+
+    it('after a hotfix: a feature and its revert that never shipped still count', () => {
+      change('feat: a trial (#15)', 'b.txt');
+      revert('revert: the trial (#16)');
+      hotfix('squash', '0.1.1');
+      syncDevelop();
+      const out = plan();
+      assert.deepEqual([out.previous, out.version], ['v0.1.1', '0.2.0']);
+      assert.match(out.entry, /- a trial \(#15\)/);
+      assert.match(out.entry, /- the trial \(#16\)/);
     });
 
     it("finds the release's content when main had a hotfix develop didn't", () => {

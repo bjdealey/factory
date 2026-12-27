@@ -198,7 +198,8 @@ export function fromMerges(commits) {
 
 /**
  * The newest release PR merged into main since previousTag. It has no tag (that would be
- * previousTag), so it failed or rolled back.
+ * previousTag), so it failed or rolled back. A squash-merged one is known only by its title,
+ * `Release vX.Y.Z (#n)`: retitled when it was merged, it isn't recognised.
  * @param {string} previousTag @param {string} cwd
  * @returns {{ sha: string, version: string } | null}
  */
@@ -214,6 +215,16 @@ function attemptedRelease(previousTag, cwd) {
 }
 
 /**
+ * Why this git is too old for `merge-tree --write-tree`; '' when it isn't, or can't be told.
+ * @param {string} output what `git --version` printed
+ */
+export function oldGitError(output) {
+  const [, found = '', major, minor] = /git version ((\d+)\.(\d+)(?:\.\d+)?)/.exec(output) ?? [];
+  const old = found !== '' && (Number(major) - 2 || Number(minor) - 38) < 0;
+  return old ? `git 2.38 or newer is needed (found ${found})` : '';
+}
+
+/**
  * The tree that merging ref into base gives, '' if they conflict.
  * @param {string} base @param {string} ref @param {string} cwd
  */
@@ -221,7 +232,10 @@ function mergedTree(base, ref, cwd) {
   const args = ['merge-tree', '--write-tree', base, ref];
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (result.status === 1) return '';
-  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  if (result.status !== 0) {
+    const failed = `git ${args.join(' ')}: ${result.stderr.trim()}`;
+    throw new Error(oldGitError(git(['--version'], cwd)) || failed);
+  }
   return result.stdout.trim();
 }
 
@@ -229,9 +243,11 @@ function mergedTree(base, ref, cwd) {
  * The develop commit that a squashed release was cut from. A squash commit shares no history with
  * develop, so `since..HEAD` can't tell what it shipped, but its content can: merging that develop
  * commit into main as it was gives the squash commit's tree, also when main had a hotfix develop
- * didn't. A commit on main that no develop commit gives (a hotfix) shipped nothing of develop's, so
- * the one before it is tried. If none is ever found, everything since `since` counts, which may
- * repeat a changelog line but never loses one.
+ * didn't. It was cut before the squash commit existed, so a commit containing that one (the sync
+ * merge and all after it) is never it. Commits that net to nothing give the same tree, so the
+ * oldest match is taken: one that didn't ship mustn't be lost, even if one that did is then listed
+ * again. A commit on main that no develop commit gives (a hotfix) shipped nothing of develop's, so
+ * the one before it is tried. With no match at all, `since..HEAD` stands.
  * @param {string} since a tag or commit @param {string} cwd
  * @returns {string} '' when `since..HEAD` is already right
  */
@@ -248,12 +264,17 @@ function squashedFrom(since, cwd) {
     if (!before || onDevelop.has(merged)) break;
     const released = resolve(`${commit}^{tree}`);
     const unchanged = resolve(`${before}^{tree}`);
+    const containing = git(['rev-list', '--ancestry-path', `${commit}..HEAD`], cwd).split('\n');
+    const after = new Set(containing);
+    let oldest = '';
     for (const candidate of develop) {
+      if (after.has(candidate)) continue;
       const tree = mergedTree(before, candidate, cwd);
-      if (tree === released) return candidate;
+      if (tree === released) oldest = candidate;
       // This one adds nothing to main, so neither does anything older.
-      if (tree === unchanged) break;
+      else if (tree === unchanged) break;
     }
+    if (oldest) return oldest;
     commit = before;
   }
   return '';

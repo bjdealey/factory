@@ -201,6 +201,17 @@ describe('checkStep', () => {
     );
   });
 
+  it('asks for git 2.38, which release-version.mjs needs for merge-tree --write-tree', () => {
+    const git = allSteps().find((s) => s.id === 'git');
+    assert.ok(git);
+    /** @param {string} version */
+    const state = (version) =>
+      checkStep(git, { exec: replying({ status: 0, stdout: `git version ${version}` }) }).state;
+    assert.equal(state('2.37.7'), 'missing');
+    assert.equal(state('2.38.0'), 'ok');
+    assert.match(git.do, /git 2\.38 or later/);
+  });
+
   it('matches output, without ever returning it', () => {
     const step = stepWith({ stdoutMatches: "(?=[\\s\\S]*'repo')(?=[\\s\\S]*'workflow')" });
     const both =
