@@ -39,7 +39,10 @@ describe('verify.js', () => {
     assert.match(call('e2e').prompt, /factory:webapp-testing/);
     assert.match(call('e2e').prompt, new RegExp(`E2E_BASE_URL=${STAGING} pnpm e2e`));
     assert.equal(call('observability').opts.model, 'haiku');
-    assert.match(call('observability').prompt, /abc1234def/);
+    assert.match(call('observability').prompt, /every feature in it reports its errors/);
+    assert.match(call('observability').prompt, /errors are not reported \(fixBy build\)/);
+    // verify-plan.mjs checks Sentry itself: an agent can't read it, so it blocked every run.
+    assert.doesNotMatch(call('observability').prompt, /sentry|test event|fixBy you/i);
     assert.equal(call('docs').opts.model, 'haiku');
     assert.equal(call('security-performance').opts.agentType, 'factory:release-lead');
     assert.equal(call('security-performance').opts.model, 'opus');
@@ -52,6 +55,26 @@ describe('verify.js', () => {
     }
     assert.equal(call('release').opts.agentType, 'factory:release-lead');
     assert.equal(call('release').opts.schema.required.join(), 'version,pr,notes');
+  });
+
+  it('carries warnings found before the run, whatever its outcome', async () => {
+    const before = 'sentry: the live test was skipped';
+    const passed = await runVerify({ warnings: [before] });
+    assert.equal(passed.result.status, 'pass');
+    assert.deepEqual(passed.result.warnings, [before]);
+    const failed = await runVerify({ warnings: [before] }, (call) =>
+      call.check === 'e2e'
+        ? { blocking: [finding()], warnings: ['slow test'], evidence: [] }
+        : undefined,
+    );
+    assert.equal(failed.result.status, 'fail');
+    assert.deepEqual(failed.result.warnings, [before, 'e2e: slow test']);
+    const incomplete = await runVerify({ warnings: [before] }, (call) =>
+      call.check === 'docs' ? null : undefined,
+    );
+    assert.equal(incomplete.result.status, 'incomplete');
+    assert.deepEqual(incomplete.result.warnings, [before]);
+    assert.deepEqual((await runVerify()).result.warnings, []);
   });
 
   it('reviews migrations only when some changed since the last tag', async () => {
