@@ -1,13 +1,16 @@
 // @ts-check
 // T45: what /factory:verify does next, from the ledger and GitHub (verify-plan.mjs's assess).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parsePipelineSkills } from '../../plugins/factory/bin/lib/doctor-core.mjs';
 import { decide, findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
+import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
 import { assess, deployBlockers, latestRelease } from '../../plugins/factory/bin/verify-plan.mjs';
 import { finding, STAGING } from './harness.mjs';
 
@@ -52,6 +55,7 @@ const facts = (extra = {}) => ({
     url: 'https://github.com/o/r/actions/runs/9',
   },
   preview: { url: STAGING, ready: true, detail: 'staging runs abc1234' },
+  sentry: { ok: true, detail: 'a test error from staging reached Sentry', fix: '', warning: '' },
   ...extra,
 });
 
@@ -74,6 +78,7 @@ describe('verify-plan assess', () => {
       devtools: false,
       loop: 0,
       ciUrl: 'https://github.com/o/r/actions/runs/9',
+      warnings: [],
     });
   });
 
@@ -200,6 +205,47 @@ describe('verify-plan assess', () => {
     assert.equal(staging.next, 'blocked');
     assert.match(staging.detail, /staging runs 9999999.*Railway/);
     assert.equal(plan({ platforms: ['api'], preview: null }).next, 'verify');
+  });
+
+  it('reads Sentry once staging runs develop HEAD, for a web product only', () => {
+    const unread = plan({ sentry: undefined });
+    assert.equal(unread.next, 'read-sentry');
+    assert.equal(unread.args, null);
+    const behind = { url: STAGING, ready: false, detail: 'staging runs 9999999' };
+    assert.equal(plan({ sentry: undefined, preview: behind }).next, 'blocked');
+    const api = plan({ platforms: ['api'], preview: null, sentry: undefined });
+    assert.equal(api.next, 'verify');
+    assert.ok(!api.checks.some((c) => c.id === 'sentry'));
+  });
+
+  it('blocks on Sentry with one fix, or passes its warning on to the workflow', () => {
+    const failed = { ok: false, detail: "Sentry isn't set up", fix: 'Set up it all.', warning: '' };
+    const blocked = plan({ sentry: failed });
+    assert.equal(blocked.next, 'blocked');
+    assert.equal(blocked.args, null);
+    assert.equal(blocked.detail, "Sentry isn't set up: Set up it all.");
+    assert.deepEqual(
+      blocked.checks.filter((c) => !c.ok).map((c) => c.id),
+      ['sentry'],
+    );
+    const warning = 'sentry: the live test was skipped';
+    const warned = plan({ sentry: { ok: true, detail: 'set up', fix: '', warning } });
+    assert.equal(warned.next, 'verify');
+    assert.deepEqual(warned.args?.warnings, [warning]);
+  });
+
+  it("never takes staging-sentry's own failure for the reason staging hasn't deployed", () => {
+    const run = {
+      databaseId: 2,
+      workflowName: 'staging-sentry',
+      status: 'completed',
+      conclusion: 'failure',
+      attempt: 1,
+      url: 'https://github.com/o/r/actions/runs/2',
+    };
+    const rerun = { ...run, databaseId: 3, conclusion: 'success', attempt: 2 };
+    assert.deepEqual(deployBlockers([run]), { failed: [], rerun: [] });
+    assert.deepEqual(deployBlockers([rerun]), { failed: [], rerun: [] });
   });
 
   it('says a failed check on develop HEAD is why staging never deployed it (T36)', () => {
@@ -376,52 +422,162 @@ describe('verify-plan.mjs', () => {
     }
   });
 
-  it('exits 4 without args when the previous release cannot be read or dated', () => {
+  /**
+   * A product checkout with a guard, a ledger, an origin and every skill, and a way to run
+   * verify-plan.mjs in it. Runs async: the staging stub lives in this process.
+   * @param {string} stub the gh stand-in, relative to this file
+   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
+   */
+  async function withProduct(stub, use) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
     try {
       const bin = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
       const product = join(dir, 'product');
       const env = {
         ...process.env,
+        CLAUDE_CONFIG_DIR: join(dir, 'claude'),
+        CLAUDE_PROJECT_DIR: product,
         FACTORY_DIR: join(product, '.factory'),
-        FACTORY_GH_BIN: fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url)),
+        FACTORY_GH_BIN: fileURLToPath(new URL(stub, import.meta.url)),
         GH_STUB_DIR: dir,
       };
-      const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
-        const out = spawnSync(command, args, { encoding: 'utf8', cwd: product, env });
-        return { ...out, text: `${out.stdout}${out.stderr}` };
-      };
-      const git = (/** @type {string[]} */ ...args) => {
-        const out = run('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
-        assert.equal(out.status, 0, out.text);
-      };
+      const pipeline = join(PLUGIN_ROOT, 'skills', '_shared', 'pipeline.md');
+      const installPath = join(dir, 'claude', 'plugins', 'cache', 'agent-skills');
+      for (const { namespace, skill } of parsePipelineSkills(readFileSync(pipeline, 'utf8'))) {
+        if (namespace !== 'agent-skills') continue;
+        mkdirSync(join(installPath, 'skills', skill), { recursive: true });
+        writeFileSync(join(installPath, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
+      }
+      const name = 'agent-skills@addy-agent-skills';
+      const plugins = { [name]: [{ scope: 'user', installPath, version: '1.0.0' }] };
+      writeFileSync(
+        join(dir, 'claude', 'plugins', 'installed_plugins.json'),
+        JSON.stringify({ version: 2, plugins }),
+      );
+      writeFileSync(
+        join(dir, 'claude', 'settings.json'),
+        JSON.stringify({ enabledPlugins: { [name]: true } }),
+      );
       // The guard check reads the repo's name from the end of origin's address.
       const origin = join(dir, 'github.com', 'o', 'r.git').replaceAll('\\', '/');
       mkdirSync(join(product, '.factory', 'hooks'), { recursive: true });
       mkdirSync(join(product, '.claude'));
       writeFileSync(join(product, '.factory', 'hooks', 'guard.mjs'), '');
       writeFileSync(join(product, '.claude', 'settings.json'), '".factory/hooks/guard.mjs"');
+      const git = (/** @type {string[]} */ ...args) => {
+        const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+        const out = spawnSync('git', [...who, ...args], { encoding: 'utf8', cwd: product });
+        assert.equal(out.status, 0, out.stderr);
+        return out.stdout.trim();
+      };
       git('init', '-q', '--bare', origin);
       git('init', '-q', '-b', 'main');
       git('remote', 'add', 'origin', origin);
       git('commit', '-q', '--allow-empty', '-m', 'start');
-      git('push', '-q', 'origin', 'main', 'main:develop');
-      const args = ['--product', 'demo', '--repo', 'o/r', '--platforms', 'web'];
-      const init = run(process.execPath, [join(bin, 'ledger.mjs'), 'init', ...args]);
-      assert.equal(init.status, 0, init.text);
+      git('tag', 'v0.1.0');
+      git('push', '-q', 'origin', 'main', 'v0.1.0');
+      writeFileSync(join(product, 'sentry.config.json'), '{"dsn":"https://key@sentry.invalid/1"}');
+      git('add', 'sentry.config.json');
+      git('commit', '-q', '-m', 'work');
+      git('push', '-q', 'origin', 'main:develop');
+      const ledger = (/** @type {string[]} */ ...args) => {
+        const command = [join(bin, 'ledger.mjs'), ...args];
+        const out = spawnSync(process.execPath, command, { encoding: 'utf8', cwd: product, env });
+        assert.equal(out.status, 0, out.stderr);
+      };
+      ledger('init', '--product', 'demo', '--repo', 'o/r', '--platforms', 'web');
+      ledger('gate', 'gate1', 'passed', '--pr', '3');
+      await use({
+        dir,
+        sha: git('rev-parse', 'HEAD'),
+        plan: (extra = {}) =>
+          new Promise((resolve) => {
+            execFile(
+              process.execPath,
+              [join(bin, 'verify-plan.mjs'), '--interval', '1'],
+              { cwd: product, env: { ...env, ...extra } },
+              (err, stdout, stderr) =>
+                resolve({
+                  code: err ? Number(err.code) : 0,
+                  json: JSON.parse(stdout),
+                  text: `${stdout}${stderr}`,
+                }),
+            );
+          }),
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  }
+
+  it('exits 4 without args when the previous release cannot be read or dated', async () => {
+    await withProduct('../build/gh-stub.mjs', async ({ dir, plan }) => {
       for (const releases of [
         [{ tagName: 'v0.1.0', isDraft: false, publishedAt: null }],
         'not a list',
       ]) {
         writeFileSync(join(dir, 'state.json'), JSON.stringify({ issues: [], prs: [], releases }));
-        const out = run(process.execPath, [join(bin, 'verify-plan.mjs')]);
-        assert.equal(out.status, 4, out.text);
-        const json = JSON.parse(out.stdout);
+        const { code, json, text } = await plan();
+        assert.equal(code, 4, text);
         assert.equal(json.next, 'blocked');
         assert.equal(json.args, undefined);
       }
+    });
+  });
+
+  it('reads the release, ci, staging and Sentry, then hands Verify its args', async () => {
+    let sha = '';
+    const staging = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'ok', sha }));
+    });
+    await new Promise((resolve) => staging.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const address = staging.address();
+    assert.ok(address && typeof address === 'object');
+    const STAGING_URL = `http://127.0.0.1:${address.port}`;
+    try {
+      await withProduct('./gh-sentry-stub.mjs', async (product) => {
+        sha = product.sha;
+        const released = Date.now() + 60_000;
+        const at = (/** @type {number} */ seconds) =>
+          new Date(released + seconds * 1000).toISOString();
+        const issue = (/** @type {number} */ loop, /** @type {string} */ createdAt) => ({
+          body: findingIssue(finding(), loop, 0).body,
+          createdAt,
+        });
+        const state = {
+          variables: ['SENTRY_ORG', 'SENTRY_PROJECT'],
+          secrets: ['SENTRY_READ_TOKEN'],
+          releases: [{ tagName: 'v0.1.0', isDraft: false, publishedAt: at(0) }],
+          issues: [issue(1, at(-30)), issue(2, at(-20))],
+          ciSha: sha,
+          runs: [],
+        };
+        const save = (/** @type {Record<string, any>} */ extra = {}) =>
+          writeFileSync(join(product.dir, 'state.json'), JSON.stringify({ ...state, ...extra }));
+
+        save();
+        const ready = await product.plan({ STAGING_URL });
+        assert.equal(ready.code, 0, ready.text);
+        assert.equal(ready.json.next, 'verify', ready.text);
+        assert.equal(ready.json.args.previousTag, 'v0.1.0');
+        assert.equal(ready.json.args.loop, 0, 'the last release used both loops, not this one');
+        assert.match(ready.json.args.warnings[0], /live test was skipped/);
+
+        save({ variables: [] });
+        const missing = await product.plan({ STAGING_URL });
+        assert.equal(missing.code, 1, missing.text);
+        assert.equal(missing.json.next, 'blocked');
+        assert.equal(missing.json.args, null);
+        assert.match(missing.json.detail, /SENTRY_ORG.*SENTRY_PROJECT/);
+
+        save({ broken: 'secret list' });
+        const unread = await product.plan({ STAGING_URL });
+        assert.equal(unread.code, 4, unread.text);
+        assert.equal(unread.json.args, undefined);
+      });
     } finally {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      staging.close();
     }
   });
 });

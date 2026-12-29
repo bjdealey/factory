@@ -3,7 +3,8 @@
 // /factory:verify step 1 (SPEC-verify, Preconditions): reads the ledger and GitHub, then decides
 // what Verify does next, and for a run prints the verify workflow's args. It waits, without
 // spending model tokens, for ci on develop HEAD to finish and for staging to run it (up to 15
-// minutes), so run it as a background shell command. It changes nothing.
+// minutes), and then for the product's own test that errors on staging reach Sentry (up to 15 more),
+// so run it as a background shell command. It changes nothing but to start that test.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,7 @@ import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
+import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 
 const BIN = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,7 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
@@ -99,13 +102,14 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled', 
  * What on develop HEAD stops staging running it. Railway deploys a develop commit only once every
  * GitHub check on it passes (checkSuites in .railway/railway.ts) and skips it for good otherwise:
  * re-running the check doesn't bring the deploy back (T36). Only each workflow's newest run
- * counts. Pure.
+ * counts, and staging-sentry's never do: it runs after the deploy. Pure.
  * @param {CommitRun[]} runs
  */
 export function deployBlockers(runs) {
   /** @type {Map<string, CommitRun>} */
   const newest = new Map();
   for (const run of runs) {
+    if (run.workflowName === SENTRY_WORKFLOW) continue;
     const seen = newest.get(run.workflowName);
     if (!seen || run.databaseId > seen.databaseId) newest.set(run.workflowName, run);
   }
@@ -148,8 +152,8 @@ function stagingProblem(facts) {
 }
 
 /**
- * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', which
- * means: read them (that waits), then assess again.
+ * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', and
+ * with `sentry` undefined at 'read-sentry', which mean: read them (that waits), then assess again.
  * @param {Facts} facts
  * @param {{ plugin: string }} options
  */
@@ -275,6 +279,11 @@ export function assess(facts, { plugin }) {
     problem.fix,
   );
   if (!staged) return failed();
+  if (web) {
+    if (facts.sentry === undefined) return decided('read-sentry', 'read Sentry');
+    const { ok, detail, fix } = facts.sentry;
+    if (!check('sentry', ok, detail, fix)) return failed();
+  }
 
   const migrations = facts.changedSinceTag.filter((file) => MIGRATIONS.test(file));
   return {
@@ -289,6 +298,7 @@ export function assess(facts, { plugin }) {
       devtools: facts.devtools,
       loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
+      warnings: [facts.sentry?.warning ?? ''].filter(Boolean),
     },
   };
 }
@@ -530,6 +540,10 @@ function main(argv) {
         // A check may have failed, or been re-run, while staging was awaited.
         if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();
       }
+      result = assess(facts, { plugin });
+    }
+    if (result.next === 'read-sentry') {
+      facts.sentry = checkSentry({ repo, sha: developSha, git, intervalMs: interval * 1000 });
       result = assess(facts, { plugin });
     }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
