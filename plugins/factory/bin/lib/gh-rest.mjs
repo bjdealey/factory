@@ -100,7 +100,7 @@ function isProxyRefusal(err) {
   const text = `${failure?.stderr ?? ''}\n${failure?.stdout ?? ''}`;
   return (
     /HTTP 403/.test(text) &&
-    /not permitted through this proxy|not enabled for this session|not available from Claude Code sessions/.test(
+    /not permitted through this proxy|not enabled for this session|not available from Claude Code sessions|sessions are bound to their configured repositories/.test(
       text,
     )
   );
@@ -217,7 +217,7 @@ function list(get, path, limit = Infinity, keep = () => true) {
     if (!Array.isArray(items)) throw new GitHubUnavailableError(`${path} isn't a list`);
     for (const item of items) {
       // Something created while reading moves the last item of a page to the next one.
-      if (keep(item)) found.set(item.id ?? item.sha ?? item.filename, item);
+      if (keep(item)) found.set(item.id ?? item.filename, item);
       if (found.size >= limit) return [...found.values()];
     }
     if (items.length < PER_PAGE) return [...found.values()];
@@ -363,7 +363,7 @@ const SETTING = {
 };
 
 const CLOSING =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)(\d+)\b/gi;
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#|GH-)(\d+)\b/gi;
 
 /**
  * The issues of `repo` a PR body closes, read as GitHub does: not inside code or a comment.
@@ -372,9 +372,11 @@ const CLOSING =
  */
 export function closedIssues(body, repo) {
   const text = (body ?? '')
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/\r\n/g, '\n')
     .replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))/gm, ' ')
-    .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, ' ');
+    // Code within a line of text ends with its paragraph.
+    .replace(/(?<!`)(`+)(?!`)(?:(?!\n\s*\n)[\s\S])*?(?<!`)\1(?!`)/g, ' ')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
   const numbers = new Set();
   for (const [, fromUrl, named, number] of text.matchAll(CLOSING)) {
     const about = fromUrl ?? named ?? repo;
@@ -426,37 +428,41 @@ function bucket(state) {
 }
 
 /**
- * The check runs and commit statuses on a PR's head, the newest of each name, workflow and event.
+ * The check runs and commit statuses on a PR's head, the newest of each name from one workflow and
+ * event, or from one app.
  * @param {Get} get @param {string} base @param {number} number
  */
 function checksOf(get, base, number) {
   const { head } = get(`${base}/pulls/${number}`);
   const commit = `${base}/commits/${head.sha}`;
   const runs = counted(get, `${commit}/check-runs`, 'check_runs');
-  const workflows = new Map(
-    runs.length === 0
-      ? []
-      : counted(get, `${base}/actions/runs?head_sha=${head.sha}`, 'workflow_runs').map((w) => [
-          w.check_suite_id,
-          w,
-        ]),
+  const none = runs.length === 0;
+  const suites = new Map(
+    (none ? [] : counted(get, `${base}/actions/runs?head_sha=${head.sha}`, 'workflow_runs')).map(
+      (w) => [w.check_suite_id, w],
+    ),
+  );
+  // A run's own name is its title when the workflow sets run-name, so take the workflow's.
+  const names = new Map(
+    (none ? [] : counted(get, `${base}/actions/workflows`, 'workflows')).map((w) => [w.id, w.name]),
   );
   /** @type {Map<string, any>} */
   const newest = new Map();
   for (const run of runs) {
-    const from = workflows.get(run.check_suite?.id);
+    const from = suites.get(run.check_suite?.id);
     const check = {
       name: run.name,
       state: (run.status === 'completed' ? run.conclusion : run.status).toUpperCase(),
       link: run.details_url || run.html_url,
-      workflow: from?.name ?? '',
+      workflow: from ? (names.get(from.workflow_id) ?? from.path) : '',
       event: from?.event ?? '',
       description: run.output?.title ?? '',
       startedAt: run.started_at,
       completedAt: run.completed_at,
       id: run.id,
     };
-    const key = `${check.name}/${check.workflow}/${check.event}`;
+    const source = from ? `${from.workflow_id}/${from.event}` : `app ${run.app?.id}`;
+    const key = `${source}/${check.name}`;
     if (!(newest.get(key)?.id > check.id)) newest.set(key, check);
   }
   // This list holds the newest status of each context.

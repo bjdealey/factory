@@ -9,7 +9,8 @@
 
 - `gh api`, `gh run list`, `gh run view` and `gh pr diff` go through as they are.
 - `state` is upper case, dates are ISO, `labels` are objects with `name`, as `gh` prints them.
-- An issue's `closedByPullRequestsReferences` comes from merged and open PRs whose body closes it.
+- An issue's `closedByPullRequestsReferences` comes from merged and open PRs whose body closes it,
+  into any branch. (`gh` itself links only PRs into the default branch.)
 - Issue lists leave out pull requests, which REST includes.
 - `pr ready` and `pr ready --undo` use the session's `ccr` route for PRs.
 - An unsupported command or field throws `UnsupportedGhError`, a `GitHubUnavailableError`, naming it.

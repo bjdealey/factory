@@ -252,6 +252,34 @@ describe('the shapes gh prints', () => {
     const failed = { ...run, id: run.id - 1, conclusion: 'failure' };
     assert.deepEqual(bucketOf([failed, run]), ['pass']);
     assert.deepEqual(bucketOf([run, failed]), ['pass']);
+    // Two workflows whose runs share a title (run-name) and a job name stay apart.
+    const suite = recorded['/actions/runs'].workflow_runs.find(
+      (/** @type {any} */ w) => w.check_suite_id === run.check_suite.id,
+    );
+    const twice = cloud({
+      [`/commits/${sha}/check-runs`]: {
+        total_count: 2,
+        check_runs: [run, { ...failed, check_suite: { id: 2 } }],
+      },
+      '/actions/runs': {
+        total_count: 2,
+        workflow_runs: [
+          { ...suite, name: 'My PR', workflow_id: 1 },
+          { ...suite, name: 'My PR', workflow_id: 2, check_suite_id: 2 },
+        ],
+      },
+      '/actions/workflows': {
+        total_count: 2,
+        workflows: [
+          { id: 1, name: 'CI' },
+          { id: 2, name: 'Lint' },
+        ],
+      },
+    }).json('pr', 'checks', '65', ...REPO, '--json', 'workflow,bucket');
+    assert.deepEqual(twice, [
+      { workflow: 'CI', bucket: 'pass' },
+      { workflow: 'Lint', bucket: 'fail' },
+    ]);
     const status = { context: 'deploy', state: 'failure', target_url: null };
     assert.deepEqual(bucketOf([run], [status]), ['pass', 'fail']);
 
@@ -333,6 +361,10 @@ describe('the shapes gh prints', () => {
     assert.deepEqual(closes('Fixes https://github.com/Octo/todo-app/issues/6'), [6]);
     assert.deepEqual(closes('see #1, encloses #2, closes#3, closes 4'), []);
     assert.deepEqual(closes('`closes #1` <!-- closes #2 -->\n```\ncloses #3\n```\ncloses #4'), [4]);
+    assert.deepEqual(closes('Closes GH-5'), [5]);
+    assert.deepEqual(closes('Write `<!--` first.\n\nCloses #6'), [6]);
+    assert.deepEqual(closes('A stray ` here.\r\n\r\nCloses #7\r\n\r\nand ` there'), [7]);
+    assert.deepEqual(closes('``a ` closes #8`` closes #9'), [9]);
     assert.deepEqual(closes(null), []);
   });
 
@@ -415,6 +447,19 @@ describe('long lists', () => {
     );
   });
 
+  test('two files with the same content are both listed', () => {
+    const [file] = recorded['/pulls/62/files'];
+    const gh = cloud({
+      '/pulls/62': { ...recorded['/pulls/62'], changed_files: 2 },
+      '/pulls/62/files': [file, { ...file, filename: 'copy.md' }],
+    });
+    const { files } = gh.json('pr', 'view', '62', ...REPO, '--json', 'files');
+    assert.deepEqual(
+      files.map((/** @type {any} */ f) => f.path),
+      [file.filename, 'copy.md'],
+    );
+  });
+
   test("a PR with more files than GitHub lists isn't answered", () => {
     const gh = cloud({ '/pulls/62': { ...recorded['/pulls/62'], changed_files: 3001 } });
     assert.throws(() => gh.json('pr', 'view', '62', ...REPO, '--json', 'files'), /3001 files/);
@@ -465,6 +510,14 @@ describe('what it refuses', () => {
       err instanceof NotReadableHereError && err instanceof GitHubUnavailableError;
     const other = (/** @type {unknown} */ err) =>
       err instanceof GitHubUnavailableError && !(err instanceof NotReadableHereError);
+    for (const message of [
+      'GitHub access to this repository is not enabled for this session. Use add_repo.',
+      'This GitHub API path is not available: sessions are bound to their configured repositories.',
+      'GitHub GraphQL is not available from Claude Code sessions; use the REST API.',
+    ]) {
+      const refusing = cloud({ '/labels': { status: 403, body: { message } } });
+      assert.throws(() => refusing.json('api', 'repos/octo/todo-app/labels'), here, message);
+    }
     const secrets = ['secret', 'list', ...REPO, '--json', 'name'];
     for (const run of [ghJson, ghRun, ghStatus]) assert.throws(() => run(secrets, { env }), here);
     assert.equal(ghSucceeds(secrets, { env }).ok, false);

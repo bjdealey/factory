@@ -964,21 +964,27 @@
         "name": "ci",
         "event": "pull_request",
         "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
-        "check_suite_id": 142114548321
+        "check_suite_id": 142114548321,
+        "workflow_id": 455853936,
+        "path": ".github/workflows/ci.yml"
       },
       {
         "id": 52551592510,
         "name": "ci",
         "event": "push",
         "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
-        "check_suite_id": 142114519126
+        "check_suite_id": 142114519126,
+        "workflow_id": 455853936,
+        "path": ".github/workflows/ci.yml"
       },
       {
         "id": 52551592516,
         "name": "sentry-staging",
         "event": "push",
         "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
-        "check_suite_id": 142114519129
+        "check_suite_id": 142114519129,
+        "workflow_id": 463023662,
+        "path": ".github/workflows/sentry-staging.yml"
       }
     ]
   },
@@ -1001,5 +1007,45 @@
     "created_at": "2026-12-29T16:53:33Z",
     "published_at": "2026-12-29T16:55:37Z",
     "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.4"
+  },
+  "/actions/workflows": {
+    "total_count": 7,
+    "workflows": [
+      {
+        "id": 455853936,
+        "name": "ci",
+        "path": ".github/workflows/ci.yml"
+      },
+      {
+        "id": 456959111,
+        "name": "release",
+        "path": ".github/workflows/release.yml"
+      },
+      {
+        "id": 456959114,
+        "name": "sentry-issues",
+        "path": ".github/workflows/sentry-issues.yml"
+      },
+      {
+        "id": 463023662,
+        "name": "sentry-staging",
+        "path": ".github/workflows/sentry-staging.yml"
+      },
+      {
+        "id": 473153043,
+        "name": "staging-sentry-run",
+        "path": ".github/workflows/staging-sentry-run.yml"
+      },
+      {
+        "id": 473153045,
+        "name": "staging-sentry",
+        "path": ".github/workflows/staging-sentry.yml"
+      },
+      {
+        "id": 455853937,
+        "name": "sync-develop",
+        "path": ".github/workflows/sync-develop.yml"
+      }
+    ]
   }
 }
