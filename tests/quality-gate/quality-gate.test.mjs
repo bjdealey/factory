@@ -213,6 +213,13 @@ describe('quality gate: when it runs', () => {
     const dirty = merged();
     writeFileSync(join(dirty, 'b.ts'), 'export const b = 4;\n');
     assert.equal((await gate(dirty)).code, 2);
+    const untracked = merged();
+    git(['config', 'status.showUntrackedFiles', 'no'], untracked);
+    writeFileSync(join(untracked, 'new.ts'), 'export const n = 1;\n');
+    assert.equal((await gate(untracked)).code, 2, 'a new file git is told not to show');
+    const unreadable = merged();
+    writeFileSync(join(unreadable, '.git', 'index'), 'not an index');
+    assert.equal((await gate(unreadable)).code, 2, 'git status fails');
     const more = merged();
     commit(more, 'c.ts', 'export const c = 1;\n');
     assert.equal((await gate(more)).code, 2);

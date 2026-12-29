@@ -42,9 +42,15 @@ const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
  * @param {string} cwd
  */
 function git(args, cwd) {
-  // In a partial clone git would fetch what it lacks. The gate must not need the network.
+  // In a partial clone git would fetch what it lacks. The gate must not need the network, and
+  // older git versions know only the second of these.
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
-  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('git', ['-c', 'protocol.allow=never', ...args], {
+    cwd,
+    env,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   return r.status === 0 ? String(r.stdout).trim() : null;
 }
 
@@ -77,7 +83,8 @@ function hasOwnWorktree(cwd) {
  * @param {string | null} base
  */
 function hasWork(cwd, base) {
-  if (git(['status', '--porcelain'], cwd)) return true;
+  // Only an empty answer means clean: null is a failure, and a git setting can hide new files.
+  if (git(['status', '--porcelain', '--untracked-files=normal'], cwd) !== '') return true;
   if (!base) return false;
   if (Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) === 0) return false;
   // null for a conflict, or a git that can't do this: then there's work, as far as we know.
