@@ -53,7 +53,10 @@ function makeRepo({
   git(['config', 'user.email', 'test@example.com'], dir);
   git(['config', 'user.name', 'Test'], dir);
   git(['config', 'commit.gpgsign', 'false'], dir);
-  writeFileSync(join(dir, '.gitignore'), '.factory/\ncheck.json\npnpm-calls.log\n');
+  writeFileSync(
+    join(dir, '.gitignore'),
+    '.factory/\n.claude/worktrees/\ncheck.json\npnpm-calls.log\nledger-calls.log\n',
+  );
   writeFileSync(join(dir, 'index.ts'), 'export const a = 1;\n');
   git(['add', '-A'], dir);
   git(['commit', '-q', '-m', 'init'], dir);
@@ -171,6 +174,62 @@ describe('quality gate: when it runs', () => {
     assert.deepEqual(pnpmRuns(dir), []);
   });
 
+  /** Squash-merges HEAD into develop, as GitHub does, and comes back. @param {string} dir */
+  const squash = (dir) => {
+    const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], dir);
+    git(['checkout', '-q', 'develop'], dir);
+    git(['merge', '-q', '--squash', branch], dir);
+    git(['commit', '-q', '-m', 'feat: squashed'], dir);
+    git(['checkout', '-q', branch], dir);
+  };
+  /** @param {string} dir @param {string} file @param {string} text */
+  const commit = (dir, file, text) => {
+    writeFileSync(join(dir, file), text);
+    git(['add', '-A'], dir);
+    git(['commit', '-q', '-m', `change ${file}`], dir);
+  };
+
+  it('skips once a branch of several commits has been squash-merged, and develop moved on', async () => {
+    const dir = makeRepo({ dirty: false, ahead: true, check: TYPE_ERROR });
+    commit(dir, 'b.ts', 'export const b = 3;\n');
+    commit(dir, 'c.ts', 'export const c = 1;\n');
+    assert.equal((await gate(dir)).code, 2, 'not merged yet');
+    squash(dir);
+    git(['checkout', '-q', 'develop'], dir);
+    commit(dir, 'other.ts', 'export const other = 1;\n');
+    git(['checkout', '-q', 'feat/12-login'], dir);
+    const r = await gate(dir);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(pnpmRuns(dir).length, 1, 'only the check before the merge');
+    assert.ok(r.ms < 2000, `decided in ${Math.round(r.ms)} ms`);
+  });
+
+  it('still runs after a squash merge for new changes, a new commit or a conflict', async () => {
+    const merged = () => {
+      const dir = makeRepo({ dirty: false, ahead: true, check: TYPE_ERROR });
+      squash(dir);
+      return dir;
+    };
+    const dirty = merged();
+    writeFileSync(join(dirty, 'b.ts'), 'export const b = 4;\n');
+    assert.equal((await gate(dirty)).code, 2);
+    const more = merged();
+    commit(more, 'c.ts', 'export const c = 1;\n');
+    assert.equal((await gate(more)).code, 2);
+    const conflict = merged();
+    git(['checkout', '-q', 'develop'], conflict);
+    commit(conflict, 'b.ts', 'export const b = 9;\n');
+    git(['checkout', '-q', 'feat/12-login'], conflict);
+    assert.equal((await gate(conflict)).code, 2);
+  });
+
+  it("runs when git can't work out the merge", async () => {
+    const dir = makeRepo({ dirty: false, check: TYPE_ERROR });
+    git(['checkout', '-q', '--orphan', 'feat/13-unrelated'], dir);
+    git(['commit', '-q', '-m', 'unrelated history'], dir);
+    assert.equal((await gate(dir)).code, 2);
+  });
+
   for (const stage of ['define', 'gate1', 'gate2', 'released', 'blocked']) {
     it(`skips while the ledger stage is ${stage}`, async () => {
       const dir = makeRepo({ stage, check: TYPE_ERROR });
@@ -202,6 +261,57 @@ describe('quality gate: when it runs', () => {
     const dir = makeRepo({ check: TYPE_ERROR });
     const r = await gate(dir, /** @type {any} */ ('not json'));
     assert.equal(r.code, 0);
+  });
+});
+
+/**
+ * What Claude Code 2.1.358 sent for an agent started with isolation: worktree, with its paths and
+ * ids replaced. For an agent without, cwd is the session's folder and the rest is the same.
+ */
+const PAYLOAD = JSON.parse(
+  readFileSync(new URL('./fixtures/subagent-stop-worktree.json', import.meta.url), 'utf8'),
+);
+
+/** A linked worktree with an uncommitted change and a failing check. @param {string} dir */
+function addWorktree(dir, name = 'agent-a7') {
+  const tree = join(dir, '.claude', 'worktrees', name);
+  git(['worktree', 'add', '-q', '-b', `feat/${++count}-${name}`, tree], dir);
+  writeFileSync(join(tree, 'index.ts'), 'export const a: string = 1;\n');
+  writeFileSync(join(tree, 'check.json'), JSON.stringify(TYPE_ERROR));
+  return tree;
+}
+
+describe('quality gate: subagents', () => {
+  /** @param {string} cwd @param {string} session @param {Record<string, unknown>} [extra] */
+  const subagentStop = (cwd, session, extra = {}) =>
+    gate(cwd, { ...PAYLOAD, cwd, ...extra }, { CLAUDE_PROJECT_DIR: session });
+
+  it('checks an agent in a worktree of its own, and can block it', async () => {
+    const dir = makeRepo({ check: TYPE_ERROR });
+    const tree = addWorktree(dir);
+    assert.equal((await subagentStop(tree, dir)).code, 2);
+    assert.equal(pnpmRuns(tree).length, 1);
+    mkdirSync(join(tree, 'src'));
+    writeFileSync(join(tree, 'src', 'check.json'), JSON.stringify(TYPE_ERROR));
+    assert.equal((await subagentStop(join(tree, 'src'), dir)).code, 2, 'from a folder inside it');
+  });
+
+  it("lets an agent in the session's checkout through, but not the session itself", async () => {
+    const dir = makeRepo({ check: TYPE_ERROR });
+    const r = await subagentStop(dir, dir);
+    assert.equal(r.code, 0);
+    assert.deepEqual(pnpmRuns(dir), []);
+    assert.ok(r.ms < 2000, `decided in ${Math.round(r.ms)} ms`);
+    assert.equal((await gate(dir)).code, 2);
+  });
+
+  it('knows a session that itself runs in a linked worktree', async () => {
+    const dir = makeRepo({ dirty: false });
+    const session = addWorktree(dir, 'session');
+    assert.equal((await subagentStop(session, session)).code, 0);
+    assert.deepEqual(pnpmRuns(session), []);
+    assert.equal((await gate(session)).code, 2, "the session's own stop");
+    assert.equal((await subagentStop(addWorktree(dir), session)).code, 2, "another's worktree");
   });
 });
 
@@ -252,12 +362,11 @@ describe('quality gate: blocking', () => {
   it('counts each subagent on its own', async () => {
     const dir = makeRepo({ check: TYPE_ERROR });
     await gate(dir);
-    await gate(dir, {
-      hook_event_name: 'SubagentStop',
-      agent_id: 'a7',
-      agent_type: 'workflow-subagent',
-    });
-    await gate(dir, { hook_event_name: 'SubagentStop', agent_id: 'a7', stop_hook_active: true });
+    const tree = addWorktree(dir);
+    const stop = { hook_event_name: 'SubagentStop', agent_id: 'a7' };
+    const session = { CLAUDE_PROJECT_DIR: dir };
+    await gate(tree, stop, session);
+    await gate(tree, { ...stop, stop_hook_active: true }, session);
     assert.equal(state(dir)['s1:main'].blocks, 1);
     assert.equal(state(dir)['s1:a7'].blocks, 2);
   });

@@ -3,8 +3,11 @@
 // run a pinned copy from .factory/hooks/, registered in .claude/settings.json as
 //   node "${CLAUDE_PROJECT_DIR}/.factory/hooks/quality-gate.mjs"
 // It runs `pnpm -s factory:check` (tsc, eslint, vitest on what changed) only when there is
-// work to check: changes or commits ahead of the base branch, while the ledger says build,
-// verify or operate (or, with no ledger, as in cloud runs, on a feat/fix/chore/claude branch).
+// work to check: changes, or commits that would change the base branch, while the ledger says
+// build, verify or operate (or, with no ledger, as in cloud runs, on a feat/fix/chore/claude
+// branch). A subagent is checked only in a worktree of its own: one that shares the session's
+// checkout, such as a reviewer, can't answer for what others left there, and the session's own
+// stop checks it.
 // A failure blocks the stop (exit 2) with the first 40 lines of output, so Claude keeps
 // working. After 3 blocks in a row it lets the stop through and records the block in the
 // ledger, so the workflow marks the issue blocked instead of merging it.
@@ -14,12 +17,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { currentBranch, factoryDir, ledgerStage, mainCheckout } from './lib/repo.mjs';
+import { currentBranch, factoryDir, gitDirOf, ledgerStage, mainCheckout } from './lib/repo.mjs';
 
 const STAGES = new Set(['build', 'verify', 'operate']);
 const BRANCHES = /^(feat|fix|chore|claude)\//;
@@ -38,7 +42,9 @@ const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
  * @param {string} cwd
  */
 function git(args, cwd) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  // In a partial clone git would fetch what it lacks. The gate must not need the network.
+  const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
+  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true });
   return r.status === 0 ? String(r.stdout).trim() : null;
 }
 
@@ -51,14 +57,32 @@ function baseRef(/** @type {string} */ cwd) {
 }
 
 /**
- * Whether there is anything to check: uncommitted changes, or commits ahead of the base.
+ * Whether a subagent stopping in `cwd` has a worktree of its own. The hook's input gives the
+ * agent's folder, and CLAUDE_PROJECT_DIR is the session's, which can be a linked worktree too.
+ * @param {string} cwd
+ */
+function hasOwnWorktree(cwd) {
+  const agent = gitDirOf(cwd);
+  // Only a linked worktree's git folder has this file.
+  if (!agent || !existsSync(join(agent.gitDir, 'commondir'))) return false;
+  const project = process.env.CLAUDE_PROJECT_DIR;
+  const session = project ? gitDirOf(project) : null;
+  return !session || realpathSync.native(session.gitDir) !== realpathSync.native(agent.gitDir);
+}
+
+/**
+ * Whether there is anything to check: uncommitted changes, or commits that would change the base.
+ * After a squash merge the branch's commits are still ahead, but merging them changes nothing.
  * @param {string} cwd
  * @param {string | null} base
  */
 function hasWork(cwd, base) {
   if (git(['status', '--porcelain'], cwd)) return true;
   if (!base) return false;
-  return Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) > 0;
+  if (Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) === 0) return false;
+  // null for a conflict, or a git that can't do this: then there's work, as far as we know.
+  const merged = git(['merge-tree', '--write-tree', '--no-messages', base, 'HEAD'], cwd);
+  return merged === null || merged !== git(['rev-parse', `${base}^{tree}`], cwd);
 }
 
 /**
@@ -216,6 +240,7 @@ async function main() {
     (typeof input.cwd === 'string' && input.cwd) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const root = mainCheckout(cwd);
   if (!root) return;
+  if (input.hook_event_name === 'SubagentStop' && !hasOwnWorktree(cwd)) return;
   const stage = ledgerStage(cwd);
   const branch = currentBranch(cwd) ?? '';
   if (stage !== null ? !STAGES.has(stage) : !BRANCHES.test(branch)) return;
