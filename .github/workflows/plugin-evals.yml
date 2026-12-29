@@ -106,6 +106,20 @@ jobs:
             --threshold 1 --max-cost-usd 1 --keep-temp \
             --json eval-results.json --report eval-report.html
 
+      - name: Say which evals failed, and why
+        if: failure() && steps.token.outputs.present == 'true'
+        run: |
+          [ -f eval-results.json ] || exit 0
+          node -e '
+            const { cases } = JSON.parse(require("node:fs").readFileSync("eval-results.json", "utf8"));
+            for (const c of cases)
+              for (const run of Object.values(c.arms).flat().filter((r) => !r.passed)) {
+                const why = run.graders.filter((g) => !g.passed).map((g) => `${g.name}: ${g.explanation}`);
+                if (run.error) why.unshift(run.error);
+                console.log(`::error title=${c.name}::${why.join("; ").replace(/\s+/g, " ").slice(0, 600)}`);
+              }
+          '
+
       - name: Keep the results
         if: always() && steps.token.outputs.present == 'true'
         uses: actions/upload-artifact@v6
