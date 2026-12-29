@@ -58,9 +58,11 @@ A session with no activity is paused, and may later be reclaimed with everything
    release.
 3. The rulesets on `main` and `develop` can be read in the cloud, so Build still requires them. It
    warns that the production environment's settings couldn't be read.
-4. The staging address comes from `STAGING_URL`, then the repo variable, then the newest successful
-   staging deployment that `railway-app[bot]` recorded on GitHub. Verify uses it only if its `/healthz`
-   reports the commit. Build's agents get it from the same command.
+4. The staging address comes from `STAGING_URL`, then the repo variable, which the cloud can't read. So
+   the owner sets `STAGING_URL` once in the cloud environment they use for the product. Without it,
+   the newest successful `staging` deployment on GitHub with a Railway app address is tried. Verify
+   uses an address only if its `/healthz` reports the commit, and otherwise stops with the setting as
+   its one fix. Build's agents get the address from the same command.
 5. If the environment's network blocks staging, Verify stops with one fix: which host to allow, and
    where. It names the host only in the session, never on GitHub.
 6. When Sentry's settings can't be read, the live `staging-sentry` run decides. A product without that
@@ -101,9 +103,9 @@ used 401 calls against an estimate of about 274.
 3. Build's limit for a run is the approved number less what this cycle's Build runs have used. Fix
    loops count towards it.
 4. Each run is recorded on the spec PR in one comment, when it starts and when it ends, so a new
-   session knows. A run that never recorded its end is charged 1.5 times the estimate of the issues it
-   was given that are now done, in progress or blocked. That is an approximation, and the report says
-   so.
+   session knows. A run that never recorded its end is charged 1.5 times the estimate of the issues it finished, plus
+   the plain estimate of each it left with an open PR, and never more than its limit. An issue the next
+   run was given again wasn't finished. That is an approximation, and the report says so.
 5. Before starting, Build says how many calls it expects and may use, and whether it should finish.
 6. When what's left can't pay for the cheapest issue still to build, Build blocks with what's left and
    the one command that allows more. It never raises the number itself.
@@ -127,8 +129,8 @@ used 401 calls against an estimate of about 274.
 4. Merging the spec PR makes only its own issues ready. Other `factory:planned` issues stay parked
    ([ADR 6](../docs/adr/0006-cycle-issues.md)). An issue that the owner, Verify or a change request
    labels `factory:ready` is built, as today.
-5. A plan key used in an earlier cycle makes a new issue. The release PR lists the issues closed since
-   this cycle's Gate 1.
+5. A plan key used in an earlier cycle makes a new issue. The release PR lists every issue closed since the last release published before this cycle's Gate 1,
+   and marks the ones that belong to the feature.
 6. A new cycle clears both gates, so Verify can't mistake the old approval or release for this one. Its
    ledger stage is `gate1`, never `define`, because the guard lets Claude edit a product's Claude
    settings during `define`.
@@ -186,7 +188,8 @@ and Windows.
 3. `merge-pr.mjs` refuses, in tests, a wrong base, a fork, a draft, a moved head, a missing, failed or
    unfinished check, and anything it can't read. An already merged PR gives exit 0.
 4. A plan estimated at 240 Build calls gets a limit of 360. After a run that used 200, the next gets
-   160. After a run that was cut off, usage is never 0 if it finished an issue.
+   160. A run cut off early, followed by one that builds everything, isn't charged for what the second
+   built. A run started with an empty ledger never reuses an earlier run's id.
 5. With two parked issues and a new plan of three, merging the spec PR readies exactly three.
 6. A product rebuilt from GitHub alone gives the right stage and next command in each row of R4.2, and
    during a feature's Build and Verify, without the last cycle's gates.

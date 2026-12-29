@@ -1,0 +1,146 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "After Gate 1, a rebuilt ledger skipped Build",
+    "resolution": "R4.2: merged but still planned is gate1"
+  },
+  {
+    "id": "D2",
+    "severity": "blocking",
+    "problem": "During Define, a rebuild kept the last cycle's gates",
+    "resolution": "A draft spec PR is the cycle's state"
+  },
+  {
+    "id": "D3",
+    "severity": "blocking",
+    "problem": "The setup checklists can't pass in the cloud",
+    "resolution": "A feature doesn't run them (R3.2)"
+  },
+  {
+    "id": "D4",
+    "severity": "blocking",
+    "problem": "Draft state has no public REST call",
+    "resolution": "The session's own route, with a fallback (R1.5)"
+  },
+  {
+    "id": "D5",
+    "severity": "blocking",
+    "problem": "Issues made mid-cycle were ignored by Build",
+    "resolution": "The cycle marker no longer decides what is built"
+  },
+  {
+    "id": "D6",
+    "severity": "blocking",
+    "problem": "Stage define relaxes a guard rule",
+    "resolution": "A feature uses stage gate1 (R6.6)"
+  },
+  {
+    "id": "D7",
+    "severity": "major",
+    "problem": "Resume did nothing after Gate 2",
+    "resolution": "R4.2, last row"
+  },
+  {
+    "id": "D8",
+    "severity": "major",
+    "problem": "Usage was lost with the ledger",
+    "resolution": "Runs are recorded on the spec PR (R5.4)"
+  },
+  {
+    "id": "D9",
+    "severity": "major",
+    "problem": "A nearly used-up budget looped",
+    "resolution": "R5.6 and R5.7"
+  },
+  {
+    "id": "D10",
+    "severity": "major",
+    "problem": "The approval could be edited after merging",
+    "resolution": "Read from the merge commit (R5.2)"
+  },
+  {
+    "id": "D11",
+    "severity": "major",
+    "problem": "Merging looked only at ci",
+    "resolution": "Every check counts (R2.2)"
+  },
+  {
+    "id": "D12",
+    "severity": "major",
+    "problem": "Retrying a finished merge failed",
+    "resolution": "R2.4"
+  },
+  {
+    "id": "D13",
+    "severity": "major",
+    "problem": "A stranger's comment could steer a cloud session",
+    "resolution": "R4.4"
+  },
+  {
+    "id": "D14",
+    "severity": "major",
+    "problem": "Continuing Define couldn't tell what was done",
+    "resolution": "R6.7"
+  },
+  {
+    "id": "D15",
+    "severity": "major",
+    "problem": "A feature couldn't be dropped",
+    "resolution": "R6.8"
+  },
+  {
+    "id": "D16",
+    "severity": "major",
+    "problem": "Old blocked issues stop Verify",
+    "resolution": "Listed in the interview (R6.2); behaviour unchanged"
+  },
+  {
+    "id": "D17",
+    "severity": "minor",
+    "problem": "Some published text wasn't redacted",
+    "resolution": "R2.5"
+  },
+  {
+    "id": "D18",
+    "severity": "blocking",
+    "problem": "GitHub's records don't hold the staging address",
+    "resolution": "STAGING_URL in the cloud environment (R3.4)"
+  },
+  {
+    "id": "D19",
+    "severity": "minor",
+    "problem": "The ceiling's share of the week wasn't shown",
+    "resolution": "R5.1"
+  },
+  {
+    "id": "D20",
+    "severity": "minor",
+    "problem": "A hotfix mid-cycle restarts Verify's loop count",
+    "resolution": "Kept: cycle 1 accepted it. The release list no longer depends on it"
+  },
+  {
+    "id": "D21",
+    "severity": "minor",
+    "problem": "A whole cloud run can't be proved before release",
+    "resolution": "Known risk, stated in the spec and the PR"
+  },
+  {
+    "id": "D22",
+    "severity": "major",
+    "problem": "A cut-off run was charged for a later run's work",
+    "resolution": "R5.4"
+  },
+  {
+    "id": "D23",
+    "severity": "major",
+    "problem": "Run ids repeated after a rebuild",
+    "resolution": "Restored from the comments (interfaces)"
+  },
+  {
+    "id": "D24",
+    "severity": "major",
+    "problem": "The release PR could leave out shipped work",
+    "resolution": "R6.5"
+  }
+]

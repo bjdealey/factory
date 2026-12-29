@@ -38,7 +38,7 @@ from `factory/spec*`. Anything else exits 2 and says the command isn't allowed. 
 | 1 | refused: `{ok: false, reason}`. Base isn't `develop`, a fork, a draft, closed, conflicts, the constraint check, or a check that failed, hasn't finished, or a missing `ci` |
 | 4 | GitHub couldn't be read, or refused the merge; nothing is assumed merged |
 
-It reads the PR, runs the constraint check, and reads every check run and commit status on that head.
+It reads the PR, runs the constraint check, and reads every check run and commit status on that head, one by one: GitHub's combined state says `pending` when there are no statuses.
 Skipped and neutral runs pass. Then it squash-merges naming that head's commit, so a later push isn't
 merged, reads the PR again, and reports 0 only if it says merged. While GitHub hasn't worked out whether
 the PR can merge, it asks again for up to a minute. `merge-bump.mjs` uses the same function, with its own
@@ -47,8 +47,9 @@ file check in place of the constraint check.
 ## Staging address
 
 `node preview-web.mjs --print-url [--repo o/n]` prints it, following R3.4, for agents to put in
-`STAGING_URL`. A deployment counts only if `railway-app[bot]` created it and its environment is
-`staging`, or ends in ` / staging`.
+`STAGING_URL`. A deployment on GitHub counts only if it succeeded, its environment is `staging`, and its address is
+an `https` one ending in `.up.railway.app`. Railway's own records link to its dashboard, so they
+don't count.
 
 ## Cycle files
 
@@ -93,7 +94,9 @@ nothing wakes for it:
 
     <!-- factory:build-run {"id":"build-2","issues":[101,102],"limit":160,"used":null} -->
 
-`used` is `null` until the run ends. Only comments by people with write access count. If the comment
+`rebuild` restores Build's runs from these comments, and `run-start` takes the next id after both the
+ledger's and the comments'. `run-end` edits the comment by its GitHub id. Two comments with one run id
+are an error. `used` is `null` until the run ends. Only comments by people with write access count. If the comment
 can't be written, Build doesn't start.
 
 ## `build-plan.mjs`
