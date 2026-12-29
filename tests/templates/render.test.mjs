@@ -209,10 +209,13 @@ describe('templates/web', () => {
       'scripts/release.ts',
       'scripts/release-plan.mjs',
       'scripts/smoke-web.mjs',
+      'scripts/staging-sentry.mjs',
       'e2e/smoke.spec.ts',
       '.railway/railway.ts',
       'sentry.config.json',
       '.github/workflows/release.yml',
+      '.github/workflows/staging-sentry.yml',
+      '.github/workflows/staging-sentry-run.yml',
     ]) {
       assert.ok(plan.has(file), file);
     }
