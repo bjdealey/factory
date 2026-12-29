@@ -110,6 +110,7 @@ jobs:
         if: failure() && steps.token.outputs.present == 'true'
         run: |
           [ -f eval-results.json ] || exit 0
+          # shellcheck disable=SC2016 # the ${} are JavaScript's
           node -e '
             const { cases } = JSON.parse(require("node:fs").readFileSync("eval-results.json", "utf8"));
             for (const c of cases)
