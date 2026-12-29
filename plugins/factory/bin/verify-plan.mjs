@@ -55,6 +55,7 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {GhIssue[]} openTasks open factory:task issues
  * @property {{ body: string, createdAt: string }[]} found every found-in-verify issue
  * @property {string} previousTag
+ * @property {string | null} previousAt when it was published; its fix loops don't count
  * @property {string[]} changedSinceTag files changed on develop since previousTag (or main)
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
@@ -80,6 +81,7 @@ const UNREAD = {
   openTasks: [],
   found: [],
   previousTag: '',
+  previousAt: null,
   changedSinceTag: [],
   devtools: false,
   skills: { ok: false, detail: '' },
@@ -285,7 +287,7 @@ export function assess(facts, { plugin }) {
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
-      loop: currentLoop(facts.found, facts.gate1?.at ?? null),
+      loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
     },
   };
@@ -330,10 +332,28 @@ function waitForCi(repo, sha, timeoutMs, intervalMs) {
   }
 }
 
+/**
+ * The newest published version, or null before the first. A release without a readable date is an
+ * error: fix loops count from it, and guessing would give this release too many or none.
+ * @param {{ tagName: string, isDraft: boolean, publishedAt: string | null }[]} releases
+ */
+export function latestRelease(releases) {
+  if (!Array.isArray(releases)) {
+    throw new GitHubUnavailableError("GitHub's list of releases can't be read");
+  }
+  const published = releases
+    .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName))
+    .map((r) => ({ tag: r.tagName, at: r.publishedAt ?? '' }));
+  const undated = published.find((r) => Number.isNaN(Date.parse(r.at)));
+  if (undated) {
+    throw new GitHubUnavailableError(`GitHub gives no publish date for release ${undated.tag}`);
+  }
+  return published.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
+}
+
 /** @param {string} repo */
-function latestTag(repo) {
-  /** @type {{ tagName: string, isDraft: boolean, publishedAt: string }[]} */
-  const releases = ghJson([
+const listReleases = (repo) =>
+  ghJson([
     'release',
     'list',
     '--repo',
@@ -343,12 +363,6 @@ function latestTag(repo) {
     '--json',
     'tagName,isDraft,publishedAt',
   ]);
-  return (
-    releases
-      .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName))
-      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]?.tagName ?? ''
-  );
-}
 
 /** @param {string[]} argv */
 function main(argv) {
@@ -396,7 +410,8 @@ function main(argv) {
     git(['fetch', '--quiet', '--tags', 'origin', 'main', 'develop']);
     const developSha = git(['rev-parse', 'origin/develop']).trim();
     const mainAhead = Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim());
-    const previousTag = latestTag(repo);
+    const previous = latestRelease(listReleases(repo));
+    const previousTag = previous?.tag ?? '';
     const mcp = existsSync('.mcp.json') ? readFileSync('.mcp.json', 'utf8') : '';
     const [releasePr = null] = ghJson([
       'pr',
@@ -458,6 +473,7 @@ function main(argv) {
         'body,createdAt',
       ]),
       previousTag,
+      previousAt: previous?.at ?? null,
       changedSinceTag: git([
         'diff',
         '--name-only',

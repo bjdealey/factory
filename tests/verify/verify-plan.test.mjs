@@ -2,13 +2,13 @@
 // T45: what /factory:verify does next, from the ledger and GitHub (verify-plan.mjs's assess).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
-import { assess, deployBlockers } from '../../plugins/factory/bin/verify-plan.mjs';
+import { decide, findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
+import { assess, deployBlockers, latestRelease } from '../../plugins/factory/bin/verify-plan.mjs';
 import { finding, STAGING } from './harness.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def5';
@@ -40,6 +40,7 @@ const facts = (extra = {}) => ({
   openTasks: [task(4, 'factory:planned')],
   found: [],
   previousTag: '',
+  previousAt: null,
   changedSinceTag: ['apps/web/src/App.tsx', 'apps/api/migrations/0001_init.sql', 'README.md'],
   devtools: false,
   skills: { ok: true, detail: 'doctor passed' },
@@ -85,6 +86,58 @@ describe('verify-plan assess', () => {
       found: [issue(1, '2026-12-16T09:00:00Z'), issue(2, '2026-11-01T09:00:00Z')],
     });
     assert.equal(result.args?.loop, 1);
+  });
+
+  it('gives each release its own fix loops, counted from the later of gate 1 and the last release', () => {
+    const issue = (/** @type {number} */ loop, /** @type {string} */ createdAt) => ({
+      body: findingIssue(finding(), loop, 0).body,
+      createdAt,
+    });
+    const first = [issue(1, '2026-12-16T09:00:00Z'), issue(2, '2026-12-16T12:00:00Z')];
+    const released = { previousTag: 'v0.1.0', previousAt: '2026-12-17T10:00:00Z' };
+    const next = (/** @type {Record<string, any>} */ extra) => {
+      const loop = plan(extra).args?.loop ?? -1;
+      const result = { missing: [], blocking: [finding()], loop, release: null };
+      return { from: loop, ...decide({ status: 'fail', ...result }, loop) };
+    };
+    // The pilot's fault: the first release used both loops, so the second got none.
+    const second = next({ ...released, found: first });
+    assert.deepEqual([second.from, second.next, second.loop], [0, 'fix', 1]);
+    assert.equal(next({ found: first }).next, 'blocked', 'the first release still has two');
+    const used = [...first, issue(1, '2026-12-18T09:00:00Z'), issue(2, '2026-12-18T12:00:00Z')];
+    assert.equal(next({ ...released, found: used }).next, 'blocked');
+    // A hotfix released between two loops is the previous release from then on.
+    const hotfix = { previousTag: 'v0.1.1', previousAt: '2026-12-18T10:30:00Z' };
+    const between = [...first, issue(1, '2026-12-18T09:00:00Z')];
+    assert.equal(plan({ ...hotfix, found: between }).args?.loop, 0);
+    assert.equal(plan({ ...hotfix, found: used }).args?.loop, 2);
+    // A second build-out: gate 1 is later than the release.
+    const again = { state: 'passed', pr: 9, at: '2026-12-19T10:00:00Z' };
+    assert.equal(plan({ ...released, gate1: again, found: used }).args?.loop, 0);
+  });
+
+  it('takes the newest published version as the previous release, and needs its date', () => {
+    const release = (
+      /** @type {string} */ tagName,
+      /** @type {string | null} */ publishedAt,
+      isDraft = false,
+    ) => ({ tagName, publishedAt, isDraft });
+    assert.equal(latestRelease([]), null);
+    assert.deepEqual(
+      latestRelease([
+        release('v0.1.0', '2026-12-01T10:00:00Z'),
+        release('v0.1.1', '2026-12-03T10:00:00Z'),
+        release('v0.2.0', null, true),
+        release('nightly', null),
+      ]),
+      { tag: 'v0.1.1', at: '2026-12-03T10:00:00Z' },
+    );
+    for (const at of [null, '', 'soon']) {
+      assert.throws(
+        () => latestRelease([release('v0.1.0', '2026-12-01T10:00:00Z'), release('v0.2.0', at)]),
+        /no publish date for release v0\.2\.0/,
+      );
+    }
   });
 
   it('issues still to build go to Build first; blocked ones block', () => {
@@ -318,6 +371,55 @@ describe('verify-plan.mjs', () => {
       assert.ok(!existsSync(join(dir, 'calls.log')), 'gh was never called');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('exits 4 without args when the previous release cannot be read or dated', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
+    try {
+      const bin = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+      const product = join(dir, 'product');
+      const env = {
+        ...process.env,
+        FACTORY_DIR: join(product, '.factory'),
+        FACTORY_GH_BIN: fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url)),
+        GH_STUB_DIR: dir,
+      };
+      const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
+        const out = spawnSync(command, args, { encoding: 'utf8', cwd: product, env });
+        return { ...out, text: `${out.stdout}${out.stderr}` };
+      };
+      const git = (/** @type {string[]} */ ...args) => {
+        const out = run('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+        assert.equal(out.status, 0, out.text);
+      };
+      // The guard check reads the repo's name from the end of origin's address.
+      const origin = join(dir, 'github.com', 'o', 'r.git').replaceAll('\\', '/');
+      mkdirSync(join(product, '.factory', 'hooks'), { recursive: true });
+      mkdirSync(join(product, '.claude'));
+      writeFileSync(join(product, '.factory', 'hooks', 'guard.mjs'), '');
+      writeFileSync(join(product, '.claude', 'settings.json'), '".factory/hooks/guard.mjs"');
+      git('init', '-q', '--bare', origin);
+      git('init', '-q', '-b', 'main');
+      git('remote', 'add', 'origin', origin);
+      git('commit', '-q', '--allow-empty', '-m', 'start');
+      git('push', '-q', 'origin', 'main', 'main:develop');
+      const args = ['--product', 'demo', '--repo', 'o/r', '--platforms', 'web'];
+      const init = run(process.execPath, [join(bin, 'ledger.mjs'), 'init', ...args]);
+      assert.equal(init.status, 0, init.text);
+      for (const releases of [
+        [{ tagName: 'v0.1.0', isDraft: false, publishedAt: null }],
+        'not a list',
+      ]) {
+        writeFileSync(join(dir, 'state.json'), JSON.stringify({ issues: [], prs: [], releases }));
+        const out = run(process.execPath, [join(bin, 'verify-plan.mjs')]);
+        assert.equal(out.status, 4, out.text);
+        const json = JSON.parse(out.stdout);
+        assert.equal(json.next, 'blocked');
+        assert.equal(json.args, undefined);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

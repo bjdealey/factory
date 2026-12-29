@@ -35,15 +35,16 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  */
 
 /**
- * How many fix loops this build-out has run: the highest loop marker on a found-in-verify
- * issue created since `since` (gate 1).
+ * How many fix loops this release has run: the highest loop marker on a found-in-verify issue
+ * created since the latest of `since` (gate 1, and the previous release if there is one).
  * @param {{ body: string, createdAt: string }[]} issues
- * @param {string | null} since
+ * @param {(string | null)[]} since
  */
 export function currentLoop(issues, since) {
+  const from = Math.max(0, ...since.map((at) => (at ? Date.parse(at) : 0)));
   let loop = 0;
   for (const issue of issues) {
-    if (since && issue.createdAt < since) continue;
+    if (Date.parse(issue.createdAt) < from) continue;
     const m = FOUND_MARKER.exec(issue.body);
     if (m) loop = Math.max(loop, Number(m[1]));
   }
