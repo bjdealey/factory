@@ -81,7 +81,9 @@ export function restGh(args, context) {
     }
   };
   if (name === 'repo view' && words[0]) options.repo = [words[0]];
-  const base = name === 'auth status' ? '' : `repos/${repoOf(options, words, context)}`;
+  // These two are about the account, not a repo, so they work in any folder.
+  const anywhere = name === 'auth status' || name === 'event listen';
+  const base = anywhere ? '' : `repos/${repoOf(options, words, context)}`;
   // With --json, `pr checks` reads like the others.
   if (command.text && !(command.read && options.json)) {
     /** @type {Send} */

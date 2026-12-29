@@ -275,7 +275,8 @@ describe('the rest of bin/ in a cloud session', () => {
     const out = spawnSync(
       process.execPath,
       [...[join(BIN, 'wait-pr.mjs'), '70', ...REPO], ...['--interval', '1', '--timeout', '0.03']],
-      { encoding: 'utf8', env },
+      // A folder without a git remote: --repo says it all.
+      { encoding: 'utf8', env, cwd: dir },
     );
     assert.equal(out.status, 8, out.stderr);
     assert.equal(JSON.parse(out.stdout).event, 'timeout');

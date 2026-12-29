@@ -21,7 +21,7 @@ describe('redactRailwayUrls', () => {
 
   it('finds it inside Markdown and in a regular expression', () => {
     const address = 'https://app-staging-1a2b.up.railway.app';
-    for (const mark of ['_', '__', '*', '`', '~~', '"', '|']) {
+    for (const mark of ['-', '--', '_', '__', '*', '`', '~~', '"', '|']) {
       const out = redactRailwayUrls(`${mark}${address}${mark}`);
       assert.equal(out, `${mark}$STAGING_URL${mark}`);
     }
@@ -30,6 +30,13 @@ describe('redactRailwayUrls', () => {
       redactRailwayUrls('{"u":"https:\\/\\/app-staging-1.up.railway.app"}'),
       '{"u":"$STAGING_URL"}',
     );
+  });
+
+  it('is quick on a long text without breaks', () => {
+    const text = 'a'.repeat(200_000);
+    const start = performance.now();
+    assert.equal(redactRailwayUrls(text), text);
+    assert.ok(performance.now() - start < 2000);
   });
 
   it('leaves other addresses alone, Railway docs and custom domains included', () => {

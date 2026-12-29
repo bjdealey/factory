@@ -4,7 +4,8 @@
 // <service>-<environment>-<hash>.up.railway.app, so the environment says which variable it is.
 
 // Also with a Markdown `_` right after it, or with its dots escaped as in a regular expression.
-const RAILWAY_HOST = /(?:https?:\\?\/\\?\/)?([a-z0-9-]+)\\*\.up\\*\.railway\\*\.app(?![a-z0-9-])/gi;
+const RAILWAY_HOST =
+  /(?:https?:\\?\/\\?\/)?([a-z0-9-]{1,63})\\*\.up\\*\.railway\\*\.app(?![a-z0-9])/gi;
 
 /**
  * The text with each Railway address swapped for the repo variable that holds it: `$STAGING_URL`
