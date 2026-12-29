@@ -38,15 +38,15 @@ Merging the spec PR starts `/factory:build` in the same session, and from there 
 
 - an implementer agent builds it test-first in its own worktree and opens a PR into `develop`;
 - a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);
-- the implementer fixes blocking findings, and a fixer agent gets CI green and merges it.
+- the implementer fixes blocking findings (up to 2 attempts, with up to 3 review rounds), and a fixer agent gets CI green and merges it.
 
-An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A run never spends more than its agent-call budget (160 by default); when the budget runs out, the next `/factory:build` or `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
+An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (after a review, it lists up to 10 of the findings left; if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A run never spends more than its agent-call budget (160 by default); when the budget runs out, the next `/factory:build` or `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
 
 ## Verifying
 
-When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit, then the `factory:verify-workflow` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
+When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit. For a web product it then checks that Sentry is set up, and runs the product's `staging-sentry.yml`, which sends one test error through staging and looks for it in Sentry. Anything missing is reported at once, before any agent runs; if Sentry itself can't be reached, that's a warning in the release dossier. Then the `factory:verify-workflow` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
 
-Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice. When everything passes, a release lead agent opens a PR into `develop` that bumps the version and `CHANGELOG.md` (from the `feat:` and `fix:` titles Build gives its PRs), Verify merges it once its checks pass, and then opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
+Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice for each release. When everything passes, a release lead agent opens a PR into `develop` that bumps the version and `CHANGELOG.md` (from the `feat:` and `fix:` titles Build gives its PRs), Verify merges it once its checks pass, and then opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
 
 ## Operating
 
@@ -88,10 +88,14 @@ To redeploy an older release yourself: `gh workflow run release.yml -f ref=v1.2.
 Claude Code can act under your own GitHub identity, so a prompt that says "don't merge to main" isn't enough. Each product repo the factory creates carries:
 
 - a **PreToolUse guard hook** that blocks, before they run, merges into `main`, pushes to `main`, production deploys, protection changes and reads of secret files;
-- a **quality-gate hook** that won't let Claude finish while typecheck, lint or tests fail;
+- a **quality-gate hook** that won't let Claude finish while typecheck, lint or tests fail. It skips a branch that is already merged, and an agent that shares the session's checkout. After 3 blocks it lets the stop through and remembers, for that branch, the tests that failed each time: it doesn't block for those again until the checks pass there, and CI decides;
 - **GitHub rulesets with no bypass**, as a backstop.
 
 The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are copied into each product repo as `.factory/hooks/`, registered by the repo's own `.claude/settings.json` (template in [`plugins/factory/templates/common/`](plugins/factory/templates/common/.claude/settings.json)). They run as project hooks, so they also apply in cloud sessions and inside workflow agents, and Claude can't edit them. When the plugin ships a newer guard, `/factory:doctor` says so; update a repo's copy yourself with `node <plugin>/bin/update-hooks.mjs <repo folder>`, then commit it like any other change. The guard reads Bash, PowerShell and cmd syntax, sees through wrappers such as `bash -c`, `pwsh -EncodedCommand`, `npx` and `env`, and blocks anything it can't follow when it mentions a guarded tool. [`tests/guard/cases.json`](tests/guard/cases.json) lists what it allows and blocks.
+
+### Updating a product to 0.10.0
+
+Update the plugin (`/plugin update`), and an existing product gets the new Verify and Build behaviour with it. Its hooks are its own copy: run `node <plugin>/bin/update-hooks.mjs <repo folder>` and commit the result to get the quality-gate and guard changes. A product made before 0.10.0 has no `staging-sentry.yml`, so Verify skips the live Sentry test and says so in a warning; it still checks that Sentry is set up.
 
 ## Repository layout
 
