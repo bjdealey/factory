@@ -33,7 +33,9 @@ Never add `--new` or `--platforms` yourself. Starting a product is `/factory:sta
 node "${CLAUDE_PLUGIN_ROOT}/bin/status.mjs" --json --offline
 ```
 
-It's offline because step 1 has just read GitHub. If it exits 1, pass on its `error` and stop.
+It's offline because step 1 has just read GitHub. If it prints an
+`error`, pass that on and stop. If it prints `next`, go on, whatever the exit code: a sandbox can
+make a command that worked exit 1.
 
 ## 3. Hand off
 

@@ -198,7 +198,10 @@ describe('verify-plan assess', () => {
     assert.match(red.detail, /failure.*Fix develop until ci is green/);
     const running = plan({ ci: { ...facts().ci, status: 'in_progress', conclusion: '' } });
     assert.match(running.detail, /still in_progress.*once ci on develop finishes/);
-    assert.match(plan({ ci: null }).detail, /ci never ran on develop abc1234/);
+    assert.match(
+      plan({ ci: null }).detail,
+      /ci never ran on develop abc1234.*Merge a PR into develop, which starts ci/,
+    );
     const staging = plan({
       preview: { url: STAGING, ready: false, detail: 'staging runs 9999999' },
     });

@@ -18,7 +18,7 @@ section says so and names the release diff it was fixed from.
 
 The PR is a **draft**, labelled `factory:hotfix`, from a `claude/fix-<n>-<slug>` branch. To ship
 it, mark it ready and merge it: `release.yml` deploys it, smoke-tests production and rolls back
-by itself if the smoke check fails, and `sync-develop` brings the fix into `develop`. The next
+by itself if the smoke check fails. The next Build or Verify brings the fix into `develop`. The next
 daily run comments on the issue whether the error stopped.
 
 Each hotfix bumps the patch version, because `release.yml` refuses a version that's already

@@ -5,7 +5,7 @@
 // plugin-ci `templates` job does.
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -155,7 +155,15 @@ describe('templates/common', () => {
 
   it('names the CI job ci, the required status check', () => {
     assert.match(text('.github/workflows/ci.yml'), /\njobs:\n(?:\s*#.*\n)*\s+ci:\n/);
-    assert.match(text('.github/workflows/sync-develop.yml'), /git merge --no-edit origin\/main/);
+  });
+
+  it('has no workflow that pushes: Railway holds a bot commit until someone approves it', () => {
+    const folder = join(TEMPLATES_DIR, 'common', '.github', 'workflows');
+    const names = readdirSync(folder);
+    assert.deepEqual(names, ['ci.yml']);
+    for (const name of names) {
+      assert.doesNotMatch(readFileSync(join(folder, name), 'utf8'), /git push/, name);
+    }
   });
 
   it('fills the factory repo into the settings, and the check script into package.json', () => {

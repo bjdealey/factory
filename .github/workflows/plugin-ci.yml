@@ -99,7 +99,7 @@ jobs:
       - name: actionlint (rendered product workflows and this repo's)
         run: |
           docker run --rm -v "$RUNNER_TEMP/rendered:/product" -v "$PWD:/factory" rhysd/actionlint:latest \
-            -color /product/.github/workflows/ci.yml /product/.github/workflows/sync-develop.yml \
+            -color /product/.github/workflows/ci.yml \
             /product/.github/workflows/release.yml /product/.github/workflows/sentry-issues.yml \
             /product/.github/workflows/staging-sentry.yml /product/.github/workflows/staging-sentry-run.yml \
             /factory/.github/workflows/plugin-ci.yml /factory/.github/workflows/plugin-evals.yml

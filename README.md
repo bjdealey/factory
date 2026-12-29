@@ -97,6 +97,10 @@ The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are cop
 
 Update the plugin (`/plugin update`), and an existing product gets the new Verify and Build behaviour with it. Its hooks are its own copy: run `node <plugin>/bin/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop` to get the quality-gate and guard changes. A product made before 0.10.0 has no `staging-sentry.yml`, so Verify skips the live Sentry test and says so in a warning; it still checks that Sentry is set up.
 
+### Updating a product to 0.10.1
+
+Delete `.github/workflows/sync-develop.yml` from a product made before 0.10.1. It merged `main` back into `develop` as GitHub's bot, and Railway doesn't deploy a bot's commit to staging until someone approves it. Build and Verify now do that merge when they start, with your own sign-in.
+
 ## Repository layout
 
 ```text

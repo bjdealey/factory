@@ -262,7 +262,9 @@ export function assess(facts, { plugin }) {
       : `ci never ran on develop ${facts.developSha.slice(0, 7)}`,
     ci?.status === 'completed'
       ? 'Fix develop until ci is green (a fix PR into develop), then run /factory:verify again.'
-      : 'Run /factory:verify again once ci on develop finishes.',
+      : ci
+        ? 'Run /factory:verify again once ci on develop finishes.'
+        : `Merge a PR into develop, which starts ci, then run /factory:verify again. GitHub starts no ci for a commit its bot pushed; a sync-develop workflow from before factory 0.10.1 does that, so delete it.`,
   );
   if (!green) return failed();
   const web = facts.platforms.includes('web');

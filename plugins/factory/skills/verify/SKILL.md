@@ -52,7 +52,7 @@ unblock` first: the user has dealt with the block. Then:
 | `gate2`   | The release PR (`releasePr`) is open and describes `develop` HEAD: go to step 5.                                                                                                                                            |
 | `watch`   | The release PR (`releasePr`) merged, but its release isn't recorded yet: go to step 6.                                                                                                                                      |
 | `nothing` | Say that `develop` has nothing to release, and stop.                                                                                                                                                                        |
-| `blocked` | `ledger block "<detail>"`, then tell the user each failed check's `detail` and `fix`. A `guard` failure needs no block. Stop. Exit 4 means GitHub couldn't be read: say `/factory:resume` carries on once it can, and stop. |
+| `blocked` | If the only failed check is `develop-has-main`, run its `fix` (it merges `main` into `develop`, which is allowed, or in an older product waits for its `sync-develop` workflow), then run step 1 again, at most once. Otherwise `ledger block "<detail>"`, then tell the user each failed check's `detail` and `fix`. A `guard` failure needs no block. Stop. Exit 4 means GitHub couldn't be read: say `/factory:resume` carries on once it can, and stop. |
 
 ## 2. Run the checks
 
