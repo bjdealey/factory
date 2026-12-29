@@ -60,7 +60,7 @@ describe('/api/debug-sentry', () => {
     return { app, seen, clock, send };
   };
 
-  test('reports one error that carries only the id', async () => {
+  test('reports one error, whose message holds only the id', async () => {
     const { app, seen, send } = start('staging');
     expect(await send('?id=12345678901234567890&note=hello')).toEqual({
       status: 202,
@@ -68,6 +68,11 @@ describe('/api/debug-sentry', () => {
     });
     expect(seen).toEqual([new Error('factory staging check 12345678901234567890')]);
     expect((await app.request('/api/debug-sentry?id=2')).status).toBe(404);
+  });
+
+  test('exists everywhere outside production', async () => {
+    const { send } = start('development');
+    expect((await send('?id=1')).status).toBe(202);
   });
 
   test("doesn't exist in production", async () => {

@@ -12,6 +12,8 @@ export interface AppOptions {
   now?: () => number;
 }
 
+/** How the message of Verify's test error starts; its id follows. */
+export const TEST_ERROR = 'factory staging check ';
 const TEST_ERROR_GAP_MS = 10_000;
 const TEST_ERROR_LIMIT = 20;
 
@@ -43,7 +45,7 @@ export function createApp({ release, webDist, onError, now = Date.now }: AppOpti
       }
       sent += 1;
       last = at;
-      onError?.(new Error(`factory staging check ${id}`));
+      onError?.(new Error(`${TEST_ERROR}${id}`));
       return c.json({ id }, 202);
     });
   }
