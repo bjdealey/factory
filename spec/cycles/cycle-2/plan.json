@@ -1,0 +1,425 @@
+{
+  "issues": [
+    {
+      "key": "rest-reads",
+      "title": "Read PRs, issues and releases through REST in a cloud session",
+      "goal": "In a cloud session, each read the scripts make gets its answer from REST in the shape gh prints, and nothing changes elsewhere.",
+      "acceptance": [
+        "With `CLAUDE_CODE_REMOTE=true`, the four functions of `lib/gh.mjs` answer the scripts' `pr view/list/checks`, `issue view/list`, `repo view`, `release list/view` and `variable`/`secret` reads from REST; `FACTORY_GH_REST` overrides. Elsewhere `gh` gets the same arguments as before.",
+        "For each command, a test compares the shape with what `gh` prints, from recorded answers with names replaced: upper-case states, ISO dates, label objects, author associations, `closedByPullRequestsReferences` from merged and open PRs, and no PRs in issue lists.",
+        "Lists are read page by page up to `--limit`, with filters applied before the limit counts. A failed page fails the whole call.",
+        "An unknown command, flag or field throws `UnsupportedGhError` naming it, and never returns a partial answer. A 403 from the session's proxy, also on a plain `gh api` call, throws `NotReadableHereError`; other 403s don't. Both are `GitHubUnavailableError`s.",
+        "`gh api`, `gh run list`, `gh run view` and `gh pr diff` pass through unchanged. Without `--repo`, the repo comes from the checkout's origin."
+      ],
+      "verify": "node --test tests/foundation/gh-rest.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/lib/gh-rest.mjs",
+        "plugins/factory/bin/lib/gh.mjs",
+        "tests/foundation/gh-rest.test.mjs",
+        "tests/fixtures/gh-rest/"
+      ],
+      "spec": "spec/SPEC.md#r1-the-scripts-work-in-the-cloud",
+      "dependsOn": [],
+      "risk": "high",
+      "riskReason": "every gate, merge and permission check trusts these answers",
+      "areas": ["shared"]
+    },
+    {
+      "key": "rest-writes",
+      "title": "Change PRs and issues through REST in a cloud session",
+      "goal": "Every GitHub command left in bin/ has a cloud form, including writes, draft state and scripts that start gh themselves.",
+      "acceptance": [
+        "In the cloud, `pr create/edit/comment`, `issue create/edit/close/comment`, `run watch`, `pr checks --watch` and `workflow run` work through REST with `gh`'s output and exit codes. Railway addresses are still removed. A call that fails halfway is an error.",
+        "`pr ready` and `pr ready --undo` use the session's own `ccr` route, then read the draft state back; if it didn't change, the call fails by name. `block-issue.mjs` then still labels, comments and records the block, exits 0 and warns that the PR isn't a draft.",
+        "`gh event listen` answers in the cloud as an older `gh` does, so `wait-pr.mjs` polls without an error.",
+        "`lib/checklist.mjs` starts `gh` through `lib/gh.mjs`; no other file in `bin/` starts it directly, which a test checks. The guard's files are unchanged.",
+        "A test finds every GitHub command in `bin/` and fails, naming it, if one has no cloud form. Only `new-repo.mjs`'s `repo create` and `label create` are listed as needing a computer, and they fail by name."
+      ],
+      "verify": "node --test tests/foundation/gh-rest-write.test.mjs tests/build/block-issue.test.mjs tests/bootstrap/checklist.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/lib/gh-rest.mjs",
+        "plugins/factory/bin/lib/gh.mjs",
+        "plugins/factory/bin/lib/checklist.mjs",
+        "plugins/factory/bin/block-issue.mjs",
+        "tests/foundation/gh-rest-write.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r1-the-scripts-work-in-the-cloud",
+      "dependsOn": ["rest-reads"],
+      "risk": "high",
+      "riskReason": "writes to public repos with the owner's access; an unproved route for draft state",
+      "areas": ["shared"]
+    },
+    {
+      "key": "merge-pr",
+      "title": "Merge into develop with a script that can reach nothing else",
+      "goal": "Build and Verify can merge a checked PR into develop, locally and in the cloud, and can never merge into main.",
+      "acceptance": [
+        "Exits 1 with a reason, merging nothing, for: a base other than `develop` (`main` whatever the arguments), a fork, a draft, a closed or conflicting PR, a failed constraint check, a missing `ci`, or any failed or unfinished check run or commit status, read one by one.",
+        "Exits 4 when a base, commit, check or list page can't be read or GitHub refuses the merge, and says nothing merged. While GitHub hasn't worked out whether the PR can merge, it asks again for up to a minute.",
+        "It squash-merges naming the checked head's commit, so a later push is refused, then reads the PR again and reports 0 only if it says merged. Railway addresses in `--subject` are removed.",
+        "A PR already merged into `develop` exits 0; one merged elsewhere exits 1. A branch that can't be deleted gives `branchDeleted: false` and exit 0. Skipped and neutral runs pass.",
+        "`merge-bump.mjs` uses the same function with its own file check in place of the constraint check; its existing refusals still hold. No file under `guard/` changes."
+      ],
+      "verify": "node --test tests/build/merge-pr.test.mjs tests/verify/merge-bump.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/merge-pr.mjs",
+        "plugins/factory/bin/lib/merge.mjs",
+        "plugins/factory/bin/merge-bump.mjs",
+        "tests/build/merge-pr.test.mjs",
+        "tests/verify/merge-bump.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r2-the-agents-work-in-the-cloud-and-merging-stays-safe",
+      "dependsOn": ["rest-writes"],
+      "risk": "high",
+      "riskReason": "merges code: the script itself must hold the line for main",
+      "areas": ["shared"]
+    },
+    {
+      "key": "gh-cli",
+      "title": "Give agents one gh command that works everywhere",
+      "goal": "Agents can read and write issues, PRs and runs through bin/gh.mjs, which refuses anything that merges, releases, deletes or starts a workflow.",
+      "acceptance": [
+        "`node gh.mjs [--repo o/n] <command>` takes the commands in interfaces.md with `gh`'s arguments, output and exit codes, locally and in the cloud. A GitHub failure exits 4.",
+        "Anything else exits 2, says the command isn't allowed and calls nothing. Tests cover `pr merge`, `release`, `api`, `workflow run`, `run rerun`, deletes, and `pr edit --base` in each spelling.",
+        "`pr edit` takes title, body and labels only, on an open PR. `pr create` takes base `develop`, or `main` only from a head starting `factory/spec`; a missing base is refused.",
+        "Railway addresses are removed from titles, subjects, comments and bodies given as `--flag value`, `--flag=value`, short flags, a `--body-file` or stdin. The owner's file on disk is unchanged.",
+        "The wait that `sync-develop.mjs` prints for an older product runs through `gh.mjs`."
+      ],
+      "verify": "node --test tests/foundation/gh-cli.test.mjs tests/foundation/public-text.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/gh.mjs",
+        "plugins/factory/bin/lib/public-text.mjs",
+        "plugins/factory/bin/lib/sync-develop.mjs",
+        "tests/foundation/gh-cli.test.mjs",
+        "tests/foundation/public-text.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r2-the-agents-work-in-the-cloud-and-merging-stays-safe",
+      "dependsOn": ["rest-writes"],
+      "risk": "high",
+      "riskReason": "a permission boundary for agents, and public text",
+      "areas": ["shared"]
+    },
+    {
+      "key": "build-preconditions",
+      "title": "Pass Build's preconditions in a cloud session",
+      "goal": "In the cloud, Build still requires both rulesets, warns about what it can't read, and prints fix-up commands that work there.",
+      "acceptance": [
+        "`protect-repo.mjs --check` passes with a warning when only the production environment's settings throw `NotReadableHereError`. A missing, wrong or unreadable ruleset on `main` or `develop` still fails, and so does any other error.",
+        "`build-plan.mjs` passes that warning on in its JSON as `warnings`, and says nothing new when everything could be read.",
+        "Every GitHub command in its `fixups` and `fix` texts runs through `bin/gh.mjs`, so it works in the cloud and locally.",
+        "The fix-up that marks a draft PR ready also carries what to say if it fails: the owner presses \"Ready for review\" on that PR, with its link."
+      ],
+      "verify": "node --test tests/bootstrap/protection.test.mjs tests/build/build-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/lib/protection.mjs",
+        "plugins/factory/bin/protect-repo.mjs",
+        "plugins/factory/bin/build-plan.mjs",
+        "tests/bootstrap/protection.test.mjs",
+        "tests/build/build-plan.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-the-checks-tell-missing-from-cant-be-read-here",
+      "dependsOn": ["gh-cli"],
+      "risk": "high",
+      "riskReason": "decides whether an unprotected repo may be built on",
+      "areas": ["shared"]
+    },
+    {
+      "key": "verify-cloud",
+      "title": "Find staging and check Sentry from a cloud session",
+      "goal": "Verify gets the staging address and a Sentry answer in the cloud, or stops with one fix that names the setting.",
+      "acceptance": [
+        "The address comes from `STAGING_URL`, then the repo variable, then the newest successful `staging` deployment on GitHub whose address is `https` and ends in `.up.railway.app`; other links don't count. `preview-web.mjs --print-url [--repo o/n]` prints it.",
+        "Verify uses the address only if its `/healthz` reports the commit. With no address in the cloud, or a wrong one, it stops with one fix: set `STAGING_URL` in the cloud environment used for this product.",
+        "When the environment's network blocks staging, Verify stops with one fix: which host to allow, and where. A test checks that nothing written to GitHub names the host.",
+        "When Sentry's variables or secrets throw `NotReadableHereError`, the live `staging-sentry` run decides. A product without that workflow gets a warning in the release PR. A setting that can be read and is missing still blocks.",
+        "In a cloud test, `verify-plan.mjs` reaches `verify` with no error about access. Locally its GitHub calls are as before."
+      ],
+      "verify": "node --test tests/ship-web/contract.test.mjs tests/verify/verify-plan.test.mjs tests/verify/staging-sentry.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/preview-web.mjs",
+        "plugins/factory/bin/verify-plan.mjs",
+        "plugins/factory/bin/lib/staging-sentry.mjs",
+        "tests/ship-web/contract.test.mjs",
+        "tests/verify/verify-plan.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-the-checks-tell-missing-from-cant-be-read-here",
+      "dependsOn": ["build-preconditions"],
+      "risk": "high",
+      "riskReason": "uses an address from outside the repo and must never publish it",
+      "areas": ["shared"]
+    },
+    {
+      "key": "build-agents",
+      "title": "Run Build's agents through the two scripts",
+      "goal": "Build's implementer, reviewer and fixer do the same work locally and in the cloud, and the fixer merges only with merge-pr.mjs.",
+      "acceptance": [
+        "The three agents and the build skill use `bin/gh.mjs` for every issue, PR and run. A test finds no bare `gh pr`, `gh issue` or `gh run` in them, their allowed tools included.",
+        "The fixer merges only with `merge-pr.mjs <pr> --repo <o/n> --subject \"<subject>\"`: exit 1 gives `red` or `error` with its reason, exit 4 `error`. It never falls back to `gh pr merge` or `gh api`, and an already merged PR carries on to closing its issue.",
+        "The implementer gets `STAGING_URL` from `preview-web.mjs --print-url`, and still never writes the address in public.",
+        "The build skill passes on `build-plan.mjs`'s warnings. When the ready fix-up fails, it asks the owner to press \"Ready for review\" on that PR, with its link.",
+        "The implementer still pushes its branch and opens the PR before review (R4.5), which a test checks. No guard file changes."
+      ],
+      "verify": "node --test tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/agents/fixer.md",
+        "plugins/factory/agents/implementer.md",
+        "plugins/factory/agents/reviewer.md",
+        "plugins/factory/skills/build/SKILL.md",
+        "tests/build/skill.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r2-the-agents-work-in-the-cloud-and-merging-stays-safe",
+      "dependsOn": ["merge-pr", "verify-cloud"],
+      "risk": "high",
+      "riskReason": "changes what may merge, and the agents' tool permissions",
+      "areas": ["shared"]
+    },
+    {
+      "key": "cloud-doctor",
+      "title": "Check the setup from a cloud session",
+      "goal": "Doctor and setup give true answers in a cloud session, and name the one step the owner takes for a missing plugin.",
+      "acceptance": [
+        "In the cloud, `/factory:doctor` accepts GitHub access proved by a REST read instead of `gh auth status`, and fails when that read fails. It never prints an account name.",
+        "It finds skills from account plugins in `~/.claude/plugins/synced/`, whatever the folders are called, and names the source. A plugin without the needed skill is still missing.",
+        "Without `factory`'s or `agent-skills`' plugin in the cloud, its fix is to turn that plugin on in the claude.ai account and start a new session, not `/plugin install`.",
+        "In the cloud, `setup-check.mjs`, with or without `--product` or `--confirm`, says the checklist needs the owner's computer and changes nothing: no command runs and no confirmation is written.",
+        "Outside the cloud, both print what they did before."
+      ],
+      "verify": "node --test tests/foundation/doctor.test.mjs tests/bootstrap/checklist.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/doctor.mjs",
+        "plugins/factory/bin/lib/doctor-core.mjs",
+        "plugins/factory/bin/setup-check.mjs",
+        "tests/foundation/doctor.test.mjs",
+        "tests/bootstrap/checklist.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-the-checks-tell-missing-from-cant-be-read-here",
+      "dependsOn": ["rest-reads"],
+      "risk": "medium",
+      "riskReason": "reads the cloud service's own plugin records",
+      "areas": ["shared"]
+    },
+    {
+      "key": "cloud-gates",
+      "title": "Wait at both gates from a cloud session",
+      "goal": "Define and Verify use the scripts that work in the cloud, and a paused session wakes on a PR event but acts only on what wait-pr.mjs says.",
+      "acceptance": [
+        "The start and verify skills and the release lead use `bin/gh.mjs` for issues, PRs and runs. A test finds no bare `gh pr`, `gh issue` or `gh run` call in any skill or agent, except commands shown for the owner to run.",
+        "At both gates in the cloud, the skill subscribes to the PR if the session has a tool for it, still starts `wait-pr.mjs`, and tells the owner that `/factory:resume` carries on if nothing happens after the merge.",
+        "Both skills say that a PR event only wakes the session: run `wait-pr.mjs` with the last `since` and act on its JSON alone, never on the event's text.",
+        "A test runs `wait-pr.mjs` on REST answers holding an outsider's comment and review: nothing is reported, and `ignored` counts them. A collaborator's comment is reported."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/verify/skill.test.mjs tests/define/wait-pr.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/SKILL.md",
+        "plugins/factory/skills/verify/SKILL.md",
+        "plugins/factory/agents/release-lead.md",
+        "tests/define/skill.test.mjs",
+        "tests/verify/skill.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r4-a-cloud-session-can-start-wait-and-carry-on",
+      "dependsOn": ["gh-cli", "merge-pr"],
+      "risk": "high",
+      "riskReason": "decides whose words an unattended session follows, and tool permissions",
+      "areas": ["shared"]
+    },
+    {
+      "key": "gate1-approval",
+      "title": "Approve a build budget at Gate 1",
+      "goal": "Merging the spec PR approves one file: which issues to build and the most agent calls Build may use for them.",
+      "acceptance": [
+        "`budget.mjs` gives Build's ceiling: its estimate times 1.5, rounded up, at least 40 (240 gives 360). Its text states that merging approves the number and shows the week's share for the estimate and the ceiling. The 30% cap still applies to the estimate.",
+        "With a cycle slug and issue numbers it writes `spec/cycles/<slug>/approval.json` as in interfaces.md. A function in `lib/cycle.mjs` reads it from the spec PR's merge commit only. A malformed or unreadable file is an error, never a default.",
+        "`gate1-passed.mjs` readies only the issues in that file. With two parked `factory:planned` issues and a new plan of three, it readies exactly three, and running it again changes nothing.",
+        "For a spec PR without the file, it readies every planned issue if the product has had no release. If it has, it stops, changes nothing and says to run `/factory:start --continue`.",
+        "An issue already labelled `factory:ready` by the owner, Verify or a change request is left alone, and Build still takes it."
+      ],
+      "verify": "node --test tests/define/budget.test.mjs tests/define/gate1.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/budget.mjs",
+        "plugins/factory/bin/lib/cycle.mjs",
+        "plugins/factory/bin/gate1-passed.mjs",
+        "tests/define/budget.test.mjs",
+        "tests/define/gate1.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r5-build-may-spend-what-the-owner-approved",
+      "dependsOn": ["rest-writes"],
+      "risk": "high",
+      "riskReason": "Gate 1: decides what gets built and how much may be spent",
+      "areas": ["shared"]
+    },
+    {
+      "key": "build-runs",
+      "title": "Record each Build run on the spec PR",
+      "goal": "What Build has spent survives a lost session, because every run's start and end is on the spec PR.",
+      "acceptance": [
+        "`ledger run-start build` creates one comment on the spec PR in interfaces.md's format, with the run's issues and limit, and `run-end` edits it by its GitHub id. If the comment can't be written, no run starts and Build stops. Other workflows write none.",
+        "`rebuild` restores Build's runs from the comments. Only comments by people with write access count, two comments with one run id are an error, and `wait-pr.mjs` isn't woken by any of them.",
+        "After a rebuild from an empty ledger, `run-start` takes the next id after both the ledger's and the comments', so no id repeats.",
+        "A run without an end is charged 1.5 times the estimate of the issues it finished plus the plain estimate of each it left with an open PR, at most its limit. An issue the next run was given again wasn't finished. The result says it's approximate.",
+        "The build skill passes the issues and limit to `run-start` and stops if it fails."
+      ],
+      "verify": "node --test tests/foundation/build-runs.test.mjs tests/foundation/rebuild.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/ledger.mjs",
+        "plugins/factory/bin/lib/build-runs.mjs",
+        "plugins/factory/bin/lib/rebuild.mjs",
+        "plugins/factory/skills/build/SKILL.md",
+        "tests/foundation/build-runs.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r5-build-may-spend-what-the-owner-approved",
+      "dependsOn": ["gate1-approval"],
+      "risk": "high",
+      "riskReason": "the spending record: decides whose comments count",
+      "areas": ["shared"]
+    },
+    {
+      "key": "build-limit",
+      "title": "Limit Build to what the owner approved",
+      "goal": "Build spends up to the approved number across all its runs, says so first, and stops with the one command that allows more.",
+      "acceptance": [
+        "A run's limit is the approved number less what this cycle's Build runs used, fix loops included: 360 approved, then 200 used, gives 160. A run cut off early and followed by one that builds everything isn't charged for what the second built.",
+        "The JSON has `budget` as in interfaces.md, `expected` being 1.5 times the estimate for the issues left. Before launching, the skill says how many calls Build expects and may use and whether it should finish, and its report says when use is approximate.",
+        "The `budget` check fails when the limit is below the least the workflow needs for the cheapest issue left. One function in `lib/waves.mjs` gives that least to both. Build then blocks with what's left and the one command that allows more.",
+        "`--max-agent-calls <n>` sets one run's limit and passes the `budget` check; its use still counts. The skill passes it only when the owner typed it, and never raises the number itself.",
+        "A product whose spec PR has no approved number keeps 160 a run, and Build says before it starts if the plan needs more."
+      ],
+      "verify": "node --test tests/build/build-plan.test.mjs tests/build/build-dry-run.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/build-plan.mjs",
+        "plugins/factory/bin/lib/waves.mjs",
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/skills/build/SKILL.md",
+        "tests/build/build-plan.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r5-build-may-spend-what-the-owner-approved",
+      "dependsOn": ["build-runs", "build-agents"],
+      "risk": "high",
+      "riskReason": "enforces the owner's spending limit on unattended runs",
+      "areas": ["shared"]
+    },
+    {
+      "key": "cycle-issues",
+      "title": "Tell one cycle's issues from another's",
+      "goal": "A new cycle never picks up an old cycle's issue by its key, and its release PR lists all it ships with the feature's issues marked.",
+      "acceptance": [
+        "`create-issues.mjs --cycle <slug>` writes `cycle=<slug>` in the marker, and reuses an open planned issue only if both key and cycle match. An issue without `cycle` belongs to `v1`. A key from an earlier cycle makes a new issue; a second run makes none.",
+        "Bodies with either marker parse as before, and the cycle decides nothing about what Build takes.",
+        "The release PR lists every task issue closed as completed since the last release published before this cycle's Gate 1, and marks those in its `approval.json`.",
+        "A hotfix released during the cycle doesn't shorten that list. A first release, or a spec PR without the file, gives the list as before, unmarked."
+      ],
+      "verify": "node --test tests/define/cycle-issues.test.mjs tests/define/create-issues.test.mjs tests/verify/dossier.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/create-issues.mjs",
+        "plugins/factory/bin/lib/task-issue.mjs",
+        "plugins/factory/schemas/task-issue.md",
+        "plugins/factory/bin/dossier.mjs",
+        "tests/define/cycle-issues.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r6-new-features-on-a-released-product",
+      "dependsOn": ["gate1-approval"],
+      "risk": "medium",
+      "riskReason": "changes the task-issue format that Define, Build and Verify share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "second-cycle-ledger",
+      "title": "Follow a second cycle from GitHub alone",
+      "goal": "The ledger, rebuilt or not, gives the right stage and next command through a feature's whole cycle, without the last cycle's gates.",
+      "acceptance": [
+        "From an empty ledger, `rebuild` then `status` gives the stage and command in each row of R4.2: `--continue`, the wait, Gate 1's follow-up (issues in `approval.json` still planned; without the file, all of them), and Verify's release watch.",
+        "During a feature's Build and Verify, a rebuild gives those stages with this cycle's Gate 1 only: a release PR opened before the spec PR merged is dropped. `released` needs a release published after the release PR merged.",
+        "`ledger new-cycle` works only at `released` or `operate`: stage `gate1`, both gates cleared, issues, runs and release kept. At any other stage it changes nothing and says what's in progress. No ledger field is added.",
+        "Closing a feature's spec PR makes the product released again, and reopening it brings its stage back. A hotfix PR, its release or a support run during a cycle leaves the stage alone.",
+        "A gate at `passed` in stage `gate1` or `gate2` is Claude's turn in `status`, `resume` and the session summary. At `released` or `operate` they say to add a feature with `/factory:start \"<feature>\"`."
+      ],
+      "verify": "node --test tests/foundation/second-cycle.test.mjs tests/foundation/rebuild.test.mjs tests/foundation/status.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/bin/lib/rebuild.mjs",
+        "plugins/factory/bin/lib/ledger-core.mjs",
+        "plugins/factory/bin/ledger.mjs",
+        "plugins/factory/bin/lib/summary.mjs",
+        "tests/foundation/second-cycle.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r6-new-features-on-a-released-product",
+      "dependsOn": ["build-runs"],
+      "risk": "high",
+      "riskReason": "decides whether each gate has been passed",
+      "areas": ["shared"]
+    },
+    {
+      "key": "define-cycle-files",
+      "title": "Commit each Define step's result on the spec branch",
+      "goal": "Define can carry on in a new session or on another machine, because the branch holds the doubt review, plan and approval.",
+      "acceptance": [
+        "Define writes and commits `doubt.json`, `plan.json` and `approval.json` in `spec/cycles/<slug>/`, `v1` for a new product. The skill, planner and checks name those paths, and none names `.factory/doubt.json` or `.factory/plan.json`.",
+        "Every step's result is committed and pushed before the next begins, so a session that finds only the branch can carry on.",
+        "`sequence.md` counts a step as done only if this branch changed its file since `main`, so a feature isn't taken for finished because of the last cycle's spec.",
+        "`create-issues.mjs` gets `--cycle <slug>`, then `budget.mjs` writes the approval from its issue numbers. The PR body states the approved number and both shares, and says that merging approves it.",
+        "When a comment changes the plan, the issues, approval file and PR body are updated together before the wait starts again."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/SKILL.md",
+        "plugins/factory/skills/start/references/sequence.md",
+        "plugins/factory/skills/start/references/pr-body.md",
+        "plugins/factory/agents/planner.md",
+        "tests/define/skill.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r6-new-features-on-a-released-product",
+      "dependsOn": ["cycle-issues", "cloud-gates"],
+      "risk": "medium",
+      "riskReason": "state shared between sessions and by two agents",
+      "areas": ["shared"]
+    },
+    {
+      "key": "feature-start",
+      "title": "Start a feature on a released product",
+      "goal": "/factory:start \"add X\" in a released product runs Define for that feature and opens its spec PR, with at most 3 questions.",
+      "acceptance": [
+        "In a product repo the skill rebuilds the ledger and runs `ledger new-cycle`. If that refuses, it says what's in progress and changes nothing. Outside a product repo it starts a new product as today.",
+        "The interview asks only what the request and repo leave open, at most 3 questions, lists blocked issues left from before because they would stop Verify, and ends with the owner's yes. No setup checklist runs.",
+        "It works on `factory/spec-<slug>` from `main`, opens the PR as a draft with its first commit, writes `spec/features/<slug>.md`, and changes other spec files only where needed. Doubt review, plan and budget run as for a new product; then the PR is marked ready.",
+        "The stage is never `define` for a feature. If the PR can't be marked ready, the owner is asked to press the button. Closing it rebuilds the ledger and says the feature is dropped; `--continue` picks a reopened one up.",
+        "The evals gain a feature start on a released product and one at a stage that refuses it, with command output given in the prompt. `define-doubt-kept` names the new paths. `claude plugin validate plugins/factory` passes."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/SKILL.md",
+        "plugins/factory/skills/start/references/feature.md",
+        "tests/define/skill.test.mjs",
+        "plugins/factory/evals/",
+        "tests/foundation/evals.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r6-new-features-on-a-released-product",
+      "dependsOn": ["define-cycle-files", "second-cycle-ledger", "cloud-doctor"],
+      "risk": "high",
+      "riskReason": "starts a new cycle past the gates of the last one",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-0-11-0",
+      "title": "Release 0.11.0",
+      "goal": "Existing installs get the cycle's work, with a README that matches it.",
+      "acceptance": [
+        "`plugin.json`, `package.json` and `package-lock.json` say 0.11.0.",
+        "The README covers cloud use: turning on both plugins in the claude.ai account and starting a new session, setting `STAGING_URL` once in the product's cloud environment, the hosts to allow, and what still needs a computer.",
+        "The README covers the approved budget, `--max-agent-calls` and adding a feature, and says what products from before 0.11.0 need to do: nothing for local use; an old spec PR keeps 160 calls a run.",
+        "No text in the README, skills, agents, their references or script help still says that Build merges with `gh pr merge`, that 160 is the default for an approved plan, that `released` has no next step, or that plans live in `.factory/`.",
+        "`npm test`, `npm run lint`, `npm run typecheck`, `npm run workflows` (no changes) and `claude plugin validate plugins/factory` pass, and so do CI on Linux and Windows and the skill evals on the PR."
+      ],
+      "verify": "node --test tests/foundation/version.test.mjs tests/repo/manifests.test.mjs tests/foundation/doctor.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/.claude-plugin/plugin.json",
+        "package.json",
+        "README.md",
+        "plugins/factory/skills/_shared/pipeline.md",
+        "plugins/factory/skills/resume/SKILL.md"
+      ],
+      "spec": "spec/SPEC.md#r7-shipping",
+      "dependsOn": ["verify-cloud", "build-limit", "feature-start"],
+      "risk": "medium",
+      "riskReason": "ships to every existing install",
+      "areas": ["shared"]
+    }
+  ]
+}
