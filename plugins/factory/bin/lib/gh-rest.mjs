@@ -1,0 +1,633 @@
+// @ts-check
+// GitHub reads in a cloud session. There, GitHub answers `gh api` (REST) but not `gh pr view`,
+// `gh issue list` and the like, which use GraphQL. This file takes the arguments a script gives
+// `gh`, asks REST, and returns what `gh` would have printed (docs/adr/0003-rest-in-one-place.md).
+// Only gh.mjs uses it. What it can't answer in full, it refuses by name.
+import { execFileSync } from 'node:child_process';
+
+/** `gh` failed or returned something unusable: offline, signed out, or no access (exit 4). */
+export class GitHubUnavailableError extends Error {}
+
+/** A command, flag or field that has no REST form here. The message names it. */
+export class UnsupportedGhError extends GitHubUnavailableError {}
+
+/** The cloud session's own proxy refused the read. It says nothing about whether the thing exists. */
+export class NotReadableHereError extends GitHubUnavailableError {}
+
+/**
+ * Runs the real `gh` with these arguments and returns its output, or throws with `stderr`.
+ * @typedef {(args: string[]) => string} RunGh
+ */
+/** @typedef {{ run: RunGh, cwd: string, env: NodeJS.ProcessEnv }} Context */
+/** @typedef {(path: string) => any} Get */
+
+/**
+ * Whether GitHub commands go through REST: in a cloud session, unless FACTORY_GH_REST says
+ * otherwise. A test's stand-in for gh (FACTORY_GH_BIN) answers for itself unless told so.
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function usesRest(env) {
+  if (env.FACTORY_GH_REST) return env.FACTORY_GH_REST === '1';
+  return env.CLAUDE_CODE_REMOTE === 'true' && !env.FACTORY_GH_BIN;
+}
+
+// These already use REST, or work through the proxy as they are.
+const PASS_THROUGH = new Set(['run list', 'run view', 'pr diff']);
+
+/**
+ * What `gh <args>` prints, from REST.
+ * @param {string[]} args
+ * @param {Context} context
+ * @returns {string}
+ */
+export function restGh(args, context) {
+  const name = args[0] === 'api' ? 'api' : args.slice(0, 2).join(' ');
+  /** @type {RunGh} */
+  const run = (a) => {
+    try {
+      return context.run(a);
+    } catch (err) {
+      if (isProxyRefusal(err)) {
+        throw new NotReadableHereError(`\`gh ${name}\` can't be read from a cloud session`);
+      }
+      throw err;
+    }
+  };
+  if (name === 'api' || PASS_THROUGH.has(name)) return run(args);
+  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (!command) throw unsupported(`\`gh ${name}\``);
+
+  const { options, words } = parse(name, args.slice(2), command.flags ?? []);
+  if (words.length > (command.words ?? 0)) throw unsupported(`\`gh ${name} ${words.join(' ')}\``);
+  /** @type {Get} */
+  const get = (path) => {
+    const text = run(['api', path]);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new GitHubUnavailableError(`\`gh ${name}\` failed: ${path} didn't return JSON`);
+    }
+  };
+  if (name === 'repo view' && words[0]) options.repo = [words[0]];
+  const base = `repos/${repoOf(options, words, context)}`;
+  if (command.text) return command.text({ get, base, words });
+
+  const fields = options.json?.flatMap((f) => f.split(',')).filter(Boolean) ?? [];
+  if (fields.length === 0) throw unsupported(`\`gh ${name}\` without --json`);
+  for (const field of fields) {
+    if (!Object.hasOwn(command.fields ?? {}, field)) {
+      throw unsupported(`the field \`${field}\` of \`gh ${name}\``);
+    }
+  }
+  const value = command.read({ get, base, words, options, fields });
+  /** @param {any} raw */
+  const pick = (raw) =>
+    Object.fromEntries(fields.map((f) => [f, (command.fields ?? {})[f](raw, { get, base })]));
+  return print(Array.isArray(value) ? value.map(pick) : pick(value), options.jq?.at(-1), name);
+}
+
+/** @param {string} what */
+const unsupported = (what) =>
+  new UnsupportedGhError(`${what} has no form that works in a cloud session`);
+
+/**
+ * True when the session's proxy refused the call, not GitHub. GitHub has 403s of its own, which
+ * mean something else, so only the proxy's own words count.
+ * @param {unknown} err
+ */
+function isProxyRefusal(err) {
+  const failure = /** @type {{ stdout?: string | Buffer, stderr?: string | Buffer }} */ (err);
+  const text = `${failure?.stderr ?? ''}\n${failure?.stdout ?? ''}`;
+  return (
+    /HTTP 403/.test(text) &&
+    /not permitted through this proxy|not enabled for this session|not available from Claude Code sessions/.test(
+      text,
+    )
+  );
+}
+
+// ---- Arguments
+
+/** @type {Record<string, string>} */
+const SHORT = { R: 'repo', L: 'limit', s: 'state', l: 'label', B: 'base', H: 'head', q: 'jq' };
+const COMMON = ['repo', 'json', 'jq'];
+
+/**
+ * Every flag here takes a value; any other flag is refused rather than ignored.
+ * @param {string} name @param {string[]} args @param {string[]} flags
+ */
+function parse(name, args, flags) {
+  /** @type {Record<string, string[] | undefined>} */
+  const options = {};
+  /** @type {string[]} */
+  const words = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg.startsWith('-') || arg === '-') {
+      words.push(arg);
+      continue;
+    }
+    const [, long, short, inline] = /^(?:--([a-z-]+)|-([A-Za-z]))(?:=([\s\S]*))?$/.exec(arg) ?? [];
+    const flag = long ?? SHORT[short];
+    if (!flag || ![...COMMON, ...flags].includes(flag)) {
+      throw unsupported(`the flag \`${arg.split('=')[0]}\` of \`gh ${name}\``);
+    }
+    const value = inline ?? args[(i += 1)];
+    if (value === undefined) {
+      throw new GitHubUnavailableError(`\`gh ${name}\` failed: --${flag} needs a value`);
+    }
+    (options[flag] ??= []).push(value);
+  }
+  return { options, words };
+}
+
+const REPO = /^(?:https:\/\/github\.com\/|github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+const NUMBER = /^#?(\d+)$|^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)\/?$/;
+
+/**
+ * The repo a command is about: a URL it was given, --repo, GH_REPO, then the checkout's origin.
+ * @param {Record<string, string[] | undefined>} options @param {string[]} words
+ * @param {Context} context
+ */
+function repoOf(options, words, { cwd, env }) {
+  const fromUrl = NUMBER.exec(words[0] ?? '')?.[2];
+  if (fromUrl) return fromUrl;
+  const given = options.repo?.at(-1) ?? env.GH_REPO;
+  if (given) {
+    const repo = REPO.exec(given)?.[1];
+    if (repo) return repo;
+    throw new GitHubUnavailableError(`"${given}" isn't a GitHub repo: expected owner/name`);
+  }
+  let url;
+  try {
+    url = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    throw new GitHubUnavailableError('no GitHub repo: this folder has no git remote called origin');
+  }
+  // https and ssh forms, and the local proxy address some sessions clone from.
+  const repo = /[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1];
+  if (!repo) throw new GitHubUnavailableError("the git remote origin isn't a GitHub repo");
+  return repo;
+}
+
+/** @param {string[]} words @param {string} name */
+function numberOf(words, name) {
+  const match = NUMBER.exec(words[0] ?? '');
+  if (!match) throw unsupported(`\`gh ${name}\` without a number`);
+  return Number(match[1] ?? match[3]);
+}
+
+/** @param {Record<string, string[] | undefined>} options */
+function limitOf(options) {
+  const text = options.limit?.at(-1) ?? '30';
+  if (!/^[1-9]\d*$/.test(text)) throw new GitHubUnavailableError(`invalid limit: ${text}`);
+  return Number(text);
+}
+
+/** @param {Record<string, string[] | undefined>} options @param {string[]} allowed */
+function stateOf(options, allowed) {
+  const state = (options.state?.at(-1) ?? 'open').toLowerCase();
+  if (!allowed.includes(state)) throw unsupported(`--state ${state}`);
+  return state;
+}
+
+/** @param {Record<string, string[] | undefined>} options */
+const labelsOf = (options) => (options.label ?? []).flatMap((l) => l.split(',')).filter(Boolean);
+
+// ---- Pages
+
+const PER_PAGE = 100;
+
+/**
+ * Items of a REST list that is a plain array, page by page, until there are `limit` that pass
+ * `keep`. A page that can't be read throws, so a list is never cut short without saying so.
+ * @param {Get} get @param {string} path @param {number} [limit] @param {(item: any) => boolean} [keep]
+ * @returns {any[]}
+ */
+function list(get, path, limit = Infinity, keep = () => true) {
+  /** @type {Map<unknown, any>} */
+  const found = new Map();
+  for (let page = 1; ; page += 1) {
+    const items = get(`${path}${path.includes('?') ? '&' : '?'}per_page=${PER_PAGE}&page=${page}`);
+    if (!Array.isArray(items)) throw new GitHubUnavailableError(`${path} isn't a list`);
+    for (const item of items) {
+      // Something created while reading moves the last item of a page to the next one.
+      if (keep(item)) found.set(item.id ?? item.sha ?? item.filename, item);
+      if (found.size >= limit) return [...found.values()];
+    }
+    if (items.length < PER_PAGE) return [...found.values()];
+  }
+}
+
+/**
+ * All items of a REST list that comes as `{total_count, <key>: [...]}`. Some of these have
+ * smaller pages than asked for, so the count decides when it's complete.
+ * @param {Get} get @param {string} path @param {string} key
+ * @returns {any[]}
+ */
+function counted(get, path, key) {
+  /** @type {any[]} */
+  const found = [];
+  for (let page = 1; ; page += 1) {
+    const body = get(`${path}${path.includes('?') ? '&' : '?'}per_page=${PER_PAGE}&page=${page}`);
+    if (!Array.isArray(body?.[key]) || typeof body.total_count !== 'number') {
+      throw new GitHubUnavailableError(`${path} has no list of ${key}`);
+    }
+    found.push(...body[key]);
+    if (found.length >= body.total_count) return found;
+    if (body[key].length === 0) {
+      throw new GitHubUnavailableError(
+        `${path} returned ${found.length} of ${body.total_count} ${key}`,
+      );
+    }
+  }
+}
+
+// ---- Shapes, as `gh --json` prints them
+
+/** @param {any} raw */
+const labels = (raw) =>
+  raw.labels.map((/** @type {any} */ l) => ({
+    id: l.node_id,
+    name: l.name,
+    description: l.description ?? '',
+    color: l.color,
+  }));
+
+/** gh names a bot without the "[bot]" REST adds. @param {any} user */
+const author = (user) => ({ login: (user?.login ?? 'ghost').replace(/\[bot\]$/, '') });
+
+/** @param {any} pr */
+const prState = (pr) => (pr.merged_at ? 'MERGED' : pr.state.toUpperCase());
+
+/** @typedef {(raw: any, context: { get: Get, base: string }) => any} Field */
+
+/** @type {Record<string, Field>} */
+const SHARED_FIELDS = {
+  id: (i) => i.node_id,
+  number: (i) => i.number,
+  title: (i) => i.title,
+  body: (i) => i.body ?? '',
+  url: (i) => i.html_url,
+  labels,
+  createdAt: (i) => i.created_at,
+  updatedAt: (i) => i.updated_at,
+  closedAt: (i) => i.closed_at,
+  closed: (i) => i.state === 'closed',
+};
+
+/** @type {Record<string, Field>} */
+const comments = {
+  comments: (i, { get, base }) =>
+    list(get, `${base}/issues/${i.number}/comments`).map((c) => ({
+      id: c.node_id,
+      author: author(c.user),
+      authorAssociation: c.author_association,
+      body: c.body ?? '',
+      createdAt: c.created_at,
+      isMinimized: Boolean(c.minimized),
+      url: c.html_url,
+    })),
+};
+
+/** @type {Record<string, Field>} */
+const ISSUE_LIST = {
+  ...SHARED_FIELDS,
+  state: (i) => i.state.toUpperCase(),
+  stateReason: (i) => (i.state_reason ?? '').toUpperCase(),
+  closedByPullRequestsReferences: (i) => i.closedBy,
+};
+
+/** @type {Record<string, Field>} */
+const PR_LIST = {
+  ...SHARED_FIELDS,
+  state: prState,
+  isDraft: (p) => p.draft,
+  mergedAt: (p) => p.merged_at,
+  baseRefName: (p) => p.base.ref,
+  baseRefOid: (p) => p.base.sha,
+  headRefName: (p) => p.head.ref,
+  headRefOid: (p) => p.head.sha,
+  isCrossRepository: (p) => p.head.repo?.full_name !== p.base.repo.full_name,
+  // Before a merge, REST gives a trial merge's commit here. gh gives null.
+  mergeCommit: (p) => (p.merged_at ? { oid: p.merge_commit_sha } : null),
+};
+
+/** @type {Record<string, Field>} */
+const PR_VIEW = {
+  ...PR_LIST,
+  ...comments,
+  mergeable: (p) => (p.mergeable === null ? 'UNKNOWN' : p.mergeable ? 'MERGEABLE' : 'CONFLICTING'),
+  additions: (p) => p.additions,
+  deletions: (p) => p.deletions,
+  changedFiles: (p) => p.changed_files,
+  files: (p, { get, base }) => {
+    const files = list(get, `${base}/pulls/${p.number}/files`);
+    // GitHub lists at most 3,000 files.
+    if (files.length < p.changed_files) {
+      throw new GitHubUnavailableError(
+        `PR #${p.number} changes ${p.changed_files} files, and GitHub listed ${files.length}`,
+      );
+    }
+    return files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
+  },
+  reviews: (p, { get, base }) =>
+    list(get, `${base}/pulls/${p.number}/reviews`).map((r) => ({
+      id: r.node_id,
+      author: author(r.user),
+      authorAssociation: r.author_association,
+      body: r.body ?? '',
+      submittedAt: r.submitted_at ?? null,
+      state: r.state,
+      commit: { oid: r.commit_id ?? '' },
+    })),
+};
+
+const RELEASE = {
+  tagName: (/** @type {any} */ r) => r.tag_name,
+  name: (/** @type {any} */ r) => r.name ?? '',
+  isDraft: (/** @type {any} */ r) => r.draft,
+  isPrerelease: (/** @type {any} */ r) => r.prerelease,
+  createdAt: (/** @type {any} */ r) => r.created_at,
+  publishedAt: (/** @type {any} */ r) => r.published_at,
+};
+
+const SETTING = {
+  name: (/** @type {any} */ s) => s.name,
+  updatedAt: (/** @type {any} */ s) => s.updated_at,
+};
+
+const CLOSING =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)(\d+)\b/gi;
+
+/**
+ * The issues of `repo` a PR body closes, read as GitHub does: not inside code or a comment.
+ * @param {string | null} body @param {string} repo
+ * @returns {Set<number>}
+ */
+export function closedIssues(body, repo) {
+  const text = (body ?? '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))/gm, ' ')
+    .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, ' ');
+  const numbers = new Set();
+  for (const [, fromUrl, named, number] of text.matchAll(CLOSING)) {
+    const about = fromUrl ?? named ?? repo;
+    if (about.toLowerCase() === repo.toLowerCase()) numbers.add(Number(number));
+  }
+  return numbers;
+}
+
+/**
+ * Adds to each issue the merged and open PRs that close it.
+ * @param {any[]} issues @param {string[]} fields @param {Get} get @param {string} base
+ */
+function withClosingPrs(issues, fields, get, base) {
+  if (!fields.includes('closedByPullRequestsReferences') || issues.length === 0) return issues;
+  const repo = base.slice('repos/'.length);
+  /** @type {Map<number, any[]>} */
+  const closers = new Map();
+  for (const pr of list(get, `${base}/pulls?state=all`)) {
+    if (prState(pr) === 'CLOSED') continue;
+    const home = pr.base.repo;
+    for (const number of closedIssues(pr.body, repo)) {
+      closers.set(number, [
+        ...(closers.get(number) ?? []),
+        {
+          id: pr.node_id,
+          number: pr.number,
+          repository: {
+            id: home.node_id,
+            name: home.name,
+            owner: { id: home.owner.node_id, login: home.owner.login },
+          },
+          url: pr.html_url,
+        },
+      ]);
+    }
+  }
+  return issues.map((issue) => ({ ...issue, closedBy: closers.get(issue.number) ?? [] }));
+}
+
+// ---- A PR's checks
+
+/** gh's own grouping of check states. @param {string} state */
+function bucket(state) {
+  if (state === 'SUCCESS') return 'pass';
+  if (state === 'SKIPPED' || state === 'NEUTRAL') return 'skipping';
+  if (['ERROR', 'FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(state)) return 'fail';
+  if (state === 'CANCELLED') return 'cancel';
+  return 'pending';
+}
+
+/**
+ * The check runs and commit statuses on a PR's head, the newest of each name, workflow and event.
+ * @param {Get} get @param {string} base @param {number} number
+ */
+function checksOf(get, base, number) {
+  const { head } = get(`${base}/pulls/${number}`);
+  const commit = `${base}/commits/${head.sha}`;
+  const runs = counted(get, `${commit}/check-runs`, 'check_runs');
+  const workflows = new Map(
+    runs.length === 0
+      ? []
+      : counted(get, `${base}/actions/runs?head_sha=${head.sha}`, 'workflow_runs').map((w) => [
+          w.check_suite_id,
+          w,
+        ]),
+  );
+  /** @type {Map<string, any>} */
+  const newest = new Map();
+  for (const run of runs) {
+    const from = workflows.get(run.check_suite?.id);
+    const check = {
+      name: run.name,
+      state: (run.status === 'completed' ? run.conclusion : run.status).toUpperCase(),
+      link: run.details_url || run.html_url,
+      workflow: from?.name ?? '',
+      event: from?.event ?? '',
+      description: run.output?.title ?? '',
+      startedAt: run.started_at,
+      completedAt: run.completed_at,
+      id: run.id,
+    };
+    const key = `${check.name}/${check.workflow}/${check.event}`;
+    if (!(newest.get(key)?.id > check.id)) newest.set(key, check);
+  }
+  // This list holds the newest status of each context.
+  const statuses = counted(get, `${commit}/status`, 'statuses').map((s) => ({
+    name: s.context,
+    state: s.state.toUpperCase(),
+    link: s.target_url ?? '',
+    workflow: '',
+    event: '',
+    description: s.description ?? '',
+    startedAt: s.created_at,
+    completedAt: null,
+  }));
+  const checks = [...newest.values(), ...statuses];
+  if (checks.length === 0) {
+    throw Object.assign(new Error('no checks'), {
+      stderr: `no checks reported on the '${head.ref}' branch`,
+    });
+  }
+  return checks;
+}
+
+// ---- Commands
+
+/**
+ * @typedef {object} Call
+ * @property {Get} get
+ * @property {string} base  repos/<owner>/<name>
+ * @property {string[]} words
+ * @property {Record<string, string[] | undefined>} options
+ * @property {string[]} fields
+ */
+/**
+ * `text` prints for itself; otherwise `read` returns REST objects and `fields` shapes them.
+ * @typedef {object} Command
+ * @property {string[]} [flags]
+ * @property {number} [words]
+ * @property {Record<string, Field>} [fields]
+ * @property {(call: Call) => any} read
+ * @property {(call: Pick<Call, 'get' | 'base' | 'words'>) => string} [text]
+ */
+
+/** @type {Record<string, Command>} */
+const COMMANDS = {
+  'pr view': {
+    words: 1,
+    fields: PR_VIEW,
+    read: ({ get, base, words }) => get(`${base}/pulls/${numberOf(words, 'pr view')}`),
+  },
+  'pr list': {
+    flags: ['state', 'label', 'base', 'head', 'limit'],
+    fields: PR_LIST,
+    read: ({ get, base, options }) => {
+      const state = stateOf(options, ['open', 'closed', 'merged', 'all']);
+      const [into, from] = [options.base?.at(-1), options.head?.at(-1)];
+      const wanted = labelsOf(options).map((l) => l.toLowerCase());
+      const query = new URLSearchParams({ state: state === 'merged' ? 'closed' : state });
+      if (into) query.set('base', into);
+      // REST can't filter by label, and drops a filter it doesn't understand, so check each PR.
+      return list(get, `${base}/pulls?${query}`, limitOf(options), (pr) => {
+        const has = new Set(pr.labels.map((/** @type {any} */ l) => l.name.toLowerCase()));
+        return (
+          (state !== 'merged' || Boolean(pr.merged_at)) &&
+          (!into || pr.base.ref === into) &&
+          (!from || pr.head.ref === from) &&
+          wanted.every((l) => has.has(l))
+        );
+      });
+    },
+  },
+  'pr checks': {
+    words: 1,
+    fields: {
+      ...Object.fromEntries(
+        [
+          'name',
+          'state',
+          'link',
+          'workflow',
+          'event',
+          'description',
+          'startedAt',
+          'completedAt',
+        ].map((f) => [f, (/** @type {any} */ c) => c[f]]),
+      ),
+      bucket: (c) => bucket(c.state),
+    },
+    read: ({ get, base, words }) => checksOf(get, base, numberOf(words, 'pr checks')),
+  },
+  'issue view': {
+    words: 1,
+    fields: { ...ISSUE_LIST, ...comments },
+    read: ({ get, base, words, fields }) => {
+      const issue = get(`${base}/issues/${numberOf(words, 'issue view')}`);
+      return withClosingPrs([issue], fields, get, base)[0];
+    },
+  },
+  'issue list': {
+    flags: ['state', 'label', 'limit'],
+    fields: ISSUE_LIST,
+    read: ({ get, base, options, fields }) => {
+      const query = new URLSearchParams({ state: stateOf(options, ['open', 'closed', 'all']) });
+      const wanted = labelsOf(options);
+      if (wanted.length > 0) query.set('labels', wanted.join(','));
+      // REST counts pull requests as issues.
+      const isIssue = (/** @type {any} */ i) => !i.pull_request;
+      const issues = list(get, `${base}/issues?${query}`, limitOf(options), isIssue);
+      return withClosingPrs(issues, fields, get, base);
+    },
+  },
+  'repo view': {
+    words: 1,
+    fields: {
+      name: (r) => r.name,
+      nameWithOwner: (r) => r.full_name,
+      url: (r) => r.html_url,
+      description: (r) => r.description ?? '',
+      isPrivate: (r) => r.private,
+      visibility: (r) => r.visibility.toUpperCase(),
+      defaultBranchRef: (r) => ({ name: r.default_branch }),
+    },
+    read: ({ get, base }) => get(base),
+  },
+  'release list': {
+    flags: ['limit'],
+    fields: { ...RELEASE, isLatest: (r) => r.isLatest },
+    read: ({ get, base, options, fields }) => {
+      const releases = list(get, `${base}/releases`, limitOf(options));
+      if (!fields.includes('isLatest')) return releases;
+      const latest = releases.some((r) => !r.draft && !r.prerelease)
+        ? get(`${base}/releases/latest`).id
+        : null;
+      return releases.map((r) => ({ ...r, isLatest: r.id === latest }));
+    },
+  },
+  'release view': {
+    words: 1,
+    fields: { ...RELEASE, url: (r) => r.html_url, body: (r) => r.body ?? '' },
+    read: ({ get, base, words }) =>
+      get(`${base}/releases/${words[0] ? `tags/${encodeURIComponent(words[0])}` : 'latest'}`),
+  },
+  'variable list': {
+    fields: { ...SETTING, value: (v) => v.value },
+    read: ({ get, base }) => counted(get, `${base}/actions/variables`, 'variables'),
+  },
+  'variable get': {
+    words: 1,
+    read: () => null,
+    text: ({ get, base, words }) => {
+      if (!words[0]) throw unsupported('`gh variable get` without a name');
+      return `${get(`${base}/actions/variables/${encodeURIComponent(words[0])}`).value}\n`;
+    },
+  },
+  'secret list': {
+    fields: SETTING,
+    read: ({ get, base }) => counted(get, `${base}/actions/secrets`, 'secrets'),
+  },
+};
+
+/**
+ * JSON on one line, or what a plain path such as `.url` picks from it. Any other jq is refused.
+ * @param {any} value @param {string | undefined} jq @param {string} name
+ */
+function print(value, jq, name) {
+  if (jq === undefined) return `${JSON.stringify(value)}\n`;
+  if (!/^(?:\.[A-Za-z_]\w*)+$/.test(jq) || Array.isArray(value)) {
+    throw unsupported(`--jq '${jq}' of \`gh ${name}\``);
+  }
+  const picked = jq
+    .slice(1)
+    .split('.')
+    .reduce((/** @type {any} */ v, key) => v?.[key], value);
+  return `${typeof picked === 'string' ? picked : JSON.stringify(picked ?? null)}\n`;
+}

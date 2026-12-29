@@ -1,0 +1,1005 @@
+{
+  "": {
+    "id": 1498532427,
+    "node_id": "R_kgDOWVHKSw",
+    "name": "todo-app",
+    "full_name": "octo/todo-app",
+    "html_url": "https://github.com/octo/todo-app",
+    "private": false,
+    "visibility": "public",
+    "description": "Sandbox for testing the factory plugin. Not a real product.",
+    "default_branch": "main"
+  },
+  "/pulls": [
+    {
+      "id": 6129725458,
+      "node_id": "PR_kwDOWVHKS88AAAABbVwwEg",
+      "number": 69,
+      "title": "chore: remove sync-develop",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/69",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "A change.",
+      "labels": [],
+      "created_at": "2026-12-29T21:42:01Z",
+      "updated_at": "2026-12-29T21:57:52Z",
+      "closed_at": "2026-12-29T21:57:52Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-29T21:57:52Z",
+      "merge_commit_sha": "d47c20d9d93fe80fe51d48e0e6b170cec5db1ad6",
+      "head": {
+        "ref": "claude/optimistic-turing-2nwyop",
+        "sha": "6de337719bf09e4494079dc66cc77dcff6e3b4c5",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "develop",
+        "sha": "de6e1bfe07748654c3c0c614609da07876c79ac8",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    },
+    {
+      "id": 6123035236,
+      "node_id": "PR_kwDOWVHKS88AAAABbPYaZA",
+      "number": 65,
+      "title": "Release v0.1.3",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/65",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "A change.",
+      "labels": [
+        {
+          "id": 13494670502,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhUpg",
+          "name": "factory:release",
+          "color": "5319E7",
+          "description": "Gate 2: the release PR"
+        }
+      ],
+      "created_at": "2026-12-29T15:20:58Z",
+      "updated_at": "2026-12-29T15:29:58Z",
+      "closed_at": "2026-12-29T15:29:58Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-29T15:29:58Z",
+      "merge_commit_sha": "4e39830956741489c0ba442333bd2ecaaa5b6477",
+      "head": {
+        "ref": "develop",
+        "sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "ce5ec30f1e59a9afcd7ce12d8f2f5bee146da332",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    },
+    {
+      "id": 5963712641,
+      "node_id": "PR_kwDOWVHKS88AAAABY3cIgQ",
+      "number": 62,
+      "title": "fix: answer 400 when ?since on GET /api/todos isn't a time (#61)",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/62",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Fixes #61\n",
+      "labels": [
+        {
+          "id": 13494670956,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWbA",
+          "name": "factory:hotfix",
+          "color": "B60205",
+          "description": "A draft fix from Operate"
+        },
+        {
+          "id": 13494671563,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhYyw",
+          "name": "risk:low",
+          "color": "C2E0C6",
+          "description": "Low-risk change"
+        }
+      ],
+      "created_at": "2026-12-22T00:02:06Z",
+      "updated_at": "2026-12-22T00:04:20Z",
+      "closed_at": "2026-12-22T00:04:20Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-22T00:04:20Z",
+      "merge_commit_sha": "ce5ec30f1e59a9afcd7ce12d8f2f5bee146da332",
+      "head": {
+        "ref": "claude/fix-61-invalid-since",
+        "sha": "cffe15a92a683788db21575b2a871a409e603c27",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "ec9425d400ba0996ce5351af3f9fe2d1a6383702",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    },
+    {
+      "id": 5963132792,
+      "node_id": "PR_kwDOWVHKS88AAAABY24veA",
+      "number": 58,
+      "title": "Release v0.1.0",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/58",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "A change.",
+      "labels": [
+        {
+          "id": 13494670502,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhUpg",
+          "name": "factory:release",
+          "color": "5319E7",
+          "description": "Gate 2: the release PR"
+        }
+      ],
+      "created_at": "2026-12-21T23:23:13Z",
+      "updated_at": "2026-12-21T23:39:14Z",
+      "closed_at": "2026-12-21T23:26:21Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-21T23:26:21Z",
+      "merge_commit_sha": "ac2fdc317d14d405e09199d70c6e1abe40cdb2b9",
+      "head": {
+        "ref": "develop",
+        "sha": "34908d5ab4c30ab6f29d4e72eb330bc83e486bb4",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "31362ac5bb9bc9116ad03615558e194e18ff831c",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    },
+    {
+      "id": 5962962690,
+      "node_id": "PR_kwDOWVHKS88AAAABY2uXAg",
+      "number": 56,
+      "title": "fix: Staging web origin serves HTML for /api/* so todos E2E fails (#51)",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/56",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Closes #51\n",
+      "labels": [
+        {
+          "id": 13494671583,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhY3w",
+          "name": "risk:medium",
+          "color": "FBCA04",
+          "description": "Medium-risk change"
+        },
+        {
+          "id": 13494671668,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZNA",
+          "name": "area:web",
+          "color": "BFD4F2",
+          "description": "apps/web"
+        }
+      ],
+      "created_at": "2026-12-21T23:12:32Z",
+      "updated_at": "2026-12-21T23:14:45Z",
+      "closed_at": "2026-12-21T23:14:43Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-21T23:14:43Z",
+      "merge_commit_sha": "d946b99a440aa98bc2ee8e9665beb5880f0f8f52",
+      "head": {
+        "ref": "fix/51-staging-api-proxy",
+        "sha": "2d72badbb88fbb69a24a54fc6093d45b09b95437",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "develop",
+        "sha": "4aedbc613175bb16638d7e905d86aaee432c07ca",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    },
+    {
+      "id": 5962957405,
+      "node_id": "PR_kwDOWVHKS88AAAABY2uCXQ",
+      "number": 55,
+      "title": "fix: SPA catch-all now registered before /api routes: every GET /api/* returns index.html (#53)",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/55",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Closes #53\n",
+      "labels": [
+        {
+          "id": 13494671627,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZCw",
+          "name": "risk:high",
+          "color": "B60205",
+          "description": "High-risk change: lead review"
+        },
+        {
+          "id": 13494671701,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZVQ",
+          "name": "area:api",
+          "color": "BFD4F2",
+          "description": "apps/api"
+        }
+      ],
+      "created_at": "2026-12-21T23:12:11Z",
+      "updated_at": "2026-12-21T23:17:58Z",
+      "closed_at": "2026-12-21T23:17:49Z",
+      "author_association": "OWNER",
+      "draft": false,
+      "merged_at": "2026-12-21T23:17:49Z",
+      "merge_commit_sha": "1802210eba41f5a2838d88b76587539fac97274c",
+      "head": {
+        "ref": "fix/53-spa-catchall-order",
+        "sha": "36c9bce4bc897f90dc11993dfeb61ededf2d52ae",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      },
+      "base": {
+        "ref": "develop",
+        "sha": "d946b99a440aa98bc2ee8e9665beb5880f0f8f52",
+        "repo": {
+          "node_id": "R_kgDOWVHKSw",
+          "name": "todo-app",
+          "full_name": "octo/todo-app",
+          "owner": {
+            "login": "octo",
+            "node_id": "U_kgDOBeCStg"
+          }
+        }
+      }
+    }
+  ],
+  "/pulls/62": {
+    "id": 5963712641,
+    "node_id": "PR_kwDOWVHKS88AAAABY3cIgQ",
+    "number": 62,
+    "title": "fix: answer 400 when ?since on GET /api/todos isn't a time (#61)",
+    "state": "closed",
+    "html_url": "https://github.com/octo/todo-app/pull/62",
+    "user": {
+      "login": "octo",
+      "type": "User"
+    },
+    "body": "Fixes #61\n",
+    "labels": [
+      {
+        "id": 13494670956,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhWbA",
+        "name": "factory:hotfix",
+        "color": "B60205",
+        "description": "A draft fix from Operate"
+      },
+      {
+        "id": 13494671563,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhYyw",
+        "name": "risk:low",
+        "color": "C2E0C6",
+        "description": "Low-risk change"
+      }
+    ],
+    "created_at": "2026-12-22T00:02:06Z",
+    "updated_at": "2026-12-22T00:04:20Z",
+    "closed_at": "2026-12-22T00:04:20Z",
+    "author_association": "OWNER",
+    "draft": false,
+    "merged_at": "2026-12-22T00:04:20Z",
+    "merge_commit_sha": "ce5ec30f1e59a9afcd7ce12d8f2f5bee146da332",
+    "merged": true,
+    "mergeable": null,
+    "mergeable_state": "unknown",
+    "additions": 24,
+    "deletions": 2,
+    "changed_files": 5,
+    "head": {
+      "ref": "claude/fix-61-invalid-since",
+      "sha": "cffe15a92a683788db21575b2a871a409e603c27",
+      "repo": {
+        "node_id": "R_kgDOWVHKSw",
+        "name": "todo-app",
+        "full_name": "octo/todo-app",
+        "owner": {
+          "login": "octo",
+          "node_id": "U_kgDOBeCStg"
+        }
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "ec9425d400ba0996ce5351af3f9fe2d1a6383702",
+      "repo": {
+        "node_id": "R_kgDOWVHKSw",
+        "name": "todo-app",
+        "full_name": "octo/todo-app",
+        "owner": {
+          "login": "octo",
+          "node_id": "U_kgDOBeCStg"
+        }
+      }
+    }
+  },
+  "/pulls/65": {
+    "id": 6123035236,
+    "node_id": "PR_kwDOWVHKS88AAAABbPYaZA",
+    "number": 65,
+    "title": "Release v0.1.3",
+    "state": "closed",
+    "html_url": "https://github.com/octo/todo-app/pull/65",
+    "user": {
+      "login": "octo",
+      "type": "User"
+    },
+    "body": "A change.",
+    "labels": [
+      {
+        "id": 13494670502,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhUpg",
+        "name": "factory:release",
+        "color": "5319E7",
+        "description": "Gate 2: the release PR"
+      }
+    ],
+    "created_at": "2026-12-29T15:20:58Z",
+    "updated_at": "2026-12-29T15:29:58Z",
+    "closed_at": "2026-12-29T15:29:58Z",
+    "author_association": "OWNER",
+    "draft": false,
+    "merged_at": "2026-12-29T15:29:58Z",
+    "merge_commit_sha": "4e39830956741489c0ba442333bd2ecaaa5b6477",
+    "merged": true,
+    "mergeable": null,
+    "mergeable_state": "unknown",
+    "additions": 565,
+    "deletions": 40,
+    "changed_files": 15,
+    "head": {
+      "ref": "develop",
+      "sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
+      "repo": {
+        "node_id": "R_kgDOWVHKSw",
+        "name": "todo-app",
+        "full_name": "octo/todo-app",
+        "owner": {
+          "login": "octo",
+          "node_id": "U_kgDOBeCStg"
+        }
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "ce5ec30f1e59a9afcd7ce12d8f2f5bee146da332",
+      "repo": {
+        "node_id": "R_kgDOWVHKSw",
+        "name": "todo-app",
+        "full_name": "octo/todo-app",
+        "owner": {
+          "login": "octo",
+          "node_id": "U_kgDOBeCStg"
+        }
+      }
+    }
+  },
+  "/pulls/62/files": [
+    {
+      "sha": "74b0003f23935fd94005a589be745dea6f7c80b2",
+      "filename": "CHANGELOG.md",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 0
+    },
+    {
+      "sha": "3687700893a5844104e5b30a7d68cd4c9fa1c464",
+      "filename": "apps/api/src/app.test.ts",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 0
+    },
+    {
+      "sha": "b4c3321a82fa82306cf3c83505c0d2abcdfb4dbc",
+      "filename": "apps/api/src/app.ts",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 1
+    },
+    {
+      "sha": "b22d465b6f5dfd81f4b8053e1638fb68684f9672",
+      "filename": "package.json",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1
+    },
+    {
+      "sha": "1d0641456396d7ff5f8aed890daea5032c388f57",
+      "filename": "packages/shared/src/index.ts",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 0
+    }
+  ],
+  "/issues": [
+    {
+      "id": 7362128402,
+      "node_id": "PR_kwDOWVHKS88AAAABbPYaZA",
+      "number": 65,
+      "title": "Release v0.1.3",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/65",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494670502,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhUpg",
+          "name": "factory:release",
+          "color": "5319E7",
+          "description": "Gate 2: the release PR"
+        }
+      ],
+      "created_at": "2026-12-29T15:20:58Z",
+      "updated_at": "2026-12-29T15:29:58Z",
+      "closed_at": "2026-12-29T15:29:58Z",
+      "author_association": "OWNER",
+      "state_reason": null,
+      "pull_request": {
+        "merged_at": "2026-12-29T15:29:58Z"
+      }
+    },
+    {
+      "id": 7170045539,
+      "node_id": "PR_kwDOWVHKS88AAAABY3cIgQ",
+      "number": 62,
+      "title": "fix: answer 400 when ?since on GET /api/todos isn't a time (#61)",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/pull/62",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494670956,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWbA",
+          "name": "factory:hotfix",
+          "color": "B60205",
+          "description": "A draft fix from Operate"
+        },
+        {
+          "id": 13494671563,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhYyw",
+          "name": "risk:low",
+          "color": "C2E0C6",
+          "description": "Low-risk change"
+        }
+      ],
+      "created_at": "2026-12-22T00:02:06Z",
+      "updated_at": "2026-12-22T00:04:20Z",
+      "closed_at": "2026-12-22T00:04:20Z",
+      "author_association": "OWNER",
+      "state_reason": null,
+      "pull_request": {
+        "merged_at": "2026-12-22T00:04:20Z"
+      }
+    },
+    {
+      "id": 7170010470,
+      "node_id": "I_kwDOWVHKS88AAAABq12tZg",
+      "number": 61,
+      "title": "[sentry] RangeError in GET /api/todos (FACTORY-SANDBOX-5)",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/issues/61",
+      "user": {
+        "login": "github-actions[bot]",
+        "type": "Bot"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494671003,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWmw",
+          "name": "factory:triaged",
+          "color": "C2E0C6",
+          "description": "Operate has triaged this"
+        },
+        {
+          "id": 13494671227,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhXew",
+          "name": "sentry",
+          "color": "362D59",
+          "description": "Created from a Sentry error"
+        },
+        {
+          "id": 13494671373,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhYDQ",
+          "name": "code-bug",
+          "color": "D73A4A",
+          "description": "Triage: a defect in our code"
+        }
+      ],
+      "created_at": "2026-12-22T00:00:06Z",
+      "updated_at": "2026-12-23T07:06:44Z",
+      "closed_at": "2026-12-22T00:04:21Z",
+      "author_association": "CONTRIBUTOR",
+      "state_reason": "completed"
+    },
+    {
+      "id": 7169111147,
+      "node_id": "I_kwDOWVHKS88AAAABq0_0aw",
+      "number": 53,
+      "title": "SPA catch-all now registered before /api routes: every GET /api/* returns index.html",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/issues/53",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494670572,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhU7A",
+          "name": "factory:task",
+          "color": "1D76DB",
+          "description": "A ticket the factory builds"
+        },
+        {
+          "id": 13494670914,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWQg",
+          "name": "factory:found-in-verify",
+          "color": "D93F0B",
+          "description": "Found by Verify on staging"
+        },
+        {
+          "id": 13494671627,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZCw",
+          "name": "risk:high",
+          "color": "B60205",
+          "description": "High-risk change: lead review"
+        },
+        {
+          "id": 13494671701,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZVQ",
+          "name": "area:api",
+          "color": "BFD4F2",
+          "description": "apps/api"
+        }
+      ],
+      "created_at": "2026-12-21T23:10:38Z",
+      "updated_at": "2026-12-21T23:18:01Z",
+      "closed_at": "2026-12-21T23:18:01Z",
+      "author_association": "OWNER",
+      "state_reason": "completed"
+    },
+    {
+      "id": 7169110695,
+      "node_id": "I_kwDOWVHKS88AAAABq0_ypw",
+      "number": 52,
+      "title": "/api/debug-sentry returns the page, so no Sentry test event",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/issues/52",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494670572,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhU7A",
+          "name": "factory:task",
+          "color": "1D76DB",
+          "description": "A ticket the factory builds"
+        },
+        {
+          "id": 13494670914,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWQg",
+          "name": "factory:found-in-verify",
+          "color": "D93F0B",
+          "description": "Found by Verify on staging"
+        },
+        {
+          "id": 13494671583,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhY3w",
+          "name": "risk:medium",
+          "color": "FBCA04",
+          "description": "Medium-risk change"
+        },
+        {
+          "id": 13494671701,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZVQ",
+          "name": "area:api",
+          "color": "BFD4F2",
+          "description": "apps/api"
+        }
+      ],
+      "created_at": "2026-12-21T23:10:36Z",
+      "updated_at": "2026-12-21T23:13:12Z",
+      "closed_at": "2026-12-21T23:13:12Z",
+      "author_association": "OWNER",
+      "state_reason": "completed"
+    },
+    {
+      "id": 7169110219,
+      "node_id": "I_kwDOWVHKS88AAAABq0_wyw",
+      "number": 51,
+      "title": "Staging web origin serves HTML for /api/* so todos E2E fails",
+      "state": "closed",
+      "html_url": "https://github.com/octo/todo-app/issues/51",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494670572,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhU7A",
+          "name": "factory:task",
+          "color": "1D76DB",
+          "description": "A ticket the factory builds"
+        },
+        {
+          "id": 13494670914,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhWQg",
+          "name": "factory:found-in-verify",
+          "color": "D93F0B",
+          "description": "Found by Verify on staging"
+        },
+        {
+          "id": 13494671583,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhY3w",
+          "name": "risk:medium",
+          "color": "FBCA04",
+          "description": "Medium-risk change"
+        },
+        {
+          "id": 13494671668,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhZNA",
+          "name": "area:web",
+          "color": "BFD4F2",
+          "description": "apps/web"
+        }
+      ],
+      "created_at": "2026-12-21T23:10:35Z",
+      "updated_at": "2026-12-21T23:39:13Z",
+      "closed_at": "2026-12-21T23:14:51Z",
+      "author_association": "OWNER",
+      "state_reason": "completed"
+    },
+    {
+      "id": 7045414593,
+      "node_id": "I_kwDOWVHKS88AAAABo_B-wQ",
+      "number": 3,
+      "title": "Operate log",
+      "state": "open",
+      "html_url": "https://github.com/octo/todo-app/issues/3",
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Goal.",
+      "labels": [
+        {
+          "id": 13494671103,
+          "node_id": "LA_kwDOWVHKS88AAAADJFhW_w",
+          "name": "factory:operate-log",
+          "color": "BFDADC",
+          "description": "Operate's running log"
+        }
+      ],
+      "created_at": "2026-12-16T06:27:57Z",
+      "updated_at": "2026-12-29T07:06:44Z",
+      "closed_at": null,
+      "author_association": "OWNER",
+      "state_reason": null
+    }
+  ],
+  "/issues/53": {
+    "id": 7169111147,
+    "node_id": "I_kwDOWVHKS88AAAABq0_0aw",
+    "number": 53,
+    "title": "SPA catch-all now registered before /api routes: every GET /api/* returns index.html",
+    "state": "closed",
+    "html_url": "https://github.com/octo/todo-app/issues/53",
+    "user": {
+      "login": "octo",
+      "type": "User"
+    },
+    "body": "Goal.",
+    "labels": [
+      {
+        "id": 13494670572,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhU7A",
+        "name": "factory:task",
+        "color": "1D76DB",
+        "description": "A ticket the factory builds"
+      },
+      {
+        "id": 13494670914,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhWQg",
+        "name": "factory:found-in-verify",
+        "color": "D93F0B",
+        "description": "Found by Verify on staging"
+      },
+      {
+        "id": 13494671627,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhZCw",
+        "name": "risk:high",
+        "color": "B60205",
+        "description": "High-risk change: lead review"
+      },
+      {
+        "id": 13494671701,
+        "node_id": "LA_kwDOWVHKS88AAAADJFhZVQ",
+        "name": "area:api",
+        "color": "BFD4F2",
+        "description": "apps/api"
+      }
+    ],
+    "created_at": "2026-12-21T23:10:38Z",
+    "updated_at": "2026-12-21T23:18:01Z",
+    "closed_at": "2026-12-21T23:18:01Z",
+    "author_association": "OWNER",
+    "state_reason": "completed"
+  },
+  "/issues/53/comments": [
+    {
+      "id": 7930009674,
+      "node_id": "IC_kwDOWVHKS88AAAAB2KpYSg",
+      "html_url": "https://github.com/octo/todo-app/issues/53#issuecomment-7930009674",
+      "author_association": "OWNER",
+      "created_at": "2026-12-21T23:18:00Z",
+      "updated_at": "2026-12-21T23:18:00Z",
+      "minimized": null,
+      "user": {
+        "login": "octo",
+        "type": "User"
+      },
+      "body": "Merged into develop."
+    }
+  ],
+  "/releases": [
+    {
+      "id": 502715954,
+      "tag_name": "v0.1.4",
+      "name": "v0.1.4",
+      "draft": false,
+      "prerelease": false,
+      "created_at": "2026-12-29T16:53:33Z",
+      "published_at": "2026-12-29T16:55:37Z",
+      "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.4"
+    },
+    {
+      "id": 502605479,
+      "tag_name": "v0.1.3",
+      "name": "v0.1.3",
+      "draft": false,
+      "prerelease": false,
+      "created_at": "2026-12-29T15:29:57Z",
+      "published_at": "2026-12-29T15:34:22Z",
+      "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.3"
+    },
+    {
+      "id": 492039428,
+      "tag_name": "v0.1.2",
+      "name": "v0.1.2",
+      "draft": false,
+      "prerelease": false,
+      "created_at": "2026-12-22T00:04:20Z",
+      "published_at": "2026-12-22T00:07:02Z",
+      "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.2"
+    }
+  ],
+  "/commits/8274cab7341a5988a1f57176125bbfc769c16ba3/check-runs": {
+    "total_count": 3,
+    "check_runs": [
+      {
+        "id": 162595114623,
+        "name": "ci",
+        "status": "completed",
+        "conclusion": "success",
+        "details_url": "https://github.com/octo/todo-app/actions/runs/52551603367/job/162595114623",
+        "html_url": "https://github.com/octo/todo-app/actions/runs/52551603367/job/162595114623",
+        "started_at": "2026-12-29T15:23:17Z",
+        "completed_at": "2026-12-29T15:23:43Z",
+        "check_suite": {
+          "id": 142114548321
+        },
+        "output": {
+          "title": null
+        }
+      },
+      {
+        "id": 162595084552,
+        "name": "sentry-release",
+        "status": "completed",
+        "conclusion": "success",
+        "details_url": "https://github.com/octo/todo-app/actions/runs/52551592516/job/162595084552",
+        "html_url": "https://github.com/octo/todo-app/actions/runs/52551592516/job/162595084552",
+        "started_at": "2026-12-29T15:23:23Z",
+        "completed_at": "2026-12-29T15:23:55Z",
+        "check_suite": {
+          "id": 142114519129
+        },
+        "output": {
+          "title": null
+        }
+      },
+      {
+        "id": 162595079876,
+        "name": "ci",
+        "status": "completed",
+        "conclusion": "success",
+        "details_url": "https://github.com/octo/todo-app/actions/runs/52551592510/job/162595079876",
+        "html_url": "https://github.com/octo/todo-app/actions/runs/52551592510/job/162595079876",
+        "started_at": "2026-12-29T15:23:27Z",
+        "completed_at": "2026-12-29T15:23:52Z",
+        "check_suite": {
+          "id": 142114519126
+        },
+        "output": {
+          "title": null
+        }
+      }
+    ]
+  },
+  "/commits/8274cab7341a5988a1f57176125bbfc769c16ba3/status": {
+    "state": "pending",
+    "statuses": [],
+    "total_count": 0
+  },
+  "/actions/runs": {
+    "total_count": 3,
+    "workflow_runs": [
+      {
+        "id": 52551603367,
+        "name": "ci",
+        "event": "pull_request",
+        "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
+        "check_suite_id": 142114548321
+      },
+      {
+        "id": 52551592510,
+        "name": "ci",
+        "event": "push",
+        "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
+        "check_suite_id": 142114519126
+      },
+      {
+        "id": 52551592516,
+        "name": "sentry-staging",
+        "event": "push",
+        "head_sha": "8274cab7341a5988a1f57176125bbfc769c16ba3",
+        "check_suite_id": 142114519129
+      }
+    ]
+  },
+  "/releases/latest": {
+    "id": 502715954,
+    "tag_name": "v0.1.4",
+    "name": "v0.1.4",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-12-29T16:53:33Z",
+    "published_at": "2026-12-29T16:55:37Z",
+    "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.4"
+  },
+  "/releases/tags/v0.1.4": {
+    "id": 502715954,
+    "tag_name": "v0.1.4",
+    "name": "v0.1.4",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-12-29T16:53:33Z",
+    "published_at": "2026-12-29T16:55:37Z",
+    "html_url": "https://github.com/octo/todo-app/releases/tag/v0.1.4"
+  }
+}

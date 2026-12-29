@@ -4,7 +4,8 @@
 
 `ghJson`, `ghRun`, `ghSucceeds` and `ghStatus` keep their signatures. When `CLAUDE_CODE_REMOTE` is
 `true`, they pass the arguments to `bin/lib/gh-rest.mjs`, which runs `gh api` calls and returns what
-`gh` would have printed. `FACTORY_GH_REST` (`1` or `0`) overrides the choice, for tests.
+`gh` would have printed. `FACTORY_GH_REST` (`1` or `0`) overrides the choice, for tests. A test's stand-in for `gh`
+(`FACTORY_GH_BIN`) otherwise answers for itself.
 
 - `gh api`, `gh run list`, `gh run view` and `gh pr diff` go through as they are.
 - `state` is upper case, dates are ISO, `labels` are objects with `name`, as `gh` prints them.
