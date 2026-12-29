@@ -96,6 +96,14 @@ describe('build-plan assess', () => {
     assert.deepEqual(result.waves, [[2], [3]]);
   });
 
+  it("doesn't send the owner to change protection it couldn't read", () => {
+    const protection = { ok: false, unread: true, detail: "GitHub couldn't be read" };
+    const { checks } = assess(facts({ protection }), OPTIONS);
+    const [failed, ...others] = checks.filter((c) => !c.ok);
+    assert.deepEqual([failed?.id, others], ['protection', []]);
+    assert.match(failed?.fix ?? '', /again once GitHub answers/);
+  });
+
   it("passes on what a cloud session couldn't read, and only then", () => {
     const warnings = ["environment production (main only) — couldn't be read from a cloud session"];
     const protection = { ok: true, detail: 'protect-repo passed', warnings };

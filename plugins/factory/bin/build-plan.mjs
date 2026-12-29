@@ -31,7 +31,7 @@ const WINDOWS_GIT_DIR_MAX = 220;
 const WORKTREE_NAME = 40;
 
 /**
- * @typedef {{ ok: boolean, detail: string, warnings?: string[] }} Probe
+ * @typedef {{ ok: boolean, detail: string, warnings?: string[], unread?: boolean }} Probe
  * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
  * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean }} GhPr
  * @typedef {{ status: string, conclusion: string, url: string }} GhRun
@@ -123,7 +123,9 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     'protection',
     facts.protection.ok,
     facts.protection.detail,
-    `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
+    facts.protection.unread
+      ? 'Run /factory:build again once GitHub answers.'
+      : `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
   );
   check(
     'skills',
@@ -401,13 +403,21 @@ export function probe([script, ...args], failure) {
     .split('\n')
     .filter((line) => line.endsWith(UNREAD))
     .map((line) => line.replace(/^\W+/, ''));
+  const more = warnings.length ? { warnings } : {};
+  if (script === 'protect-repo.mjs' && result.status === 4) {
+    return {
+      ok: false,
+      unread: true,
+      detail: "GitHub couldn't be read, so protection isn't known",
+    };
+  }
   return result.status === 0
     ? {
         ok: true,
         detail: `${script.replace('.mjs', '')} passed`,
-        ...(warnings.length ? { warnings } : {}),
+        ...more,
       }
-    : { ok: false, detail: `${failure} (exit ${result.status})` };
+    : { ok: false, detail: `${failure} (exit ${result.status})`, ...more };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

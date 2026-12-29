@@ -89,10 +89,15 @@ export function rulesetProblems(have, want) {
   /** @type {string[]} */
   const problems = [];
   if (have.enforcement !== 'active') problems.push(`enforcement is ${have.enforcement}`);
-  if ((have.bypass_actors ?? []).length) problems.push('has a bypass list');
+  if (have.target !== 'branch') problems.push(`applies to ${have.target}, not branches`);
+  // GitHub may leave the list out for someone who can't edit the ruleset.
+  if (!Array.isArray(have.bypass_actors)) problems.push("its bypass list can't be read");
+  else if (have.bypass_actors.length) problems.push('has a bypass list');
   if (!covers(have.conditions?.ref_name?.include, want.conditions.ref_name.include)) {
     problems.push('targets the wrong branch');
   }
+  const excluded = have.conditions?.ref_name?.exclude;
+  if (!Array.isArray(excluded) || excluded.length) problems.push('leaves some branches out');
   for (const rule of want.rules) {
     const found = (have.rules ?? []).find((/** @type {any} */ r) => r.type === rule.type);
     if (!found) problems.push(`no ${rule.type} rule`);
@@ -233,7 +238,8 @@ function environmentCheck(api, repo) {
   let policies;
   try {
     env = api('GET', `repos/${repo}/environments/production`);
-    policies = env
+    // Any branch may deploy: wrong, whatever the policies say.
+    policies = env?.deployment_branch_policy?.custom_branch_policies
       ? api('GET', `repos/${repo}/environments/production/deployment-branch-policies`)
       : null;
   } catch (err) {

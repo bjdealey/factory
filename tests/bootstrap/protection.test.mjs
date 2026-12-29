@@ -196,6 +196,26 @@ describe('verify', () => {
 });
 
 describe('rulesetProblems', () => {
+  it('catches a ruleset that protects nothing, or that cannot be read whole', () => {
+    for (const want of RULESETS) {
+      assert.deepEqual(rulesetProblems(want, want), []);
+      const noList = { ...want, bypass_actors: undefined };
+      const { include } = want.conditions.ref_name;
+      for (const [have, problem] of /** @type {[any, RegExp][]} */ ([
+        [{ ...want, target: 'tag' }, /applies to tag/],
+        [{ ...want, target: undefined }, /not branches/],
+        [{ ...want, conditions: { ref_name: { include, exclude: include } } }, /leaves some/],
+        [{ ...want, conditions: { ref_name: { include } } }, /leaves some/],
+        [{ ...noList, current_user_can_bypass: 'always' }, /can't be read/],
+        [{ ...want, bypass_actors: [{ actor_id: 5 }] }, /has a bypass list/],
+      ])) {
+        const problems = rulesetProblems(have, want);
+        assert.equal(problems.length, 1, problems.join());
+        assert.match(problems[0], problem);
+      }
+    }
+  });
+
   it('ignores fields GitHub adds, and catches a changed parameter', () => {
     const want = RULESETS[0];
     const have = JSON.parse(JSON.stringify(want));
@@ -266,6 +286,17 @@ describe('protect-repo CLI', () => {
     }
   });
 
+  it('fails when any branch may deploy, and keeps the warning when a ruleset is wrong', () => {
+    const open = check({
+      [ENV]: { deployment_branch_policy: null },
+      [`${ENV}/deployment-branch-policies`]: refused(PROXY),
+    });
+    assert.equal(open.status, 1, open.stdout);
+    const both = check({ '/rulesets': [], [ENV]: refused(PROXY) });
+    assert.equal(both.seen.ok, false);
+    assert.equal(both.seen.warnings?.length, 1);
+  });
+
   it('still fails for a ruleset that is missing, wrong or unreadable, and for other errors', () => {
     const env = { [ENV]: refused(PROXY) };
     for (const [change, status] of /** @type {[Record<string, unknown>, number][]} */ ([
@@ -283,6 +314,7 @@ describe('protect-repo CLI', () => {
       const out = check({ ...env, ...change });
       assert.equal(out.status, status, `${JSON.stringify(change).slice(0, 200)}\n${out.stdout}`);
       assert.equal(out.seen.ok, false);
+      assert.equal(Boolean(out.seen.unread), status === 4);
     }
   });
 
