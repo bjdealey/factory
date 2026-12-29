@@ -223,21 +223,25 @@ function normPath(path) {
 
 /** A railway.app host in a regular expression, `\.railway\.app`. */
 const RAILWAY_HOST = /(?<!\\)\\+\.railway\\+\.app(?![\w-])/gi;
-/** Starts as a path does, not as a pattern: a drive, home, a variable, a root, `./` or `../`. */
-const ROOTED = /^(?:[a-z]:|~|[$%/]|\.{1,2}[\\/]|\\+[^.\\])/i;
+/**
+ * Starts as a path does, not as a pattern: a drive, home, a variable, a root, `./` or `../`. A
+ * slash or backslash is a root only before a name: not in `/\.up`, `//[a-z]`, `\S+` or `\b(`.
+ */
+const ROOTED = /^(?:[a-z]:|~|[$%]|\/[\w~-]|\.{1,2}[\\/]|\\+(?![bdsw][+*?{[(\\])[^.\\])/i;
 
 /**
  * `path` without the railway.app hosts it searches for, whose escaped dots read as folders of a
  * Windows path. A real path keeps them, and so does one that may climb out again (`..`, a variable
  * or an escape): Windows resolves `.railway\.app\..\config.json` to the CLI's sign-in, though that
- * folder doesn't exist. Every step is linear: a guard that times out blocks nothing.
+ * folder doesn't exist. A path put together from several arguments can't be told from a search, so
+ * one relative to the home folder's parent can still pass. Every step is linear: a guard that times out blocks nothing.
  * @param {string} path
  */
 function withoutRailwayHosts(path) {
   const first = path.search(RAILWAY_HOST);
   if (first < 0 || ROOTED.test(path)) return path;
   const rest = path.slice(first).replace(RAILWAY_HOST, ' ');
-  return /[\\/]\s*[.$%`]/.test(rest) ? path : path.slice(0, first) + rest;
+  return /[\\/]\s*(?:\.\s*[.%`]|[%`]|\.?\$[\w{(])/.test(rest) ? path : path.slice(0, first) + rest;
 }
 
 /**
