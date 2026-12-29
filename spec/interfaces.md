@@ -30,6 +30,8 @@
 
 `pr edit` takes title, body and labels only, on an open PR. `pr create` takes base `develop`, or `main`
 from `factory/spec*`. Anything else exits 2 and says the command isn't allowed. A GitHub failure exits 4.
+`issue edit` and `issue close` refuse a PR's number. In a cloud session, `pr view` leaves out gh's
+`projects:` and `auto-merge:` lines.
 
 ## `bin/merge-pr.mjs`
 

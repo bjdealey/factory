@@ -19,6 +19,19 @@ describe('redactRailwayUrls', () => {
     assert.equal(redactRailwayUrls('see http://worker-x9.up.railway.app.'), 'see <a Railway URL>.');
   });
 
+  it('finds it inside Markdown and in a regular expression', () => {
+    const address = 'https://app-staging-1a2b.up.railway.app';
+    for (const mark of ['_', '__', '*', '`', '~~', '"', '|']) {
+      const out = redactRailwayUrls(`${mark}${address}${mark}`);
+      assert.equal(out, `${mark}$STAGING_URL${mark}`);
+    }
+    assert.equal(redactRailwayUrls('app-staging-1a2b\\.up\\.railway\\.app/x'), '$STAGING_URL/x');
+    assert.equal(
+      redactRailwayUrls('{"u":"https:\\/\\/app-staging-1.up.railway.app"}'),
+      '{"u":"$STAGING_URL"}',
+    );
+  });
+
   it('leaves other addresses alone, Railway docs and custom domains included', () => {
     const text = 'https://docs.railway.app/guides https://todos.example.com http://localhost:3000';
     assert.equal(redactRailwayUrls(text), text);

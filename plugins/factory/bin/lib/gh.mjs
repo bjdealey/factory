@@ -91,7 +91,8 @@ export function ghStatus(args, { cwd = process.cwd(), env = process.env, timeout
       return {
         status: failure.status ?? 1,
         stdout: String(failure.stdout ?? ''),
-        stderr: String(failure.stderr || firstErrorLine(err)),
+        // A failed check is an answer: it has a status and says nothing on stderr.
+        stderr: failure.status ? String(failure.stderr ?? '') : firstErrorLine(err),
       };
     }
   }

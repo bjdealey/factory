@@ -4,7 +4,8 @@
 // the GraphQL commands as the session's proxy does. FACTORY_GH_ANSWERS names a JSON file of
 // answers that replace or add to the recorded ones; `{"status": 403, "body": …}` is a failure.
 // A write is answered only if named there, as `POST /issues`. A key ending in `@2` answers
-// the second and later calls to that path, `@3` the third, and so on. `pr diff` is the text of one. Each call is logged to FACTORY_GH_LOG if set, with its stdin
+// the second and later calls to that path, `@3` the third, and so on. `pr diff` is the text of one, and
+// `run` is `{status, stdout, stderr}` for a `gh run` command. Each call is logged to FACTORY_GH_LOG if set, with its stdin
 // after a tab when it had some.
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -32,6 +33,11 @@ const answers = {
 if (args[0] === 'pr' && args[1] === 'diff' && typeof answers['pr diff'] === 'string') {
   process.stdout.write(answers['pr diff']);
   process.exit(0);
+}
+if (args[0] === 'run' && answers.run) {
+  process.stdout.write(answers.run.stdout);
+  process.stderr.write(answers.run.stderr ?? '');
+  process.exit(answers.run.status);
 }
 if (args[0] === 'run' || args.slice(0, 2).join(' ') === 'pr diff') {
   process.stdout.write(`real gh: ${args.join(' ')}\n`);

@@ -5,7 +5,7 @@
 // nothing here merges, releases, deletes or starts a workflow. merge-pr.mjs does Build's merges.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { GitHubUnavailableError, UnsupportedGhError, ghJson, ghStatus } from './lib/gh.mjs';
+import { UnsupportedGhError, ghJson, ghStatus } from './lib/gh.mjs';
 
 const USAGE = `usage: node gh.mjs [--repo <owner/name>] <command>
   pr view | list | diff | checks | create | edit | comment | ready
@@ -187,6 +187,11 @@ function main(argv) {
       if (state !== 'OPEN')
         throw new NotAllowed(`PR #${words[0]} is ${state.toLowerCase()}, not open`);
     }
+    // GitHub's issues include its PRs, and gh would close or edit one here.
+    if (name === 'issue edit' || name === 'issue close') {
+      const { url } = ghJson(['issue', 'view', words[0], ...repo, '--json', 'url']);
+      if (!/\/issues\/\d+$/.test(url)) throw new NotAllowed(`#${words[0]} is a PR, not an issue`);
+    }
     const out = ghStatus(args, { input });
     process.stdout.write(out.stdout);
     if (out.stderr)
@@ -195,8 +200,8 @@ function main(argv) {
   } catch (err) {
     process.stderr.write(`gh.mjs: ${/** @type {Error} */ (err).message}\n`);
     if (err instanceof NotAllowed || err instanceof UnsupportedGhError) return 2;
-    if (err instanceof GitHubUnavailableError) return 4;
-    throw err;
+    // 1 would read as an answer: a failed check.
+    return 4;
   }
 }
 

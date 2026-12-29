@@ -22,6 +22,10 @@ writeFileSync(
   LOCAL,
   `import { appendFileSync, readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (args[0] === 'issue' && args[1] === 'view' && args.includes('url')) {
+  process.stdout.write(JSON.stringify({ url: process.env.ITEM_URL ?? 'https://github.com/o/n/issues/5' }));
+  process.exit(0);
+}
 if (args[0] === 'pr' && args[1] === 'view' && args.includes('state')) {
   process.stdout.write(JSON.stringify({ state: process.env.PR_STATE ?? 'OPEN' }));
   process.exit(0);
@@ -184,6 +188,19 @@ describe('what it refuses, calling nothing', () => {
     }
   });
 
+  test('a PR given as an issue number', () => {
+    const env = { ITEM_URL: 'https://github.com/o/n/pull/5' };
+    for (const args of [
+      ['issue', 'close', '5'],
+      ['issue', 'edit', '5', '--title', 'x'],
+    ]) {
+      const out = local(args, { env });
+      assert.equal(out.status, 2);
+      assert.match(out.stderr, /#5 is a PR/);
+      assert.deepEqual(out.calls, []);
+    }
+  });
+
   test('but PRs into develop, and a spec PR into main, open', () => {
     for (const where of [
       ['--base', 'develop'],
@@ -246,10 +263,13 @@ describe('in a cloud session', () => {
       /\ncomments:\t1\nassignees:\thopper\nmilestone:\t\nnumber:\t53\n--\nGoal\.\n$/,
     );
     const said = run(['issue', 'view', '53', '--comments'], { '/issues/53': issue });
-    assert.equal(said.stdout, 'author:\tocto\nassociation:\towner\n--\nMerged into develop.\n--\n');
+    assert.equal(
+      said.stdout,
+      'author:\tocto\nassociation:\towner\nedited:\tfalse\nstatus:\tnone\n--\nMerged into develop.\n--\n',
+    );
     const draft = { ...pr, state: 'open', merged_at: null, draft: true };
     assert.match(
-      run(['pr', 'view', '70'], { '/pulls/70': draft }).stdout,
+      run(['pr', 'view', '70'], { '/pulls/70': draft, '/pulls/70/reviews': [] }).stdout,
       /\nstate:\tDRAFT\n[\s\S]*\nurl:\thttps/,
     );
     assert.match(
@@ -262,6 +282,75 @@ describe('in a cloud session', () => {
     );
     const json = run(['issue', 'view', '53', '--json', 'number,title']);
     assert.equal(JSON.parse(json.stdout).number, 53);
+  });
+
+  test('a PR shows its reviews, and no hidden comment', () => {
+    const comment = recorded['/issues/53/comments'][0];
+    /** @param {string} login @param {string} state @param {string} body @param {string} at */
+    const review = (login, state, body, at) => ({
+      ...{ id: at, user: { login }, state, body, submitted_at: at, author_association: 'MEMBER' },
+    });
+    const answers = {
+      '/pulls/70': { ...pr, requested_reviewers: [{ login: 'joan' }] },
+      '/pulls/70/reviews': [
+        review('ada', 'CHANGES_REQUESTED', 'PLEASE FIX', '2026-12-21T23:17:00Z'),
+        review('grace', 'COMMENTED', '', '2026-12-21T23:17:30Z'),
+        review('grace', 'APPROVED', '', '2026-12-21T23:19:00Z'),
+      ],
+      '/issues/70/comments': [
+        comment,
+        { ...comment, id: 2, body: 'SPAM', minimized: { reason: 'spam' } },
+        { ...comment, id: 3, body: 'Later', updated_at: '2026-12-22T00:00:00Z' },
+      ],
+    };
+    const said = run(['pr', 'view', '70', '--comments'], answers).stdout;
+    assert.deepEqual(
+      [...said.matchAll(/^(?:edited|status):.*|^--\n(?!author)(.+)$/gm)].map((m) => m[1] ?? m[0]),
+      [
+        ...['edited:\tfalse', 'status:\tchanges requested', 'PLEASE FIX'],
+        ...['edited:\tfalse', 'status:\tnone', 'Merged into develop.'],
+        ...['edited:\ttrue', 'status:\tnone', 'Later'],
+        ...['edited:\tfalse', 'status:\tapproved'],
+      ],
+    );
+    assert.match(
+      run(['pr', 'view', '70'], answers).stdout,
+      /\nreviewers:\tada \(Changes requested\), grace \(Approved\), joan \(Requested\)\n/,
+    );
+  });
+
+  test('a failed or unfinished check is an answer, and keeps its exit code', () => {
+    const at = `/commits/${recorded['/pulls/65'].head.sha}/check-runs`;
+    const [first, ...rest] = recorded[at].check_runs;
+    const checks = (/** @type {object} */ change) =>
+      run(['pr', 'checks', '65'], {
+        [at]: { ...recorded[at], check_runs: [{ ...first, ...change }, ...rest] },
+      });
+    const failed = checks({ conclusion: 'failure' });
+    assert.deepEqual([failed.status, failed.stderr], [1, '']);
+    assert.match(failed.stdout, /^ci\tfail\t/m);
+    assert.equal(checks({ status: 'in_progress', conclusion: null }).status, 8);
+    for (const command of ['view', 'watch']) {
+      const args = ['run', command, '9', '--exit-status'];
+      const red = run(args, { run: { status: 1, stdout: 'X ci\n' } });
+      assert.deepEqual([red.status, red.stdout, red.stderr], [1, 'X ci\n', '']);
+      const down = { status: 1, stdout: '', stderr: 'error connecting to api.github.com\n' };
+      assert.equal(run(args, { run: down }).status, 4);
+    }
+  });
+
+  test('a PR given as an issue number stays as it is', () => {
+    const asIssue = {
+      '/issues/65': { ...issue, html_url: 'https://github.com/octo/todo-app/pull/65' },
+    };
+    for (const args of [
+      ['issue', 'close', '65'],
+      ['issue', 'edit', '65', '--title', 'x'],
+    ]) {
+      const out = run(args, asIssue);
+      assert.equal(out.status, 2, out.stderr);
+      assert.deepEqual(out.writes, []);
+    }
   });
 
   test('changes go through REST, with their text cleaned', () => {

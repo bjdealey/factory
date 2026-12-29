@@ -472,19 +472,11 @@ const shownState = (pr) => (pr.draft && pr.state === 'open' ? 'DRAFT' : prState(
  * @param {any} item @param {Pick<Call, 'get' | 'base' | 'options'>} call
  */
 function viewText(item, { get, base, options }) {
-  if (options.comments) {
-    return comments
-      .comments(item, { get, base })
-      .map(
-        (/** @type {any} */ c) =>
-          `${lines([
-            ['author:', c.author.login],
-            ['association:', c.authorAssociation.toLowerCase()],
-          ])}--\n${c.body}\n--\n`,
-      )
-      .join('');
-  }
   const pr = item.head !== undefined;
+  const reviews = pr
+    ? list(get, `${base}/pulls/${item.number}/reviews`).filter((r) => r.state !== 'PENDING')
+    : [];
+  if (options.comments) return commentsText(item, reviews, { get, base });
   return `${lines([
     ['title:', item.title],
     ['state:', pr ? shownState(item) : item.state.toUpperCase()],
@@ -492,6 +484,7 @@ function viewText(item, { get, base, options }) {
     ['labels:', labelNames(item)],
     ...(pr ? [] : [['comments:', item.comments]]),
     ['assignees:', item.assignees.map((/** @type {any} */ a) => a.login).join(', ')],
+    ...(pr ? [['reviewers:', reviewersOf(item, reviews)]] : []),
     ['milestone:', item.milestone?.title ?? ''],
     ['number:', item.number],
     ...(pr
@@ -502,6 +495,55 @@ function viewText(item, { get, base, options }) {
         ]
       : []),
   ])}--\n${item.body ?? ''}\n`;
+}
+
+/** `CHANGES_REQUESTED` as gh prints it. @param {string} state */
+const words = (state) => state.toLowerCase().replaceAll('_', ' ');
+
+/**
+ * What was said on an issue or PR, reviews included, oldest first. As in gh, a hidden comment
+ * stays out, and so does a review that only holds comments on lines.
+ * @param {any} item @param {any[]} reviews @param {Pick<Call, 'get' | 'base'>} call
+ */
+function commentsText(item, reviews, { get, base }) {
+  const said = [
+    ...list(get, `${base}/issues/${item.number}/comments`).map((c) => ({
+      ...c,
+      at: c.created_at,
+      edited: c.updated_at !== c.created_at,
+      status: 'none',
+    })),
+    ...reviews
+      .filter((r) => r.state !== 'COMMENTED' || r.body)
+      .map((r) => ({ ...r, at: r.submitted_at, edited: false, status: words(r.state) })),
+  ];
+  return said
+    .filter((c) => !c.minimized)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .map(
+      (c) =>
+        `${lines([
+          ['author:', author(c.user).login],
+          ['association:', c.author_association.toLowerCase()],
+          ['edited:', String(c.edited)],
+          ['status:', c.status],
+        ])}--\n${c.body ?? ''}\n--\n`,
+    )
+    .join('');
+}
+
+/** Each reviewer with their newest answer, such as `ada (Changes requested)`. */
+function reviewersOf(/** @type {any} */ pr, /** @type {any[]} */ reviews) {
+  const states = new Map();
+  for (const r of reviews) {
+    const { login } = author(r.user);
+    if (login !== author(pr.user).login) states.set(login, words(r.state));
+  }
+  for (const r of pr.requested_reviewers ?? []) states.set(author(r).login, 'requested');
+  for (const t of pr.requested_teams ?? []) states.set(t.slug, 'requested');
+  return [...states]
+    .map(([name, state]) => `${name} (${state[0].toUpperCase()}${state.slice(1)})`)
+    .join(', ');
 }
 
 // ---- A PR's checks
@@ -926,7 +968,8 @@ const COMMANDS = {
         prs.map((/** @type {any} */ p) => [
           p.number,
           p.title,
-          p.head.ref,
+          // A fork's branch as owner:branch.
+          p.head.repo?.full_name !== p.base.repo.full_name ? p.head.label : p.head.ref,
           shownState(p),
           p.created_at,
         ]),
