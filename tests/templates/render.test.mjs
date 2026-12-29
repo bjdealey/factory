@@ -4,7 +4,7 @@
 // script) need the network and pnpm, so they run only with FACTORY_TEST_TOOLCHAIN=1, as the
 // plugin-ci `templates` job does.
 import assert from 'node:assert/strict';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -156,6 +156,53 @@ describe('templates/common', () => {
   it('names the CI job ci, the required status check', () => {
     assert.match(text('.github/workflows/ci.yml'), /\njobs:\n(?:\s*#.*\n)*\s+ci:\n/);
     assert.match(text('.github/workflows/sync-develop.yml'), /git merge --no-edit origin\/main/);
+  });
+
+  it('starts ci on the commit sync-develop pushes, only when it pushed one', () => {
+    assert.match(text('.github/workflows/ci.yml'), /^ {2}workflow_dispatch:/m);
+    const sync = text('.github/workflows/sync-develop.yml');
+    assert.match(sync, /^ {2}actions: write/m);
+    const [, script] = /run: \|\n([\s\S]*)$/.exec(sync) ?? [];
+    const root = mkdtempSync(join(tmpdir(), 'sync-develop-'));
+    const git = (/** @type {string[]} */ ...args) =>
+      execFileSync('git', args, { cwd: join(root, 'work'), encoding: 'utf8' }).trim();
+    const commit = (/** @type {string} */ message) =>
+      git(
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@t',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        message,
+      );
+    execFileSync('git', ['init', '-q', '--bare', join(root, 'origin.git')]);
+    execFileSync('git', ['init', '-q', '-b', 'main', join(root, 'work')]);
+    git('remote', 'add', 'origin', join(root, 'origin.git'));
+    commit('first');
+    git('push', '-q', 'origin', 'main', 'main:develop');
+    git('switch', '-q', '-c', 'develop');
+    const runSync = () => {
+      git('fetch', '-q', 'origin');
+      // `gh` is a function here, so the test needs no gh. Git runs the script in its own bash:
+      // on Windows, plain `bash` may be WSL's.
+      const gh = 'gh() { echo "gh $* at $(git rev-parse origin/develop)"; }\n';
+      writeFileSync(join(root, 'sync.sh'), gh + script);
+      const out = git('-c', 'alias.sync=!bash -e ../sync.sh', 'sync');
+      return out.split('\n').filter((line) => line.startsWith('gh '));
+    };
+    assert.deepEqual(runSync(), [], 'nothing to merge');
+    git('switch', '-q', 'main');
+    commit('hotfix');
+    git('push', '-q', 'origin', 'main');
+    git('switch', '-q', 'develop');
+    const calls = runSync();
+    const pushed = git('ls-remote', 'origin', 'refs/heads/develop').split('\t')[0];
+    assert.equal(pushed, git('rev-parse', 'origin/main'));
+    assert.deepEqual(calls, [`gh workflow run ci.yml --ref develop at ${pushed}`]);
+    rmSync(root, { recursive: true, force: true });
   });
 
   it('fills the factory repo into the settings, and the check script into package.json', () => {

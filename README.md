@@ -97,6 +97,8 @@ The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are cop
 
 Update the plugin (`/plugin update`), and an existing product gets the new Verify and Build behaviour with it. Its hooks are its own copy: run `node <plugin>/bin/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop` to get the quality-gate and guard changes. A product made before 0.10.0 has no `staging-sentry.yml`, so Verify skips the live Sentry test and says so in a warning; it still checks that Sentry is set up.
 
+A product made before 0.10.1 has a `sync-develop.yml` that doesn't start CI, so staging doesn't deploy the commit it pushes after a release or hotfix. Copy the template's [`sync-develop.yml` and `ci.yml`](plugins/factory/templates/common/.github/workflows/) into it, keeping any changes of your own.
+
 ## Repository layout
 
 ```text

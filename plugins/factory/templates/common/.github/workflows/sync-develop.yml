@@ -2,12 +2,16 @@ name: sync-develop
 
 # After each merge into main (a release or a hotfix), bring main back into develop, so the
 # next release PR contains only new work. CI does this, never Claude.
+#
+# GitHub starts no workflows for a push made with a workflow's own token, and Railway deploys a
+# develop commit only once its checks pass. So this starts ci itself, or staging would stay behind.
 on:
   push:
     branches: [main]
 
 permissions:
   contents: write
+  actions: write # to start ci
 
 concurrency:
   group: sync-develop
@@ -23,8 +27,13 @@ jobs:
           ref: develop
           fetch-depth: 0
       - name: Merge main into develop
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          before=$(git rev-parse HEAD)
           git merge --no-edit origin/main
+          if [ "$(git rev-parse HEAD)" = "$before" ]; then exit 0; fi
           git push origin HEAD:develop
+          gh workflow run ci.yml --ref develop

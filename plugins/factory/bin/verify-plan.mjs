@@ -262,7 +262,9 @@ export function assess(facts, { plugin }) {
       : `ci never ran on develop ${facts.developSha.slice(0, 7)}`,
     ci?.status === 'completed'
       ? 'Fix develop until ci is green (a fix PR into develop), then run /factory:verify again.'
-      : 'Run /factory:verify again once ci on develop finishes.',
+      : ci
+        ? 'Run /factory:verify again once ci on develop finishes.'
+        : `Start it: gh workflow run ci.yml --repo ${repo} --ref develop, then run /factory:verify again. GitHub doesn't start ci for a commit sync-develop pushed. If it answers that ci.yml has no workflow_dispatch trigger, the product is older than factory 0.10.1: merge a PR into develop that adds the trigger, which starts ci too.`,
   );
   if (!green) return failed();
   const web = facts.platforms.includes('web');
