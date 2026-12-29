@@ -19,6 +19,7 @@ const USAGE =
 const SETTINGS = ['STAGING_URL', 'SENTRY_ORG', 'SENTRY_PROJECT', 'SENTRY_READ_TOKEN'];
 /** Pages of recent events to look through; the test error is among the newest. */
 const MAX_PAGES = 5;
+export const TIMEOUT_SECONDS = 180;
 
 /**
  * @typedef {object} Outcome
@@ -199,7 +200,7 @@ async function main(argv, env) {
       options: {
         sha: { type: 'string', default: '' },
         id: { type: 'string', default: '' },
-        timeout: { type: 'string', default: '180' },
+        timeout: { type: 'string', default: String(TIMEOUT_SECONDS) },
         interval: { type: 'string', default: '10' },
       },
     }));

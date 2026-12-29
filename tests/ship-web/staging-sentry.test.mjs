@@ -9,7 +9,10 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
-import { checkStaging } from '../../plugins/factory/templates/web/scripts/staging-sentry.mjs';
+import {
+  checkStaging,
+  TIMEOUT_SECONDS,
+} from '../../plugins/factory/templates/web/scripts/staging-sentry.mjs';
 
 const WEB = join(TEMPLATES_DIR, 'web');
 const SCRIPT = join(WEB, 'scripts', 'staging-sentry.mjs');
@@ -19,10 +22,15 @@ const TOKEN = 'token-that-must-stay-private';
 /** @param {string} id @param {Record<string, string>} [tags] */
 const event = (id, tags = {}) => ({
   id: `e${id}`,
-  title: `Error: factory staging check ${id}`,
-  message: '',
+  title: `Error: factory staging check ${id} event-data-title`,
+  message: 'event-data-message',
   user: { email: 'event-data@example.com' },
-  tags: Object.entries({ release: SHA, environment: 'staging', ...tags }).map(([key, value]) => ({
+  tags: Object.entries({
+    release: SHA,
+    environment: 'staging',
+    server_name: 'event-data-server',
+    ...tags,
+  }).map(([key, value]) => ({
     key,
     value,
   })),
@@ -49,6 +57,8 @@ const servers = [];
 let staging = '';
 let sentry = '';
 let elsewhere = '';
+/** An address where nothing listens. */
+let closed = '';
 
 /** @param {import('node:http').RequestListener} listener */
 async function listen(listener) {
@@ -93,6 +103,8 @@ before(async () => {
     seen.elsewhere.push(req.url ?? '');
     res.end('[]');
   });
+  closed = await listen(() => {});
+  await new Promise((resolve) => servers.pop()?.close(resolve));
 });
 
 after(() => servers.forEach((server) => server.close()));
@@ -134,7 +146,7 @@ function check({ args = ['--sha', SHA, '--id', '42'], env = {} } = {}) {
       (err, stdout, stderr) => {
         const out = `${stdout}${stderr}`;
         // Whatever happened, the log is public.
-        for (const text of [TOKEN, 'event-data', new URL(staging).host, 'nowhere.invalid']) {
+        for (const text of [TOKEN, 'event-data', new URL(staging).host, new URL(closed).host]) {
           assert.ok(!out.includes(text), `the log holds ${text}:\n${out}`);
         }
         assert.equal(out.match(/^::(?:error|warning|notice)/gm)?.length ?? 0, 1, out);
@@ -202,11 +214,11 @@ describe('staging-sentry.mjs', () => {
   });
 
   it('fails on the wrong release or environment, naming which', async () => {
-    state.pages = [[event('42', { release: 'dev' })]];
+    state.pages = [[event('42', { release: 'event-data-release' })]];
     let result = await check();
     assert.equal(result.code, 1);
     assert.match(result.out, /^::error .*wrong release/m);
-    state.pages = [[event('42', { environment: 'production' })]];
+    state.pages = [[event('42', { environment: 'event-data-environment' })]];
     result = await check();
     assert.equal(result.code, 1);
     assert.match(result.out, /^::error .*wrong environment/m);
@@ -234,7 +246,7 @@ describe('staging-sentry.mjs', () => {
     let result = await check();
     assert.equal(result.code, 1);
     assert.match(result.out, /no test route/);
-    result = await check({ env: { STAGING_URL: 'https://nowhere.invalid' } });
+    result = await check({ env: { STAGING_URL: closed } });
     assert.equal(result.code, 1);
     assert.match(result.out, /staging can't be reached/i);
   });
@@ -246,7 +258,7 @@ describe('staging-sentry.mjs', () => {
       assert.equal(code, 3, out);
       assert.match(out, /^::warning title=sentry-unreadable::/m);
     }
-    const { code } = await check({ env: { SENTRY_URL: 'https://nowhere.invalid' } });
+    const { code } = await check({ env: { SENTRY_URL: closed } });
     assert.equal(code, 3);
   });
 
@@ -271,14 +283,20 @@ describe('staging-sentry workflows', () => {
   const start = read('staging-sentry.yml');
   const run = read('staging-sentry-run.yml');
 
+  /** The triggers in a workflow's `on:` block. @param {string} text */
+  const triggers = (text) => {
+    const block = text.slice(text.indexOf('\non:\n'), text.indexOf('\npermissions:'));
+    return [...block.matchAll(/^ {2}([\w-]+):/gm)].map((match) => match[1]);
+  };
+
   it('starts only by hand or from Verify, with the commit it checks', () => {
     assert.match(start, /^name: staging-sentry$/m);
     assert.match(start, /^run-name: staging-sentry \$\{\{ inputs\.sha \}\}$/m);
     assert.match(start, /\non:\n {2}workflow_dispatch:\n {4}inputs:\n {6}sha:\n/);
     assert.match(start, /required: true/);
-    assert.doesNotMatch(start, /^ {2}(?:push|schedule|pull_request|workflow_call):/m);
+    assert.deepEqual(triggers(start), ['workflow_dispatch']);
     assert.match(run, /\non:\n {2}workflow_call:\n/);
-    assert.doesNotMatch(run, /^ {2}(?:push|schedule|pull_request|workflow_dispatch):/m);
+    assert.deepEqual(triggers(run), ['workflow_call']);
   });
 
   it('can only read, and puts no input or setting into the shell', () => {
@@ -295,6 +313,11 @@ describe('staging-sentry workflows', () => {
     assert.match(start, /secrets:\n(?: {6}.*\n)* {6}STAGING_URL: \$\{\{ vars\.STAGING_URL \}\}/);
     assert.match(run, /STAGING_URL: \$\{\{ secrets\.STAGING_URL \}\}/);
     assert.doesNotMatch(run, /vars\.STAGING_URL/);
+  });
+
+  it('polls for the 3 minutes the script allows by default', () => {
+    assert.equal(TIMEOUT_SECONDS, 180);
+    assert.doesNotMatch(run, /--timeout/);
   });
 
   it('passes when only Sentry could not be read', () => {
