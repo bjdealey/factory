@@ -4,7 +4,8 @@
 //   { variables: [name], secrets: [name], releases: [...], issues: [...], ciSha: string,
 //     runs: [{databaseId, displayTitle, status, conclusion, url, readsLeft?}]  staging-sentry runs
 //     dispatched?: a run to add when the workflow is started,
-//     notes: { <run id>: [{title, message}] }, by default the script's own notice that all is well, broken?: a command that fails, such as 'run list' }
+//     notes: { <run id>: [{title, message}] }, broken?: a command that fails, such as 'run list' }
+// A run without notes has the script's own notice that all is well.
 // A run with readsLeft is in progress until it has been listed that many times. Every call is
 // appended to calls.log as a JSON array.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
