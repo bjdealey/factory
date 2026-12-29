@@ -343,9 +343,13 @@ const MAX_LISTED = 10;
 const MAX_FINDING = 150;
 const MAX_REASON = 1800;
 function findingsReason(findings, fixes) {
-  const listed = findings
-    .slice(0, MAX_LISTED)
-    .map((f) => `${where(f)}: ${f.problem}`.replace(/\s+/g, ' ').slice(0, MAX_FINDING));
+  const listed = findings.slice(0, MAX_LISTED).map((f) =>
+    // The space keeps `@ts-ignore` from notifying whoever has that name on GitHub.
+    `${where(f)}: ${f.problem}`
+      .replace(/\s+/g, ' ')
+      .replace(/@(?=\w)/g, '@ ')
+      .slice(0, MAX_FINDING),
+  );
   const more = findings.length - listed.length;
   return (
     `${findings.length} blocking finding(s) left after ${fixes} fix attempt(s): ${listed.join('; ')}` +
@@ -509,7 +513,11 @@ async function buildIssue(issue, ticket) {
   let pending = panelFor(issue);
   let nits = 0;
   let fixes = 0;
+  let crashedRounds = 0;
   for (let round = 1; ; round += 1) {
+    // Part of a panel can't clear the PR, so don't pay for it.
+    if (round > 1 && calls + reserved + pending.length > maxAgentCalls)
+      return stopped('the run reached maxAgentCalls during review');
     const results = await parallel(
       pending.map(
         (reviewer) => () =>
@@ -541,9 +549,13 @@ async function buildIssue(issue, ticket) {
         unblockAction('review', issue, pr) +
           (said ? ` The last fix attempt failed: ${quote(said)}` : ''),
       );
+    if (!blocking.length) crashedRounds += 1;
     if (round >= reviewRounds) {
       if (blocking.length) return giveUp('');
-      const reason = `a reviewer failed in each of ${reviewRounds} round(s)`;
+      const reason =
+        crashedRounds === round
+          ? `a reviewer failed in each of ${reviewRounds} round(s)`
+          : `a reviewer failed in the last of ${reviewRounds} round(s), so the fixes weren't all reviewed`;
       return block(issue, ticket, 'review', pr, reason, found);
     }
     // Only a fix that was pushed is worth another review. One that failed uses up an attempt.

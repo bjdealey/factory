@@ -302,6 +302,24 @@ describe('build.js, a run', () => {
     assert.ok(calls.find((c) => c.kind === 'block')?.prompt.includes(`--reason "${reason}"`));
   });
 
+  it("doesn't start a later review round it can't afford whole", async () => {
+    // Implement, two reviewers and a fix, with a merge and a block record reserved: one call left.
+    const { result, calls } = await run({ issues: [issue(1)], maxAgentCalls: 7 }, (c) =>
+      c.kind === 'review' ? blocks() : undefined,
+    );
+    assert.equal(result.status, 'interrupted');
+    assert.deepEqual(order(calls), ['quality', 'security', 'fix']);
+  });
+
+  it("keeps a finding's own text from acting in a shell or on GitHub", async () => {
+    const { result, calls } = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' ? blocks(1, 'no @ts-ignore "; $(x) `y` \\') : undefined,
+    );
+    assert.match(result.blocked[0].reason, /no @ ts-ignore/);
+    const prompt = calls.find((c) => c.kind === 'block')?.prompt ?? '';
+    assert.match(prompt, /--reason "[^"`$\\]*no @ ts-ignore '; '\(x\) 'y' '" --action /);
+  });
+
   it('tries again after a failed or crashed fix, told what it said, before another review', async () => {
     const failed = {
       status: 'failed',
@@ -384,6 +402,11 @@ describe('build.js, a run', () => {
     assert.equal(count(always.calls, { lens: 'security' }), 3);
     assert.equal(count(always.calls, { kind: 'fix' }), 0);
     assert.equal(always.result.blocked[0].reason, 'a reviewer failed in each of 3 round(s)');
+
+    const later = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind !== 'review' ? undefined : c.attempt === 1 ? blocks() : null,
+    );
+    assert.match(later.result.blocked[0].reason, /^a reviewer failed in the last of 3 round/);
   });
 
   it('ends interrupted when the budget runs out at any fix or later review', async () => {
