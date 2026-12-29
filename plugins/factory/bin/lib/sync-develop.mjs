@@ -1,7 +1,9 @@
 // @ts-check
-// The fix for build-plan's and verify-plan's `develop-has-main` check. CI's sync-develop merges
-// main into develop after each push to main, so while its newest run is still going the fix waits
-// for it. Otherwise the fix merges by hand, on top of origin's develop, so a stale local develop
+// The fix for build-plan's and verify-plan's `develop-has-main` check: after a release or hotfix,
+// Build or Verify merges main into develop with the owner's sign-in. A workflow can't, because
+// GitHub starts no ci for its push and Railway holds a bot's commit until someone approves it.
+// Products made before 0.10.1 still have such a workflow, sync-develop, so while its newest run is
+// going the fix waits for it. Otherwise the fix merges by hand, on top of origin's develop, so a stale local develop
 // can't make the push fail (T36: sync-develop had already merged, and the push was refused).
 import { ghJson } from './gh.mjs';
 

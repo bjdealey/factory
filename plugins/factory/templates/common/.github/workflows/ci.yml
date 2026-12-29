@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main, develop]
-  workflow_dispatch: # sync-develop starts it for the commit it pushes
 
 permissions:
   contents: read

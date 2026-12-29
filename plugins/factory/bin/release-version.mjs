@@ -179,7 +179,7 @@ const isRelease = (subject) =>
  * Commits as the changelog should see them. Build squash-merges, so each commit on develop is
  * already one PR with its title as the subject. A PR merged with a merge commit instead is read
  * by its title (the first line of the merge commit's body). A branch merge, such as
- * sync-develop bringing a release back from main, changes nothing that ships, and a release PR
+ * the one that brings a release back from main, changes nothing that ships, and a release PR
  * ships what develop's own commits already list, so both are left out.
  * @param {Commit[]} commits
  * @returns {Commit[]}
