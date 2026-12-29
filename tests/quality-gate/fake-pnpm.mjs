@@ -11,6 +11,6 @@ appendFileSync(
 const plan = existsSync('check.json')
   ? JSON.parse(readFileSync('check.json', 'utf8'))
   : { exit: 0, output: '' };
-if (plan.sleepMs) await new Promise((done) => setTimeout(done, plan.sleepMs));
 process.stdout.write(plan.output ?? '');
+if (plan.sleepMs) await new Promise((done) => setTimeout(done, plan.sleepMs));
 process.exitCode = plan.exit ?? 0;

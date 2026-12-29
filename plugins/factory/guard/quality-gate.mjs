@@ -247,7 +247,9 @@ function failedTests(output) {
   for (const m of text.matchAll(/^ FAIL {2}(?:\|[^|\n]*\| | \S.*? {2})?(\S.*)$/gm)) {
     const [file, ...test] = m[1].split(' > ');
     if (!test.length) return null;
-    const title = test.join(' > ').replace(/ \((?:initial run|\d+\w\w retry)\b[^()]*\)$/, '');
+    const title = test
+      .join(' > ')
+      .replace(/ \((?:initial run|\d+\w\w (?:retry|repeat)|\d+ times)\b[^()]*\)$/, '');
     names.add(`${file.replaceAll('\\', '/')} > ${title.trimEnd()}`);
   }
   return totals.length === 1 &&

@@ -497,6 +497,7 @@ describe('quality gate: what it gave up on', () => {
     for (const output of [
       captured('failed-colour-project-retry'),
       failing(timed).output,
+      failing([`${THREE[0]} (3 times)`, `${THREE[1]} (2 times in initial run)`]).output,
       failing(THREE.map((name) => name.replaceAll('/', '\\'))).output.replaceAll('\n', '\r\n'),
     ]) {
       setCheck(dir, { exit: 1, output });
