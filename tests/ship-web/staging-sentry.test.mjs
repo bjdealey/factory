@@ -80,6 +80,7 @@ before(async () => {
       return;
     }
     const code = state.post.length > 1 ? state.post.shift() : state.post[0];
+    if (code === 0) return; // never answers
     res.writeHead(code ?? 500, json);
     res.end('{}');
   });
@@ -107,7 +108,12 @@ before(async () => {
   await new Promise((resolve) => servers.pop()?.close(resolve));
 });
 
-after(() => servers.forEach((server) => server.close()));
+after(() =>
+  servers.forEach((server) => {
+    server.close();
+    server.closeAllConnections();
+  }),
+);
 
 beforeEach(() => {
   Object.assign(state, {
@@ -249,6 +255,13 @@ describe('staging-sentry.mjs', () => {
     const { code, out } = await check();
     assert.equal(code, 1);
     assert.match(out, /429.*[Rr]edeploy/);
+  });
+
+  it('still blames the 429s when the deadline cuts the last try off', async () => {
+    state.post = [429, 0];
+    const { code, detail } = await checkStaging({ ...direct, timeoutMs: 400, intervalMs: 50 });
+    assert.equal(code, 1);
+    assert.match(detail, /kept answering 429/);
   });
 
   it('fails when staging has no test route or cannot be reached', async () => {

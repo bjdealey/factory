@@ -135,16 +135,21 @@ export async function checkStaging(options) {
     return failed(`Staging runs another commit than ${sha}, or isn't healthy.`);
   }
 
+  let busy = false;
   for (;;) {
     const res = await request(new URL(`/api/debug-sentry?id=${id}`, stagingUrl), deadline, {
       method: 'POST',
     });
-    if (!res) return failed("Staging can't be reached.");
-    if (res.status === 202) break;
-    if (res.status === 404) {
+    // After a 429, no answer means the deadline cut this request off.
+    if (!res && !busy) return failed("Staging can't be reached.");
+    if (res?.status === 202) break;
+    if (res?.status === 404) {
       return failed('Staging has no test route (POST /api/debug-sentry), or runs as production.');
     }
-    if (res.status !== 429) return failed(`Staging answered ${res.status} to the test error.`);
+    if (res && res.status !== 429) {
+      return failed(`Staging answered ${res.status} to the test error.`);
+    }
+    busy = true;
     if (Date.now() + intervalMs > deadline) {
       return failed(
         'Staging kept answering 429 to the test error. It accepts 20 per process: redeploy staging, then try again.',
