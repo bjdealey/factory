@@ -39,6 +39,7 @@ describe('verify.js', () => {
     assert.match(call('e2e').prompt, /factory:webapp-testing/);
     assert.match(call('e2e').prompt, new RegExp(`E2E_BASE_URL=${STAGING} pnpm e2e`));
     assert.equal(call('observability').opts.model, 'haiku');
+    assert.match(call('observability').prompt, /abc1234def/);
     assert.match(call('observability').prompt, /every feature in it reports its errors/);
     assert.match(call('observability').prompt, /errors are not reported \(fixBy build\)/);
     // verify-plan.mjs checks Sentry itself: an agent can't read it, so it blocked every run.
