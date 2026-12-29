@@ -96,6 +96,15 @@ describe('build-plan assess', () => {
     assert.deepEqual(result.waves, [[2], [3]]);
   });
 
+  it("passes on what a cloud session couldn't read, and only then", () => {
+    const warnings = ["environment production (main only) — couldn't be read from a cloud session"];
+    const protection = { ok: true, detail: 'protect-repo passed', warnings };
+    const result = assess(facts({ protection }), OPTIONS);
+    assert.deepEqual(result.warnings, warnings);
+    assert.ok(result.checks.every((c) => c.ok));
+    assert.ok(!('warnings' in assess(facts(), OPTIONS)));
+  });
+
   it('counts closed issues and issues with a merged PR as done, and closes the latter', () => {
     const result = assess(
       facts({
@@ -118,13 +127,12 @@ describe('build-plan assess', () => {
       {
         issue: 3,
         pr: 40,
-        command:
-          'gh issue edit 3 --repo o/r --remove-label factory:in-progress && gh issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."',
+        command: `${GH} issue edit 3 --repo o/r --remove-label factory:in-progress && ${GH} issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."`,
       },
       {
         issue: 5,
         pr: 0,
-        command: 'gh issue edit 5 --repo o/r --remove-label factory:in-progress',
+        command: `${GH} issue edit 5 --repo o/r --remove-label factory:in-progress`,
       },
     ]);
   });
@@ -164,7 +172,14 @@ describe('build-plan assess', () => {
       }),
       OPTIONS,
     );
-    assert.deepEqual(result.fixups, [{ issue: 6, pr: 60, command: 'gh pr ready 60 --repo o/r' }]);
+    assert.deepEqual(result.fixups, [
+      {
+        issue: 6,
+        pr: 60,
+        command: `${GH} pr ready 60 --repo o/r`,
+        ifItFails: 'Press "Ready for review" on https://github.com/o/r/pull/60',
+      },
+    ]);
     assert.deepEqual(
       result.args.issues.map((i) => [i.number, i.pr]),
       [
@@ -259,7 +274,7 @@ describe('build-plan assess', () => {
       fixes['develop-has-main'] ?? '',
       /git merge --no-edit origin\/main && git push origin develop/,
     );
-    assert.equal(fixes['develop-ci'], 'Wait for it: gh run watch 77 --repo o/r --exit-status');
+    assert.equal(fixes['develop-ci'], `Wait for it: ${GH} run watch 77 --repo o/r --exit-status`);
     assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
   });
 

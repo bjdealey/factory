@@ -2,14 +2,18 @@
 // T26: protect-repo against a simulated GitHub (create, already correct, wrong settings fixed).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { probe } from '../../plugins/factory/bin/build-plan.mjs';
 import {
   RULESETS,
   protect,
   rulesetProblems,
   verify,
 } from '../../plugins/factory/bin/lib/protection.mjs';
+import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
+
+after(removeClouds);
 
 const REPO = 'o/r';
 const CLI = fileURLToPath(new URL('../../plugins/factory/bin/protect-repo.mjs', import.meta.url));
@@ -208,6 +212,80 @@ describe('rulesetProblems', () => {
 });
 
 describe('protect-repo CLI', () => {
+  /** protect-repo --check, and what Build makes of it, in a cloud session. */
+  const PROXY = 'GitHub access is not permitted through this proxy.';
+  const ENV = '/environments/production';
+  const enabled = { status: 'enabled' };
+  const SCANNING = { secret_scanning: enabled, secret_scanning_push_protection: enabled };
+  const rulesets = RULESETS.map((r, i) => ({ ...r, id: i + 1 }));
+  const good = {
+    '': { ...recorded[''], private: false, security_and_analysis: SCANNING },
+    '/rulesets': rulesets.map(({ id, name }) => ({ id, name })),
+    '/rulesets/1': rulesets[0],
+    '/rulesets/2': rulesets[1],
+    [ENV]: { deployment_branch_policy: { custom_branch_policies: true } },
+    [`${ENV}/deployment-branch-policies`]: { branch_policies: [{ name: 'main', type: 'branch' }] },
+  };
+  const refused = (/** @type {string} */ message, status = 403) => ({ status, body: { message } });
+  /** @param {Record<string, unknown>} change */
+  const check = (change) => {
+    const { env, writes } = cloud({ ...good, ...change });
+    const args = ['octo/todo-app', '--check'];
+    const out = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env });
+    // The script names its method, GET included.
+    assert.deepEqual(
+      writes().filter(([call]) => !call.startsWith('GET ')),
+      [],
+    );
+    const before = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      return {
+        status: out.status,
+        stdout: out.stdout,
+        seen: probe(['protect-repo.mjs', ...args], 'x'),
+      };
+    } finally {
+      for (const name of Object.keys(env)) if (!(name in before)) delete process.env[name];
+      Object.assign(process.env, before);
+    }
+  };
+
+  it('warns about only what a cloud session cannot read', () => {
+    const all = check({});
+    assert.equal(all.status, 0, all.stdout);
+    assert.deepEqual(all.seen, { ok: true, detail: 'protect-repo passed' });
+    for (const path of [ENV, `${ENV}/deployment-branch-policies`]) {
+      const out = check({ [path]: refused(PROXY) });
+      assert.equal(out.status, 0, out.stdout);
+      assert.match(out.stdout, /⚠️ +environment production/);
+      assert.match(out.stdout, /is protected, as far as a cloud session can tell/);
+      assert.deepEqual(out.seen.warnings, [
+        "environment production (main only) — couldn't be read from a cloud session",
+      ]);
+    }
+  });
+
+  it('still fails for a ruleset that is missing, wrong or unreadable, and for other errors', () => {
+    const env = { [ENV]: refused(PROXY) };
+    for (const [change, status] of /** @type {[Record<string, unknown>, number][]} */ ([
+      [{ '/rulesets': good['/rulesets'].slice(0, 1) }, 1],
+      [{ '/rulesets': good['/rulesets'].slice(1) }, 1],
+      [{ '/rulesets/1': { ...rulesets[0], enforcement: 'disabled' } }, 1],
+      [{ '/rulesets/2': { ...rulesets[1], rules: [] } }, 1],
+      [{ '/rulesets': refused(PROXY) }, 4],
+      [{ '/rulesets/1': refused(PROXY) }, 4],
+      [{ '/rulesets/2': refused(PROXY) }, 4],
+      [{ [ENV]: refused('Must have admin rights to Repository.') }, 4],
+      [{ [ENV]: refused('Server Error', 502) }, 4],
+      [{ [ENV]: refused('Not Found', 404) }, 1],
+    ])) {
+      const out = check({ ...env, ...change });
+      assert.equal(out.status, status, `${JSON.stringify(change).slice(0, 200)}\n${out.stdout}`);
+      assert.equal(out.seen.ok, false);
+    }
+  });
+
   it('rejects bad arguments', () => {
     for (const args of [[], ['not-a-repo'], ['o/r', 'extra'], ['o/r', '--nope']]) {
       const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });

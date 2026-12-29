@@ -3,12 +3,20 @@
 // check it. Used by bin/protect-repo.mjs, which only the owner runs. Every call goes through
 // an `api` function, so tests can run against a simulated GitHub.
 
+import { NotReadableHereError } from './gh.mjs';
+
 /**
  * A GitHub REST call. Returns the parsed JSON (null for an empty body), or null for a GET that
  * finds nothing (404). Throws on any other failure.
  * @typedef {(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown) => any} Api
  */
-/** @typedef {{ id: string, ok: boolean, note?: string }} Check */
+/**
+ * `unread`: a cloud session can't read it, so it's neither right nor wrong here.
+ * @typedef {{ id: string, ok: boolean, unread?: boolean, note?: string }} Check
+ */
+
+/** What the note of an `unread` check says. build-plan.mjs passes on the lines that have it. */
+export const UNREAD = "couldn't be read from a cloud session";
 
 /** The rulesets, as GitHub's API takes them. The bypass list is empty, so they bind the owner too. */
 export const RULESETS = [
@@ -192,7 +200,8 @@ export function protect(api, repo, options = {}) {
 }
 
 /**
- * Reads everything back. Read-only.
+ * Reads everything back. Read-only. A cloud session can't read the environment's settings, which
+ * is a warning. It can read the rulesets, so any failure there throws.
  * @param {Api} api
  * @param {string} repo
  * @returns {Check[]}
@@ -207,25 +216,7 @@ export function verify(api, repo) {
     const problems = have ? rulesetProblems(have, want) : ['missing'];
     checks.push({ id: `ruleset ${want.name}`, ok: !problems.length, note: problems.join(', ') });
   }
-  const env = api('GET', `repos/${repo}/environments/production`);
-  const policy = env?.deployment_branch_policy;
-  const policies = env
-    ? api('GET', `repos/${repo}/environments/production/deployment-branch-policies`)
-    : null;
-  const names = (policies?.branch_policies ?? []).map(
-    (/** @type {any} */ p) => `${p.type ?? 'branch'}:${p.name}`,
-  );
-  const onlyMain =
-    policy?.custom_branch_policies === true && names.length === 1 && names[0] === 'branch:main';
-  checks.push({
-    id: 'environment production (main only)',
-    ok: Boolean(env) && onlyMain,
-    note: !env
-      ? 'missing'
-      : onlyMain
-        ? ''
-        : `deploys allowed from: ${names.join(', ') || 'any branch'}`,
-  });
+  checks.push(environmentCheck(api, repo));
   const data = api('GET', `repos/${repo}`);
   checks.push({
     id: 'secret scanning and push protection',
@@ -233,4 +224,29 @@ export function verify(api, repo) {
     note: scanningOn(data) ? '' : 'off',
   });
   return checks;
+}
+
+/** @param {Api} api @param {string} repo @returns {Check} */
+function environmentCheck(api, repo) {
+  const id = 'environment production (main only)';
+  let env;
+  let policies;
+  try {
+    env = api('GET', `repos/${repo}/environments/production`);
+    policies = env
+      ? api('GET', `repos/${repo}/environments/production/deployment-branch-policies`)
+      : null;
+  } catch (err) {
+    if (err instanceof NotReadableHereError) return { id, ok: true, unread: true, note: UNREAD };
+    throw err;
+  }
+  const names = (policies?.branch_policies ?? []).map(
+    (/** @type {any} */ p) => `${p.type ?? 'branch'}:${p.name}`,
+  );
+  const onlyMain =
+    env?.deployment_branch_policy?.custom_branch_policies === true &&
+    names.length === 1 &&
+    names[0] === 'branch:main';
+  const allowed = `deploys allowed from: ${names.join(', ') || 'any branch'}`;
+  return { id, ok: onlyMain, note: !env ? 'missing' : onlyMain ? '' : allowed };
 }

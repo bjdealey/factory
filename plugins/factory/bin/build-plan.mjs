@@ -11,13 +11,15 @@ import { parseArgs } from 'node:util';
 import { ESTIMATES } from './budget.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { PLUGIN_ROOT } from './lib/plugin.mjs';
+import { GH, PLUGIN_ROOT } from './lib/plugin.mjs';
+import { UNREAD } from './lib/protection.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 import { parseTaskIssue } from './lib/task-issue.mjs';
 import { planWaves } from './lib/waves.mjs';
 
 const USAGE = `usage: node build-plan.mjs [--max-agent-calls <n>] [--max-parallel <n>]
-  Run it in the product repo. Prints JSON: {ok, checks, args, waves, skipped, blocked, fixups}.
+  Run it in the product repo. Prints JSON: {ok, checks, args, waves, skipped, blocked, fixups},
+  and warnings when a cloud session can't read something.
 exit codes: 0 ready to launch, 1 a check failed, 2 bad usage, 3 nothing left to build,
             4 GitHub unreachable`;
 
@@ -29,7 +31,7 @@ const WINDOWS_GIT_DIR_MAX = 220;
 const WORKTREE_NAME = 40;
 
 /**
- * @typedef {{ ok: boolean, detail: string }} Probe
+ * @typedef {{ ok: boolean, detail: string, warnings?: string[] }} Probe
  * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
  * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean }} GhPr
  * @typedef {{ status: string, conclusion: string, url: string }} GhRun
@@ -114,7 +116,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
       ? `ci on develop: ${ci.status === 'completed' ? ci.conclusion : ci.status} (${ci.url})`
       : 'ci has never run on develop',
     ci && ci.status !== 'completed'
-      ? `Wait for it: gh run watch ${ci.url.split('/').pop()} --repo ${repo} --exit-status`
+      ? `Wait for it: ${GH} run watch ${ci.url.split('/').pop()} --repo ${repo} --exit-status`
       : 'Fix develop until ci is green (a fix PR into develop), then run /factory:build again.',
   );
   check(
@@ -143,7 +145,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
   const done = [];
   /** @type {{ number: number, title: string }[]} */
   const blocked = [];
-  /** @type {{ issue: number, pr: number, command: string }[]} */
+  /** @type {{ issue: number, pr: number, command: string, ifItFails?: string }[]} */
   const fixups = [];
   /** @type {{ number: number, title: string, kind: 'feat' | 'fix', dependsOn: number[], risk: string, areas: string[], pr: number, branch: string }[]} */
   const buildable = [];
@@ -151,7 +153,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     const labels = new Set(issue.labels.map((l) => l.name));
     const linked = prsByIssue.get(issue.number) ?? [];
     const merged = linked.find((pr) => pr.state === 'MERGED');
-    const unlabel = `gh issue edit ${issue.number} --repo ${repo} --remove-label factory:in-progress`;
+    const unlabel = `${GH} issue edit ${issue.number} --repo ${repo} --remove-label factory:in-progress`;
     if (issue.state === 'CLOSED') {
       done.push(issue.number);
       // A closed issue still marked in progress (T36: the fixer closed it and left the label).
@@ -162,7 +164,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
       fixups.push({
         issue: issue.number,
         pr: merged.number,
-        command: `${labels.has('factory:in-progress') ? `${unlabel} && ` : ''}gh issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
+        command: `${labels.has('factory:in-progress') ? `${unlabel} && ` : ''}${GH} issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
       });
     } else if (labels.has('factory:blocked')) {
       blocked.push({ number: issue.number, title: issue.title });
@@ -176,7 +178,8 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
         fixups.push({
           issue: issue.number,
           pr: open.number,
-          command: `gh pr ready ${open.number} --repo ${repo}`,
+          command: `${GH} pr ready ${open.number} --repo ${repo}`,
+          ifItFails: `Press "Ready for review" on https://github.com/${repo}/pull/${open.number}`,
         });
       buildable.push({
         number: issue.number,
@@ -229,6 +232,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     skipped: plan.skipped,
     blocked,
     fixups,
+    ...(facts.protection.warnings?.length ? { warnings: facts.protection.warnings } : {}),
   };
 }
 
@@ -385,15 +389,24 @@ export function guardProbe(repo) {
 }
 
 /**
- * Runs one of this plugin's read-only checks and reports whether it passed.
+ * Runs one of this plugin's read-only checks and reports whether it passed, with what it
+ * couldn't read in a cloud session.
  * @param {string[]} args the script and its arguments
  * @param {string} failure
  * @returns {Probe}
  */
 export function probe([script, ...args], failure) {
   const result = spawnSync(process.execPath, [join(BIN, script), ...args], { encoding: 'utf8' });
+  const warnings = (result.stdout ?? '')
+    .split('\n')
+    .filter((line) => line.endsWith(UNREAD))
+    .map((line) => line.replace(/^\W+/, ''));
   return result.status === 0
-    ? { ok: true, detail: `${script.replace('.mjs', '')} passed` }
+    ? {
+        ok: true,
+        detail: `${script.replace('.mjs', '')} passed`,
+        ...(warnings.length ? { warnings } : {}),
+      }
     : { ok: false, detail: `${failure} (exit ${result.status})` };
 }
 
