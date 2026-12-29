@@ -2,7 +2,7 @@
 name: build
 description: Runs the factory's Build stage on a product repo - every factory:ready issue implemented, reviewed, fixed and merged into develop by the Build workflow (factory:build-workflow), without asking anything - then hands off to Verify, or reports the one action that unblocks each stuck issue. Use after gate 1 (the spec PR merged), when /factory:resume says build, or to continue an interrupted build.
 argument-hint: '[--max-agent-calls <n>]'
-allowed-tools: Read, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git switch:*), Bash(git merge:*), Bash(git push:*), Bash(git status:*), Bash(gh issue close:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh run watch:*), Bash(gh run list:*)
+allowed-tools: Read, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git switch:*), Bash(git merge:*), Bash(git push:*), Bash(git status:*)
 ---
 
 # Build: every ready issue into develop
@@ -35,15 +35,18 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/build-plan.mjs" $ARGUMENTS
 ```
 
 It reads the ledger, GitHub and this checkout and prints JSON: `checks`, the workflow's `args`,
-the `waves` preview, `blocked` issues and `fixups`. When every check passes (exit 0 or 3) and
+the `waves` preview, `blocked` issues, `fixups` and, when a cloud session couldn't read something,
+`warnings`. Tell the user each warning in one line, and carry on. For GitHub, use
+`node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud
+session. When every check passes (exit 0 or 3) and
 `ledger.mjs get --field stage` says `blocked`, run `ledger.mjs unblock` first: the user has
 dealt with the block. Then act on the exit code:
 
 | Exit | What you do |
 | --- | --- |
-| 0 | Run each `fixups[].command` (each closes an issue whose PR already merged, clears a stale label, or marks the draft PR of an issue that is ready again ready for review), then go to step 2. |
+| 0 | Run each `fixups[].command` (each closes an issue whose PR already merged, clears a stale label, or marks the draft PR of an issue that is ready again ready for review). If one with an `ifItFails` fails, tell the user that text, which has the PR's link, and end your turn: once they've done it, start at step 1 again. Then go to step 2. |
 | 1 | If the only failed check is `develop-has-main`, run its `fix` (it merges `main` into `develop`, which is allowed, or in an older product waits for its `sync-develop` workflow), then run step 1 again. If `develop-ci` is then the only failed check and its `fix` starts `Wait for it:`, run that and step 1 again. Do each at most once. Otherwise, for the first failed check: `ledger block "<detail>: <fix>"`, tell the user the `detail` and the `fix`, and stop. A `guard` failure needs no block: just say what its `fix` says and stop. |
-| 3 | Nothing is left to build. Run the `fixups`, then go to step 4 as if the run had ended with the `blocked` issues it lists (none means every issue is done). |
+| 3 | Nothing is left to build. Run the `fixups` as for exit 0, then go to step 4 as if the run had ended with the `blocked` issues it lists (none means every issue is done). |
 | 4 | GitHub couldn't be read. Say so, and that `/factory:resume` carries on once it can be. Stop. |
 
 ## 2. Launch the workflow

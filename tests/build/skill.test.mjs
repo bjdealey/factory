@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseCommand } from '../../plugins/factory/bin/gh.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const read = (/** @type {string} */ path) =>
@@ -36,16 +37,58 @@ describe('Build agents', () => {
     assert.ok(tools.includes('Bash(node:*)'), 'the reviewer runs constraint-check.mjs');
   });
 
-  it('merge only through the fixer, into develop, after the constraint check, never with --auto', () => {
+  it('merge only through the fixer, and it only with merge-pr.mjs', () => {
     const fixer = read('agents/fixer.md');
-    const check = fixer.indexOf('constraint-check.mjs" --pr <pr>');
-    const merge = fixer.indexOf('gh pr merge <pr> --squash');
-    assert.ok(check > 0 && merge > check, 'the constraint check runs before the merge');
-    assert.match(fixer, /Never `--auto`/);
-    assert.match(fixer, /gh issue close <n> --reason completed/);
+    assert.match(fixer, /This is the only way you merge/);
+    assert.match(fixer, /never use `gh pr merge` or `gh api`\s+instead/);
+    // Exit 1 is a refusal, 4 isn't an answer, and 0 also means an earlier attempt merged it.
+    assert.match(fixer, /Exit 0: merged, now or in an earlier attempt\. Carry on/);
+    assert.match(fixer, /Exit 1: refused[\s\S]*Return `red`[\s\S]*and `error` with it otherwise/);
+    assert.match(fixer, /Exit 4: [\s\S]*return `error`/);
+    assert.match(fixer, /gh\.mjs" issue close <n> --reason completed/);
+    const merge = read('bin/merge-pr.mjs');
+    assert.match(merge, /inspect: \(\) => constraints\(repo, pr\)/, 'it runs the constraint check');
     for (const other of ['implementer', 'reviewer']) {
-      assert.doesNotMatch(read(`agents/${other}.md`), /gh pr merge \S/, `${other} merges`);
+      assert.doesNotMatch(read(`agents/${other}.md`), /pr merge|merge-pr/, `${other} merges`);
     }
+  });
+
+  it('reach GitHub only with commands that also work in a cloud session', () => {
+    const files = ['agents/fixer.md', 'agents/implementer.md', 'agents/reviewer.md'];
+    for (const path of [...files, 'skills/build/SKILL.md']) {
+      const text = read(path)
+        // The one mention that isn't a use: what the fixer must never run.
+        .replace('never use `gh pr merge` or `gh api`', '');
+      assert.doesNotMatch(text, /\bgh (?:pr|issue|run|api|variable|workflow|release)\b/, path);
+      assert.match(text, /bin\/gh\.mjs"/, path);
+      // What gh.mjs refuses would fail in every build.
+      for (const [, command] of text.matchAll(/bin\/gh\.mjs" ([^`]+)`/g)) {
+        const args = [...command.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+        const filled = args.map((a) => a.replace(/^<(?:n|pr|run)>$/, '5'));
+        assert.doesNotThrow(() => parseCommand(filled), `${path}: ${command}`);
+      }
+    }
+  });
+
+  it('push the branch and open the PR before review, so a lost session loses nothing', () => {
+    const implementer = read('agents/implementer.md');
+    const push = implementer.indexOf('push, and open the PR into `develop`');
+    assert.ok(push > 0 && implementer.indexOf('pr create --base develop') > push);
+    const [implement, review] = [
+      "agentType: 'factory:implementer'",
+      "agentType: 'factory:reviewer'",
+    ];
+    const at = BUILD_JS.indexOf(implement);
+    assert.ok(at > 0 && BUILD_JS.indexOf(review) > at, 'the workflow implements before it reviews');
+  });
+
+  it("take staging's address from preview-web.mjs, and never write it in public", () => {
+    const implementer = read('agents/implementer.md');
+    assert.match(
+      implementer,
+      /STAGING_URL=\$\(node "<plugin>\/bin\/preview-web\.mjs" --print-url\)/,
+    );
+    assert.match(implementer, /never write a Railway URL into a commit, PR or comment/);
   });
 
   it('check a push landed before reporting it, and clear in-progress on close (T36)', () => {
@@ -55,7 +98,10 @@ describe('Build agents', () => {
         /git rev-parse HEAD` (?:must )?equals? the SHA `git ls-remote origin refs\/heads\/<branch>`/,
         name,
       );
-    assert.match(read('agents/fixer.md'), /gh issue edit <n> --remove-label factory:in-progress/);
+    assert.match(
+      read('agents/fixer.md'),
+      /gh\.mjs" issue edit <n> --remove-label factory:in-progress/,
+    );
   });
 
   it('never add a check on develop that fails while a secret is missing (T36)', () => {
@@ -79,7 +125,7 @@ describe('Build agents', () => {
     );
     assert.match(
       read('agents/fixer.md'),
-      /gh pr merge <pr> --squash --subject "<the merge subject the prompt gives>"/,
+      /merge-pr\.mjs" <pr> --repo <repo> --subject "<the merge subject the prompt gives>"/,
     );
   });
 
@@ -118,6 +164,11 @@ describe('/factory:build', () => {
     assert.ok(plan > 0 && launch > plan);
     assert.match(SKILL, /JSON \*\*object\*\*, never as\na string/);
     assert.match(BUILD_JS, /^export const meta = \{\n {2}name: 'build-workflow',/);
+  });
+
+  it('passes on warnings, and who presses the button when a draft stays a draft', () => {
+    assert.match(SKILL, /`warnings`\. Tell the user each warning/);
+    assert.match(SKILL, /`ifItFails` fails, tell the user that text, which has the PR's link/);
   });
 
   it('refuses to build unguarded and records each run', () => {
