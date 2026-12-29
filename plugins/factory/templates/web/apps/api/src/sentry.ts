@@ -30,5 +30,8 @@ export function initSentry(release: Release, options: Sentry.NodeOptions = {}): 
 }
 
 export function reportError(error: unknown): void {
-  Sentry.captureException(error);
+  const isTest = error instanceof Error && error.message.startsWith(TEST_ERROR);
+  // A new trace, because the request's own carries text from the caller's headers.
+  if (isTest) Sentry.startNewTrace(() => Sentry.captureException(error));
+  else Sentry.captureException(error);
 }

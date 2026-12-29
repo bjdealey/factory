@@ -30,7 +30,12 @@ test('the staging test error carries nothing of the request but its id', async (
   try {
     await fetch(`${base}/api/debug-sentry?id=42&note=marker-query`, {
       method: 'POST',
-      headers: { ...headers, 'x-forwarded-for': '203.0.113.9' },
+      headers: {
+        ...headers,
+        'x-forwarded-for': '203.0.113.9',
+        'sentry-trace': `${'ab'.repeat(16)}-${'cd'.repeat(8)}-1`,
+        baggage: 'sentry-environment=marker-baggage,sentry-transaction=marker-baggage',
+      },
     });
     await fetch(`${base}/boom?note=marker-query`, { headers });
     await Sentry.flush(2000);
@@ -41,7 +46,7 @@ test('the staging test error carries nothing of the request but its id', async (
   expect(check).toHaveLength(1);
   expect(check[0]).toContain('"release":"abc123"');
   expect(check[0]).toContain('"environment":"staging"');
-  expect(check[0]).not.toMatch(/marker-|203\.0\.113\.9/);
+  expect(check[0]).not.toMatch(/marker-|203\.0\.113\.9|(?:ab){16}|(?:cd){8}/);
   // Other errors keep their request, so this test would notice if the SDK stopped adding it.
   expect(sent.find((body) => body.includes('ordinary error'))).toContain('marker-query');
 });
