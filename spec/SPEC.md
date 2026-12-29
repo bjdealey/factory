@@ -1,110 +1,155 @@
-# Spec: factory self-improvement — cycle 1
+# Spec: factory self-improvement, cycle 2
 
 ## Objective
 
-The first pilot needed 38 messages from its owner between the two gates. Five plugin faults caused
-much of that. This cycle fixes them. The user is the owner of a factory product; success is that none
-of the five can stop a run, or call the owner, in the way it did.
+Three faults keep the owner tied to a computer. The factory's scripts and agents use GitHub commands
+that cloud sessions refuse. Build stops at 160 agent calls whatever the owner approved. And a released
+product has no way to start its next feature. This cycle fixes all three.
 
-The contracts these requirements share are in [interfaces.md](interfaces.md).
+The contracts are in [interfaces.md](interfaces.md). "Cloud" means a Claude Code cloud session, where
+`CLAUDE_CODE_REMOTE` is `true`.
+
+## What a cloud session allows (measured 29 December 2026)
+
+| Works | Refused |
+| --- | --- |
+| REST through `gh api`; `gh run list` and `view`; `gh pr diff` | GraphQL, so `gh pr view`, `list`, `checks`, `create`; `gh issue`; `gh repo view`; `gh release list` |
+| Reading rulesets, deployments, check runs, `gh api user` | Reading secrets, variables and environments; `gh auth status` |
+| Making a PR a draft, or ready, through the session's own route (listed by the service, not yet used) | The same through GraphQL, the only public way |
+| Pushing any branch | Deleting a branch by push |
+| Plugins turned on in the owner's claude.ai account, in `~/.claude/plugins/synced/` | Marketplaces and plugins named in a repo's settings |
+
+A session with no activity is paused, and may later be reclaimed with everything not pushed.
 
 ## Requirements
 
-### R1 Staging Sentry check
+### R1 The scripts work in the cloud
 
-**Fault:** Verify's observability check asks for a Sentry release for `develop` and for a test event
-sent to `/api/debug-sentry`. The product template ships neither, and the tester has no way to read
-Sentry. It blocked five of the pilot's first six Verify runs.
+1. In the cloud, every GitHub command the plugin's scripts run gets its answer from REST, in the shape
+   the script already expects. Elsewhere nothing changes
+   ([ADR 3](../docs/adr/0003-rest-in-one-place.md)). That includes scripts that start `gh` themselves.
+2. A command or field with no REST form fails with its name. It never returns a partial answer.
+3. Lists are read page by page up to the limit asked for. A failed page fails the call.
+4. A test lists every GitHub command in `bin/` and fails if one has no cloud form.
+5. A PR's draft state has no public REST call. The cloud uses the session's own route for it. If that
+   route fails, `block-issue.mjs` still records the block, and `build-plan.mjs` asks the owner to press
+   "Ready for review" on that PR.
 
-1. The web template's API answers `POST /api/debug-sentry` outside production, and 404 in production.
-2. A `staging-sentry.yml` workflow in the web template sends one test event to staging, and passes
-   only when Sentry returns that event with staging's commit as its release and `staging` as its
-   environment.
-3. The workflow starts only by `workflow_dispatch`
-   ([ADR 1](../docs/adr/0001-dispatch-from-verify.md)).
-4. `verify-plan.mjs` checks Sentry's setup once staging runs `develop` HEAD: the DSN, the two
-   variables and the read token's name. Anything missing gives `next: "blocked"` with one `fix` that
-   lists all of it, before any agent is called.
-5. With the setup complete, `verify-plan.mjs` starts the workflow and waits for it. A failed run
-   blocks with one `fix`. A passing run for the same commit is reused.
-6. A product made before this cycle has no such workflow. Its setup is still checked, but the live
-   test is skipped with a warning that reaches the release dossier. It is never blocked for the
-   missing files.
-7. If Sentry's API can't be reached or refuses the token's scope, that is a warning too, not a block:
-   the product isn't at fault.
-8. The observability agent no longer looks for a release or an event. It checks only that the
-   features in this release report their errors.
+### R2 The agents work in the cloud, and merging stays safe
 
-Source maps on staging aren't checked. The test event comes from the API, which runs its TypeScript
-directly, so it would prove nothing about them.
+1. Build's, Verify's and Define's instructions use `bin/gh.mjs` for issues, PRs and runs, everywhere.
+   It accepts only the commands in interfaces.md, and none of them merges, releases, deletes, starts a
+   workflow or changes a PR's base.
+2. Build's PRs are merged by `bin/merge-pr.mjs`, locally and in the cloud. It merges only into
+   `develop`, only a ready PR from the same repo that passes the constraint check, and only a commit
+   whose `ci` passed and which has no failed or unfinished check
+   ([ADR 4](../docs/adr/0004-merge-script.md)).
+3. It never merges into `main`, whatever its arguments. The guard doesn't change.
+4. A PR already merged into `develop` counts as success, so a retry is safe. A branch that can't be
+   deleted is reported, not a failure.
+5. Everything the two scripts publish has Railway addresses removed: titles, subjects, comments and
+   bodies, given as `--flag value`, `--flag=value`, a file or stdin.
 
-### R2 Fix loops per release
+### R3 The checks tell "missing" from "can't be read here"
 
-**Fault:** the limit of two fix loops counts from Gate 1. Once the first release has used them, no
-later release gets any.
+1. `/factory:doctor` accepts a cloud session's GitHub access and finds account plugins.
+2. The setup checklists need the owner's computer. In the cloud, `/factory:setup` says so and changes
+   nothing. A feature on a released product doesn't run them: the product was set up for its first
+   release.
+3. The rulesets on `main` and `develop` can be read in the cloud, so Build still requires them. It
+   warns that the production environment's settings couldn't be read.
+4. The staging address comes from `STAGING_URL`, then the repo variable, then the newest successful
+   staging deployment that `railway-app[bot]` recorded on GitHub. Verify uses it only if its `/healthz`
+   reports the commit. Build's agents get it from the same command.
+5. If the environment's network blocks staging, Verify stops with one fix: which host to allow, and
+   where. It names the host only in the session, never on GitHub.
+6. When Sentry's settings can't be read, the live `staging-sentry` run decides. A product without that
+   workflow gets a warning in the release PR.
 
-1. Only found-in-verify issues created after both Gate 1 and the previous release count.
-2. With no previous release, the count is as today.
-3. Within one release the limit stays 2, and closing the session doesn't reset it. A hotfix released
-   in between starts the count again: its release is the previous one from then on.
-4. If the previous release's date can't be read, `verify-plan.mjs` exits 4, as for any unreadable
-   GitHub fact. It never guesses 0.
+### R4 A cloud session can start, wait and carry on
 
-### R3 Every blocking finding gets a fix attempt
+1. `/factory:doctor` in a cloud session without `factory`'s or `agent-skills`' plugin says to turn it on
+   in the claude.ai account and start a new session. The README has the same step.
+2. In a new cloud session, `/factory:resume` rebuilds the ledger from GitHub without questions, and
+   carries on from any stage below:
 
-**Fault:** when the last review round finds a problem, Build blocks the issue without trying to fix
-it, and records only the first finding.
+   | GitHub shows | Stage | Resume runs |
+   | --- | --- | --- |
+   | a draft spec PR | `gate1`, not yet reached | `/factory:start --continue` |
+   | the spec PR ready for review | `gate1` | the wait for Gate 1 |
+   | it merged, but its issues are still `factory:planned` | `gate1`, merged | Gate 1's follow-up, then Build |
+   | the release PR merged, with no release published since | `gate2`, merged | Verify's release watch |
 
-1. After a review with blocking findings, an implementer tries to fix them, then the reviewers that
-   blocked, or crashed, review again. An issue gets at most 2 fix attempts and 3 review rounds.
-2. A fix attempt that fails or crashes counts as one of the 2. If one is left, it runs next, told what
-   the last one said. If none is left, the issue is blocked.
-3. A round in which reviewers only crashed uses a review round but no fix attempt.
-4. An issue is blocked for its findings only when no fix attempt or review round is left. A new
-   blocking finding in the last review still blocks. Nothing merges with a blocking finding.
-5. The block reason, as it reaches the GitHub comment, starts with the number of remaining findings
-   and lists up to 10 with file and line, each cut to 150 characters, then how many more there are.
-6. The agent-call budget still caps the run, and an issue that runs out is `interrupted`, as today.
+3. At both gates in the cloud, the skill subscribes to the PR if the session has a tool for it, and
+   says that `/factory:resume` carries on if nothing happens after the merge.
+4. A PR event only wakes the session. What to act on always comes from `wait-pr.mjs`, which ignores
+   people without write access, so a stranger's comment is never followed.
+5. Build pushes each issue's branch and opens its PR before review, as today, so a reclaimed session
+   loses at most the issues being implemented.
 
-### R4 Quality gate stops only for work it can judge
+### R5 Build may spend what the owner approved
 
-**Fault:** in one cloud session the gate blocked finished turns 40 times, 39 of them for three tests
-that fail only in that container. It also held read-only reviewers, once for 38 minutes.
+**Fault:** the pilot's plan needed two runs of 160 calls and stopped after the first. Build and Verify
+used 401 calls against an estimate of about 274.
 
-1. **Nothing left to merge:** the gate doesn't run when the tree is clean and merging `HEAD` into the
-   base branch would change nothing, which is the state after a squash merge.
-2. **Already given up:** when the gate lets a stop through after 3 blocks, it remembers which tests
-   failed. A later stop on that branch whose failures are all among them isn't blocked. It gets a
-   message naming them, and saying CI decides.
-3. A failure outside that set blocks as today, with its own 3 tries.
-4. Only test failures are remembered. Typecheck, lint, format, timeouts, a run with unhandled errors,
-   and output the gate can't read test names from always block as today.
-5. Sets are kept per branch, for the 20 most recent. Only a pass on that branch clears its set.
-6. **Subagents:** `SubagentStop` checks only an agent whose folder belongs to a linked worktree other
-   than the session's own, as with Build's implementers and fixers. An agent sharing the session's
-   tree is let through; the session's own `Stop` checks that tree.
-7. The gate still exits 0 on unreadable hook input, and still never needs the network.
+1. The spec PR states the most agent calls Build may use for this plan: the estimate for Build times
+   1.5, rounded up, and at least 40. Merging it approves that number
+   ([ADR 5](../docs/adr/0005-approved-budget.md)). The PR shows the week's share for the estimate and
+   for this ceiling. The 30% cap applies to the estimate, as today.
+2. The number and the plan's issues are in a file the PR adds. They are read from the merge commit on
+   `main`, so nobody can change them afterwards.
+3. Build's limit for a run is the approved number less what this cycle's Build runs have used. Fix
+   loops count towards it.
+4. Each run is recorded on the spec PR in one comment, when it starts and when it ends, so a new
+   session knows. A run that never recorded its end is charged 1.5 times the estimate of the issues it
+   was given that are now done, in progress or blocked. That is an approximation, and the report says
+   so.
+5. Before starting, Build says how many calls it expects and may use, and whether it should finish.
+6. When what's left can't pay for the cheapest issue still to build, Build blocks with what's left and
+   the one command that allows more. It never raises the number itself.
+7. `--max-agent-calls <n>` sets one run's limit, and passes the budget check for that run. Only the
+   owner gives it. The run's use still counts.
+8. A product whose spec PR has no approved number keeps 160 a run. If the plan needs more, Build says
+   so before it starts.
 
-### R5 Guard reads Railway host patterns correctly
+### R6 New features on a released product
 
-**Fault:** `guard.mjs` reads the escaped dots in the pattern `\.up\.railway\.app` as the folder
-`.railway/`, and blocks the command as D8. That stopped the plugin's own setup step.
+1. `/factory:start "<feature>"` in a product repo starts a new cycle when the last release PR's release
+   was published and nothing is in progress. Otherwise it says what's in progress and changes nothing.
+   Outside a product repo it starts a new product, as today.
+2. The interview asks only what the request and the repo leave open, at most 3 questions, and ends
+   with the owner's yes. If blocked issues are left from before, it lists them, because they would
+   stop Verify.
+3. Define works on `factory/spec-<slug>`, from `main`, and opens the spec PR as a draft with its first
+   commit. It writes `spec/features/<slug>.md` and updates the spec, constraints, interfaces and ADRs
+   only where the feature changes them. The doubt review, plan and budget are as for a new product. The
+   PR is marked ready for Gate 1.
+4. Merging the spec PR makes only its own issues ready. Other `factory:planned` issues stay parked
+   ([ADR 6](../docs/adr/0006-cycle-issues.md)). An issue that the owner, Verify or a change request
+   labels `factory:ready` is built, as today.
+5. A plan key used in an earlier cycle makes a new issue. The release PR lists the issues closed since
+   this cycle's Gate 1.
+6. A new cycle clears both gates, so Verify can't mistake the old approval or release for this one. Its
+   ledger stage is `gate1`, never `define`, because the guard lets Claude edit a product's Claude
+   settings during `define`.
+7. Each Define step's result is committed on the branch, the doubt review and plan included, so it can
+   be continued in a new session or on another machine. A step counts as done only if this branch
+   changed its file.
+8. Closing the spec PR drops the feature, and the product is released again. Reopening it picks the
+   feature up again.
+9. `status` and `resume` on a released product say how to add a feature.
+10. Hotfixes and support tasks keep working while a cycle runs.
 
-1. A search pattern for a `railway.app` host, with escaped dots, isn't a secret path.
-2. The Railway CLI's own files, such as `~/.railway/config.json` and
-   `C:\Users\me\.railway\config.json`, stay blocked, and so does every other case in
-   `tests/guard/cases.json`.
+### R7 Shipping
 
-### R6 Shipping
-
-1. `plugin.json` and `package.json` move to 0.10.0, and `guard/VERSION` to 1.3.0.
-2. The README and the skill references describe the new behaviour. No text still says the old one.
-3. The README says how an existing product gets these fixes.
+1. The version is 0.11.0. The README covers cloud use, budgets and features, and what existing
+   products need to do.
+2. No text still describes the old behaviour.
 
 ## Tech stack
 
-Plain Node.js 22 or later with `node:test`, no runtime dependencies. Product templates use React,
-Vite, Hono, TypeScript and pnpm. GitHub Actions runs CI on Linux and Windows.
+Plain Node.js 22 or later with `node:test`, no runtime dependencies. GitHub Actions runs CI on Linux
+and Windows.
 
 ## Commands
 
@@ -115,80 +160,60 @@ Vite, Hono, TypeScript and pnpm. GitHub Actions runs CI on Linux and Windows.
     npm run workflows          copies shared code into the workflow scripts
     claude plugin validate plugins/factory
 
-## Project structure
-
-- `plugins/factory/`: the plugin. `guard/` and `templates/` are copied into product repos.
-- `tests/`: one folder per part of the plugin.
-- `spec/`, `docs/adr/`, `tasks/`: this cycle's Define output.
-
-## Code style
-
-ES modules with `// @ts-check` and JSDoc types. Decisions are pure functions, apart from the code
-that reads GitHub or git, so tests need neither:
-
-```js
-/** Whether every failure is one the gate already gave up on. */
-export const allKnown = (failures, known) =>
-  failures.length > 0 && failures.every((name) => known.includes(name));
-```
-
 ## Testing strategy
 
-- Each requirement gets a test that fails on the current code and passes after the change.
-- GitHub, Sentry, pnpm and the ledger are stubbed. No test uses the network.
-- Existing guard, quality-gate, Build and Verify tests stay. One changes only where a requirement
-  above changes what it asserts, and the PR says which.
-- Stubs can't show a real Sentry round trip or a real `SubagentStop` payload. Both are captured once
-  before Gate 2 (success criteria 8 and 9).
+- Each requirement gets a test that fails on today's code and passes after the change.
+- REST answers in tests are recorded from the real API, with names and addresses replaced.
+- Work that depends on a paused or reclaimed session is tested by rebuilding from GitHub alone.
+- For each GitHub command, one test compares the REST answer's shape with what `gh` returns.
+- Existing tests change only where a requirement changes what they assert, and the commit says which.
+- The skill evals gain a feature start on a released product, and one at a stage that refuses it.
 
 ## Boundaries
 
-- **Always:** keep hooks free of dependencies; keep Windows working; regenerate workflow copies.
-- **Ask first:** any change to a gate, a guard rule not named here, or a repo's protection.
-- **Never:** remove a guard case, let a blocking finding merge, or print a secret.
+- **Always:** fail closed when a base branch, a commit or a check can't be read.
+- **Ask first:** any change to the guard, a gate or a repo's protection. None is planned.
+- **Never:** merge into `main`, print a secret or a Railway address on GitHub, or raise a budget
+  without the owner.
 
 ## Success criteria
 
-1. A dry run of Verify on a product with no Sentry DSN blocks with 0 agent calls and one fix.
-2. A product without `staging-sentry.yml`, with Sentry set up, reaches `next: "verify"` with a warning.
-3. With loop markers 1 and 2 from before release v0.1.0, a blocking finding in the next release gives
-   `next: "fix"` and loop 1.
-4. A Build dry run whose second review blocks starts a second fix, and merges when the third review
-   is clean.
-5. Replaying the pilot's three failures: after 3 blocks, the next stop on that branch isn't blocked;
-   with a fourth failing test added, it is.
-6. A `SubagentStop` from the main checkout runs no check; from a linked worktree with work, it does.
-7. The command that searches for `\.up\.railway\.app` is allowed, and every existing guard case has
-   its old verdict.
-8. `staging-sentry.yml`, run on `factory-sandbox` from this cycle's code, passes once, and fails once
-   with a wrong commit. This needs the owner's sandbox, and happens before Gate 2.
-9. The fixture for criterion 6 is the payload Claude Code really sends for an agent in a worktree.
-10. `npm test`, lint, typecheck and `claude plugin validate` pass, on Linux and Windows.
+1. In this cloud session, against `factory-sandbox`, `rebuild`, `status`, `build-plan` and
+   `verify-plan` read GitHub without an error about access.
+2. In this cloud session, on one small docs PR in `factory-sandbox`: it can be made a draft and ready
+   again; `merge-pr.mjs` refuses it while its base is `main`, then merges it into `develop`. **Merging
+   this spec PR approves that one test merge.**
+3. `merge-pr.mjs` refuses, in tests, a wrong base, a fork, a draft, a moved head, a missing, failed or
+   unfinished check, and anything it can't read. An already merged PR gives exit 0.
+4. A plan estimated at 240 Build calls gets a limit of 360. After a run that used 200, the next gets
+   160. After a run that was cut off, usage is never 0 if it finished an issue.
+5. With two parked issues and a new plan of three, merging the spec PR readies exactly three.
+6. A product rebuilt from GitHub alone gives the right stage and next command in each row of R4.2, and
+   during a feature's Build and Verify, without the last cycle's gates.
+7. An outsider's comment at either gate wakes nothing and changes nothing.
+8. Local runs make the same `gh` calls as before, except where agents now use the two scripts and Build
+   records its runs.
+9. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and
+   Windows where they run today.
+
+**Not proved before release:** a whole feature built from a new cloud session. Account plugins come from
+`main`, so it can only be tried after Gate 2. This session has the Workflow tool, a browser and the
+quality checks' tools, but whether an account plugin's agents and workflows load, and whether the
+owner's environment can reach staging, is unknown until then. It is the first thing to do afterwards.
 
 ## How the pipeline applies to this repo
 
-This repo is a plugin, not a product made by `new-repo.mjs`. Build and Verify's workflows refuse it,
-because it has no ledger, `develop` or staging. This cycle keeps the factory's gates and roles, with
-these substitutions:
-
-| Factory | Here |
-| --- | --- |
-| `develop` | `claude/optimistic-turing-2nwyop`, restarted from `main` after Gate 1 |
-| One PR per issue into `develop` | one commit per issue on that branch, each reviewed before the next |
-| `factory:check` | `npm test`, `npm run lint` and `npm run typecheck` |
-| Verify on staging | this repo's CI, plus the success criteria above |
-| Release PR (Gate 2) | one PR from that branch into `main`, a draft from the first commit so that CI runs on both systems after each issue; the owner merges it |
-| Ledger | issue labels and the two PRs |
+As in cycle 1: this repo has no ledger, `develop` or staging. Work happens on
+`claude/optimistic-turing-2nwyop`, one commit per issue, each reviewed before the next. `npm test`,
+lint and typecheck stand in for `factory:check`, and CI plus the criteria above for Verify. One PR into
+`main` is Gate 2.
 
 ## Out of scope (deferred)
 
-- **Cloud support:** plugin scripts on REST, merging into `develop` from the cloud, instructions for a
-  session where the plugin isn't installed. Next cycle; this one has already run into it.
-- **Adding the Sentry test to existing products:** their `app.ts` is their own, so no command can safely
-  add the route. Later, if the warning proves too weak.
-- **Source maps on staging.** Needs an error raised in the browser bundle.
-- **Setup:** checked tokens, filled-in commands, Operate's scheduled tasks. Next cycle.
-- **Budget:** carrying on automatically within the budget approved at Gate 1. Next cycle.
-- **Design step** in Define. Needs the owner's decisions.
-- **Feature route** after a release. Needs the owner's decisions.
-- **Verify's late and repeated findings.** Needs a definition of regression first.
+- **Setup:** checked tokens, filled-in commands, Operate's scheduled tasks.
+- **Design step** in Define.
+- **Verify's late and repeated findings.**
+- **Creating a new product from the cloud.** It needs the Railway and Sentry setup, on a computer.
+- **Two features at once.** One cycle runs at a time.
+- **Setup checks in the cloud.** Most need the owner's computer.
+- **Calibrating the per-issue estimates.** One pilot is too little; the 1.5 covers what it showed.
