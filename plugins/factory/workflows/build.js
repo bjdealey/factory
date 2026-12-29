@@ -340,16 +340,16 @@ function mergePrompt(issue, pr, branch, attempt, last) {
  * Ten entries of MAX_FINDING, with the text around them, fit in MAX_REASON.
  */
 const MAX_LISTED = 10;
+/** `@ts-ignore` would notify whoever has that name on GitHub: a space after the @ stops that. */
+const MENTION = /@(?=\w)/g;
 const MAX_FINDING = 150;
 const MAX_REASON = 1800;
 function findingsReason(findings, fixes) {
-  const listed = findings.slice(0, MAX_LISTED).map((f) =>
-    // The space keeps `@ts-ignore` from notifying whoever has that name on GitHub.
-    `${where(f)}: ${f.problem}`
-      .replace(/\s+/g, ' ')
-      .replace(/@(?=\w)/g, '@ ')
-      .slice(0, MAX_FINDING),
-  );
+  const listed = findings
+    .slice(0, MAX_LISTED)
+    .map((f) =>
+      `${where(f)}: ${f.problem}`.replace(/\s+/g, ' ').replace(MENTION, '@ ').slice(0, MAX_FINDING),
+    );
   const more = findings.length - listed.length;
   return (
     `${findings.length} blocking finding(s) left after ${fixes} fix attempt(s): ${listed.join('; ')}` +
@@ -547,7 +547,7 @@ async function buildIssue(issue, ticket) {
         findingsReason(blocking, fixes),
         found,
         unblockAction('review', issue, pr) +
-          (said ? ` The last fix attempt failed: ${quote(said)}` : ''),
+          (said ? ` The last fix attempt failed: ${quote(said).replace(MENTION, '@ ')}` : ''),
       );
     if (!blocking.length) crashedRounds += 1;
     if (round >= reviewRounds) {
@@ -556,7 +556,8 @@ async function buildIssue(issue, ticket) {
         crashedRounds === round
           ? `a reviewer failed in each of ${reviewRounds} round(s)`
           : `a reviewer failed in the last of ${reviewRounds} round(s), so the fixes weren't all reviewed`;
-      return block(issue, ticket, 'review', pr, reason, found);
+      const action = `Nothing in #${n} needs changing: a reviewer agent failed. Fix that (the workflow's log has the details, and /factory:doctor checks this machine), then label #${n} factory:ready again.`;
+      return block(issue, ticket, 'review', pr, reason, found, action);
     }
     // Only a fix that was pushed is worth another review. One that failed uses up an attempt.
     let fixed = !blocking.length;

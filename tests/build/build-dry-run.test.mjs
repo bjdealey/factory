@@ -352,7 +352,7 @@ describe('build.js, a run', () => {
       status: 'failed',
       pr: 101,
       branch: '',
-      summary: 'push refused',
+      summary: '@octocat: push refused',
       newIssues: [],
     };
     const never = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
@@ -365,7 +365,7 @@ describe('build.js, a run', () => {
     );
     assert.match(
       never.result.blocked[0].action,
-      /factory:ready again\. The last fix .*: push refused$/,
+      /factory:ready again\. The last fix .*: @ octocat: push refused$/,
     );
 
     // One failed, one pushed and reviewed: a round is left, but no attempt.
@@ -407,6 +407,7 @@ describe('build.js, a run', () => {
       c.kind !== 'review' ? undefined : c.attempt === 1 ? blocks() : null,
     );
     assert.match(later.result.blocked[0].reason, /^a reviewer failed in the last of 3 round/);
+    assert.match(later.result.blocked[0].action, /a reviewer agent failed\. Fix that/);
   });
 
   it('ends interrupted when the budget runs out at any fix or later review', async () => {
