@@ -213,7 +213,8 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     blocked,
     maxAgentCalls,
     maxParallel,
-    reviewRounds: 2,
+    reviewRounds: 3,
+    fixRounds: 2,
     fixAttempts: 3,
     now,
   };
