@@ -330,7 +330,7 @@ describe('the rest of bin/ in a cloud session', () => {
         ...[kind, 'list', '--state', 'open', '--limit', '1'],
         ...['--json', 'number,title,url,labels'],
       ]),
-      'preview-web.mjs: args': [['variable', 'get', 'STAGING_URL', '--repo', 'o/n']],
+      'lib/staging-url.mjs: args': [['variable', 'get', 'STAGING_URL', '--repo', 'o/n']],
       'protect-repo.mjs: args': [['api', 'repos/o/n/rulesets']],
       'protect-repo.mjs: [...args': [['api', '-X', 'PUT', 'repos/o/n/rulesets', '--input', '-']],
       'gh.mjs: args': allowedCommands(),

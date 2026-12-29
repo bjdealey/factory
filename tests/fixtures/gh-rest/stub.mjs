@@ -5,7 +5,8 @@
 // answers that replace or add to the recorded ones; `{"status": 403, "body": …}` is a failure.
 // A write is answered only if named there, as `POST /issues`. A key ending in `@2` answers
 // the second and later calls to that path, `@3` the third, and so on. `pr diff` is the text of one, and
-// `run` is `{status, stdout, stderr}` for a `gh run` command. Each call is logged to FACTORY_GH_LOG if set, with its stdin
+// `run` is `{status, stdout, stderr}` for a `gh run` command, and `runs` a list of `{has, stdout}`: the
+// JSON for the first one whose arguments include `has`. Each call is logged to FACTORY_GH_LOG if set, with its stdin
 // after a tab when it had some.
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -34,6 +35,11 @@ if (args[0] === 'pr' && args[1] === 'diff' && typeof answers['pr diff'] === 'str
   process.stdout.write(answers['pr diff']);
   process.exit(0);
 }
+for (const { has, stdout } of args[0] === 'run' ? (answers.runs ?? []) : []) {
+  if (!args.includes(has)) continue;
+  process.stdout.write(JSON.stringify(stdout));
+  process.exit(0);
+}
 if (args[0] === 'run' && answers.run) {
   process.stdout.write(answers.run.stdout);
   process.stderr.write(answers.run.stderr ?? '');
@@ -48,7 +54,7 @@ if (args[0] !== 'api')
 
 const method = args[1] === '-X' ? args[2] : 'GET';
 const url = new URL(args[1] === '-X' ? args[3] : args[1], 'https://api.github.com/');
-const path = `${method === 'GET' ? '' : `${method} `}${url.pathname.replace('/repos/octo/todo-app', '')}`;
+const path = `${method === 'GET' ? '' : `${method} `}${url.pathname.replace(/^\/repos\/[^/]+\/[^/]+/, '')}`;
 const page = Number(url.searchParams.get('page') ?? 1);
 let answer = answers[`${path}#${page}`] ?? answers[path];
 for (let call = 2; call <= before + 1; call += 1) answer = answers[`${path}@${call}`] ?? answer;

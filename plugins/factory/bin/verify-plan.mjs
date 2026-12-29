@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
@@ -62,7 +63,8 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
- * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ * @property {{ url: string, ready: boolean, detail: string, problem?: 'network' | 'address' } | null | undefined} preview staging
+ * @property {boolean} [cloud] this is a cloud session
  * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
@@ -136,6 +138,19 @@ function stagingProblem(facts) {
     return {
       detail: `staging can't run ${sha}: Railway deploys develop only once every check on it passes, and ${names} ${failed.length > 1 ? 'have' : 'has'} ${first.conclusion === 'cancelled' ? 'stopped' : 'failed'}`,
       fix: `Get ${first.workflowName} passing on develop. If it failed for want of a secret, set that secret for the staging environment yourself (gh secret set <NAME> --env staging --repo ${facts.repo}), or make the workflow skip with a warning while it's missing. Re-running the check doesn't make Railway deploy: once it passes, ${REDEPLOY}, then run /factory:verify again.`,
+    };
+  }
+  const { problem, detail, url } = facts.preview ?? {};
+  if (problem === 'network') {
+    return {
+      detail: detail ?? '',
+      fix: `In this cloud environment's settings, under Network access, allow ${new URL(url ?? '').host}, then run /factory:verify again.`,
+    };
+  }
+  if (problem === 'address' && facts.cloud) {
+    return {
+      detail: `staging isn't at the address this session has (${detail})`,
+      fix: "Set STAGING_URL to this product's staging address (Railway shows it on the staging app service) in the settings of the cloud environment you use for this product, then run /factory:verify in a new session.",
     };
   }
   const [again] = rerun;
@@ -494,6 +509,7 @@ function main(argv) {
         .split('\n')
         .filter(Boolean),
       devtools: /"chrome-devtools"\s*:/.test(mcp),
+      cloud: usesRest(process.env),
       skills: probe(['doctor.mjs', '--json'], 'doctor reported missing skills or tools'),
       ci: undefined,
       preview: undefined,
@@ -536,8 +552,10 @@ function main(argv) {
           facts.preview = JSON.parse(out.stdout);
         } catch {
           // No staging URL, GitHub unreachable or a bad URL: staging can't be checked, which needs you.
+          const none = out.status === 3 ? { problem: /** @type {const} */ ('address') } : {};
           const why = (out.stderr || '').trim().split('\n')[0] || `exit ${out.status}`;
-          facts.preview = { url: '', ready: false, detail: `staging couldn't be checked (${why})` };
+          const detail = `staging couldn't be checked (${why})`;
+          facts.preview = { url: '', ready: false, detail, ...none };
         }
         // A check may have failed, or been re-run, while staging was awaited.
         if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();

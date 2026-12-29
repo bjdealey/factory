@@ -19,13 +19,17 @@ git fetch origin develop
 node "${CLAUDE_PLUGIN_ROOT}/bin/preview-web.mjs" --sha "$(git rev-parse origin/develop)"
 ```
 
-It reads the repo's `STAGING_URL` variable and polls staging's `/healthz` for up to 15 minutes,
-then prints `{"kind":"url","url":…,"sha":…,"ready":true|false,"detail":…}`.
+It finds staging (`$STAGING_URL`, else the repo's variable) and polls staging's `/healthz` for up to 15 minutes,
+then prints `{"kind":"url","url":…,"sha":…,"ready":true|false,"detail":…}`. In a cloud session, which
+can't read the variable, it uses the newest successful staging deployment on GitHub.
 
 - Exit 0: ready. Use `url` for the E2E run and the smoke check.
 - Exit 1: not ready in time. Report `detail`; staging's deploy probably failed or is still
-  building, so ask the user to look at the staging deploy logs in Railway.
-- Exit 4: no `STAGING_URL` yet. Run the product checklist below.
+  building, so ask the user to look at the staging deploy logs in Railway. With `"problem":"network"`,
+  ask them to allow that address in the cloud environment's settings instead.
+- Exit 3: no staging address. In a cloud session, ask the user to set `STAGING_URL` in the cloud
+  environment's settings and start a new session. Otherwise run the product checklist below.
+- Exit 4: GitHub couldn't be read.
 
 Never deploy staging yourself; a push to `develop` does it.
 

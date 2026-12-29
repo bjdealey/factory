@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GitHubUnavailableError } from '../../plugins/factory/bin/lib/gh.mjs';
+import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { checkSentry, TIMEOUT_MS } from '../../plugins/factory/bin/lib/staging-sentry.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
@@ -23,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 after(() => {
+  removeClouds();
   for (const [name, value] of Object.entries({ FACTORY_GH_BIN, GH_STUB_DIR })) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -107,6 +109,71 @@ describe('checkSentry', () => {
       assert.match(result.detail, /1 thing/);
       assert.match(result.fix, name);
     }
+  });
+
+  describe('in a cloud session', () => {
+    const PROXY = 'Access to this GitHub Actions path is not permitted through this proxy.';
+    const refused = { status: 403, body: { message: PROXY } };
+    const VARIABLES = '/actions/variables';
+    const SECRETS = '/actions/secrets';
+    const names = (/** @type {string[]} */ ...list) => list.map((name) => ({ name }));
+    const live = (/** @type {Record<string, any>} */ extra = {}) => ({
+      [VARIABLES]: refused,
+      [SECRETS]: refused,
+      runs: [{ has: 'staging-sentry.yml', stdout: [run(7)] }],
+      '/actions/runs/7/jobs': { jobs: [{ id: 7 }] },
+      '/check-runs/7/annotations': [{ title: 'staging-sentry', message: 'It arrived.' }],
+      ...extra,
+    });
+    /** @param {Record<string, any>} answers @param {Record<string, string | null>} [files] */
+    const inCloud = (answers, files) => {
+      const { env } = cloud(answers);
+      const names = ['FACTORY_GH_BIN', 'FACTORY_GH_REST', 'FACTORY_GH_ANSWERS', 'FACTORY_GH_LOG'];
+      const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+      for (const name of names) process.env[name] = env[name];
+      try {
+        return check({}, files, 0);
+      } finally {
+        for (const [name, value] of Object.entries(before)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+    };
+
+    it('lets the live run decide when the settings cannot be read', () => {
+      const passed = inCloud(live());
+      assert.deepEqual([passed.ok, passed.warning], [true, ''], passed.detail);
+      const failed = inCloud(
+        live({
+          runs: [{ has: 'staging-sentry.yml', stdout: [run(7, { conclusion: 'failure' })] }],
+          'POST /actions/workflows/staging-sentry.yml/dispatches': null,
+        }),
+      );
+      assert.equal(failed.ok, false, failed.detail);
+    });
+
+    it('warns when nothing can tell: no settings and no live run', () => {
+      const out = inCloud(live(), { [`origin/main:${FILE}`]: null });
+      assert.equal(out.ok, true);
+      assert.match(
+        out.warning,
+        /^sentry: a cloud session can't read whether Sentry is set up, and the live test was skipped/,
+      );
+    });
+
+    it('still blocks for a missing DSN, and a missing setting it could read', () => {
+      const dsn = inCloud(live(), { 'origin/develop:sentry.config.json': null });
+      assert.match(dsn.fix, /the DSN/);
+      const variable = inCloud(
+        live({ [VARIABLES]: { total_count: 1, variables: names('SENTRY_ORG') } }),
+      );
+      assert.equal(variable.ok, false);
+      assert.match(variable.fix, /SENTRY_PROJECT/);
+      assert.doesNotMatch(variable.fix, /SENTRY_READ_TOKEN/);
+      const down = { status: 502, body: { message: 'Bad Gateway' } };
+      assert.throws(() => inCloud(live({ [SECRETS]: down })), GitHubUnavailableError);
+    });
   });
 
   it('skips the live test with a warning when the workflow is not on main', () => {
