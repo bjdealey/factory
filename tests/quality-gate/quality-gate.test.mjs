@@ -424,3 +424,187 @@ describe('quality gate: blocking', () => {
     assert.equal(state(dir)['s1:main'].blocks, 1);
   });
 });
+
+/** @param {string} name what Vitest 5.1.2 printed, through factory-check.mjs, by name */
+const captured = (name) =>
+  readFileSync(new URL(`./fixtures/vitest-${name}.txt`, import.meta.url), 'utf8');
+
+/** The tests that fail in the captured runs. */
+const THREE = [
+  'packages/x/src/todo.test.ts > todos > adds one',
+  'packages/x/src/todo.test.ts > todos > lists > all',
+  'packages/x/src/todo.test.ts > waits 5ms',
+];
+
+/** factory:check failing on `tests`, as Vitest names them. @param {string[]} tests */
+const failing = (tests, more = '') => ({
+  exit: 1,
+  output: [
+    'factory:check › test',
+    ...tests.map((name) => ` FAIL  ${name}\nAssertionError: expected 1 to be 2\n`),
+    more,
+    ` Test Files  1 failed (1)\n      Tests  ${tests.length} failed | 4 passed (9)`,
+    'factory:check: test failed\n',
+  ].join('\n'),
+});
+const FOURTH = 'packages/x/src/todo.test.ts > todos > removes one';
+
+/** @param {string} dir @param {object} check */
+const setCheck = (dir, check) => writeFileSync(join(dir, 'check.json'), JSON.stringify(check));
+/** @param {string} dir */
+const givenUp = (dir) =>
+  JSON.parse(readFileSync(join(dir, '.factory', 'quality-gate.json'), 'utf8')).givenUp;
+
+/**
+ * Stops until the gate lets one through, 4 times at most, and returns the exit codes.
+ * @param {string} dir
+ * @param {Record<string, unknown>} [extra]
+ */
+async function stopUntilLetGo(dir, extra = {}) {
+  const codes = [];
+  while (codes.length < 4 && codes.at(-1) !== 0) {
+    codes.push((await gate(dir, { ...extra, stop_hook_active: codes.length > 0 })).code);
+  }
+  return codes;
+}
+
+describe('quality gate: what it gave up on', () => {
+  it('lets later stops through for the same tests, in any session, until another one fails', async () => {
+    const dir = makeRepo({ check: { exit: 1, output: captured('failed') } });
+    assert.deepEqual(await stopUntilLetGo(dir), [2, 2, 2, 0]);
+    assert.deepEqual(givenUp(dir)['feat/12-login'].failures, THREE);
+
+    for (const session_id of ['s1', 's2']) {
+      const r = await gate(dir, { session_id });
+      assert.equal(r.code, 0, r.stderr);
+      const { systemMessage } = JSON.parse(r.stdout);
+      assert.match(systemMessage, /already gave up on.*CI decides/);
+      for (const name of THREE) assert.ok(systemMessage.includes(name), name);
+    }
+    assert.equal(ledgerCalls(dir).length, 1, 'the ledger is blocked once');
+
+    setCheck(dir, failing([...THREE, FOURTH]));
+    assert.deepEqual(await stopUntilLetGo(dir, { session_id: 's3' }), [2, 2, 2, 0]);
+    assert.deepEqual(givenUp(dir)['feat/12-login'].failures, [...THREE, FOURTH]);
+    setCheck(dir, failing([FOURTH]));
+    assert.equal((await gate(dir)).code, 0, 'fewer of them');
+  });
+
+  it('knows a test by its name, however Vitest prints it', async () => {
+    const dir = makeRepo({ check: { exit: 1, output: captured('failed') } });
+    await stopUntilLetGo(dir);
+    const timed = THREE.map((name) => (name.endsWith('5ms') ? name : `${name} 12ms`));
+    for (const output of [
+      captured('failed-colour-project-retry'),
+      failing(timed).output,
+      failing(THREE.map((name) => name.replaceAll('/', '\\'))).output.replaceAll('\n', '\r\n'),
+    ]) {
+      setCheck(dir, { exit: 1, output });
+      const r = await gate(dir);
+      assert.equal(r.code, 0, r.stderr);
+    }
+    // The timing can be part of the title, so another one is another test.
+    setCheck(dir, failing(['packages/x/src/todo.test.ts > waits 10ms']));
+    assert.equal((await gate(dir)).code, 2);
+  });
+
+  it('always blocks for anything but known failing tests', async () => {
+    const dir = makeRepo({ check: failing(THREE) });
+    await stopUntilLetGo(dir);
+    const known = failing(THREE).output;
+    /** @type {Record<string, object>} */
+    const others = {
+      typecheck: { exit: 1, output: `${known}factory:check: typecheck failed\n` },
+      lint: { exit: 1, output: 'factory:check › lint\nfactory:check: lint failed\n' },
+      format: { exit: 1, output: 'factory:check: format failed\n' },
+      'a suite that did not load': { exit: 1, output: captured('failed-suite') },
+      'an unhandled error': { exit: 1, output: captured('failed-unhandled') },
+      coverage: failing(THREE, 'ERROR: Coverage for lines (10%) does not meet global threshold'),
+      'a failure without a name': { exit: 1, output: known.replace('3 failed', '4 failed') },
+      'no count': { exit: 1, output: known.replace('3 failed', 'x') },
+      'no step': { exit: 1, output: known.replace('factory:check: test failed', '') },
+      nothing: { exit: 1, output: '' },
+    };
+    for (const [what, check] of Object.entries(others)) {
+      setCheck(dir, check);
+      assert.equal((await gate(dir)).code, 2, what);
+    }
+    setCheck(dir, { ...failing(THREE), sleepMs: 8000 });
+    assert.equal((await gate(dir, {}, { FACTORY_CHECK_TIMEOUT_MS: '700' })).code, 2, 'a timeout');
+  });
+
+  it('never remembers a failure that is not a named test, or that it did not block 3 times', async () => {
+    for (const output of [
+      'factory:check: lint failed\n',
+      captured('failed-suite'),
+      captured('failed-unhandled'),
+    ]) {
+      const dir = makeRepo({ check: { exit: 1, output } });
+      assert.deepEqual(await stopUntilLetGo(dir), [2, 2, 2, 0]);
+      assert.deepEqual(givenUp(dir), {});
+      assert.equal((await gate(dir)).code, 2);
+    }
+    const dir = makeRepo({ check: failing(THREE) });
+    for (let k = 0; k < 3; k++) await gate(dir, { stop_hook_active: k > 0 });
+    setCheck(dir, failing([...THREE, FOURTH]));
+    assert.equal((await gate(dir, { stop_hook_active: true })).code, 0);
+    assert.deepEqual(givenUp(dir)['feat/12-login'].failures, THREE, 'the fourth is new');
+  });
+
+  it("keeps a set per branch, and only that branch's own pass clears it", async () => {
+    const dir = makeRepo({ check: failing(THREE) });
+    await stopUntilLetGo(dir);
+    git(['checkout', '-q', '-b', 'feat/13-other'], dir);
+    assert.equal((await gate(dir)).code, 2, 'not known on this branch');
+    setCheck(dir, { exit: 0 });
+    assert.equal((await gate(dir)).code, 0);
+    assert.deepEqual(Object.keys(givenUp(dir)), ['feat/12-login']);
+    git(['checkout', '-q', 'feat/12-login'], dir);
+    assert.equal((await gate(dir)).code, 0);
+    assert.deepEqual(givenUp(dir), {});
+    setCheck(dir, failing(THREE));
+    assert.equal((await gate(dir)).code, 2, 'forgotten after a pass');
+  });
+
+  it('keeps the 20 newest branches, and reads an older or damaged file', async () => {
+    const dir = makeRepo({ check: failing(THREE) });
+    const file = join(dir, '.factory', 'quality-gate.json');
+    const old = Array.from({ length: 20 }, (_, k) => [
+      `feat/${k}`,
+      { failures: ['a > b'], at: `2026-01-${String(k + 1).padStart(2, '0')}T00:00:00Z` },
+    ]);
+    writeFileSync(file, JSON.stringify({ sessions: {}, givenUp: Object.fromEntries(old) }));
+    await stopUntilLetGo(dir);
+    const branches = Object.keys(givenUp(dir));
+    assert.equal(branches.length, 20);
+    assert.ok(branches.includes('feat/12-login') && !branches.includes('feat/0'));
+    for (const text of [
+      '{"sessions":{}}',
+      '{"givenUp":[1],"sessions":{"s1:main":3}}',
+      '{"givenUp":{"feat/12-login":{"failures":"x","at":"2026-01-01"}}}',
+      'null',
+      '{',
+    ]) {
+      writeFileSync(file, text);
+      assert.equal((await gate(dir)).code, 2, text);
+      assert.equal(state(dir)['s1:main'].blocks, 1, text);
+    }
+  });
+
+  it('keeps what another worktree wrote while the check ran', async () => {
+    const dir = makeRepo({ check: { ...failing(THREE), sleepMs: 1500 } });
+    const file = join(dir, '.factory', 'quality-gate.json');
+    const running = gate(dir);
+    while (!pnpmRuns(dir).length) await new Promise((done) => setTimeout(done, 20));
+    const at = '2026-12-01T00:00:00Z';
+    const theirs = {
+      sessions: { 's9:a1': { blocks: 2, at, tests: [] } },
+      givenUp: { 'feat/9-theirs': { failures: ['a > b'], at } },
+    };
+    writeFileSync(file, JSON.stringify(theirs));
+    assert.equal((await running).code, 2);
+    assert.deepEqual(givenUp(dir), theirs.givenUp);
+    assert.deepEqual(state(dir)['s9:a1'], theirs.sessions['s9:a1']);
+    assert.equal(state(dir)['s1:main'].blocks, 1);
+  });
+});

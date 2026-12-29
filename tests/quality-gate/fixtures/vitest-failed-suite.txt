@@ -1,0 +1,94 @@
+factory:check › typecheck
+factory:check › lint
+factory:check › format
+factory:check › test
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.2 /repo
+
+ ❯ apps/api/src/b.test.ts (0 test)
+ ❯ packages/x/src/todo.test.ts (4 tests | 3 failed) 10ms
+   ❯ todos (3)
+     × adds one 7ms
+     × lists > all 1ms
+   × waits 5ms 1ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/api/src/b.test.ts [ apps/api/src/b.test.ts ]
+Error: Cannot find module './nope' imported from /repo/apps/api/src/b.test.ts
+ ❯ apps/api/src/b.test.ts:1:1
+      1| import './nope'; import { it } from 'vitest'; it('x', () => {});
+       | ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  packages/x/src/todo.test.ts > todos > adds one
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ packages/x/src/todo.test.ts:3:34
+      1| import { describe, expect, it } from 'vitest';
+      2| describe('todos', () => {
+      3|   it('adds one', () => expect(1).toBe(2));
+       |                                  ^
+      4|   it('lists > all', () => expect(1).toBe(2));
+      5|   it('passes', () => {});
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  packages/x/src/todo.test.ts > todos > lists > all
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ packages/x/src/todo.test.ts:4:37
+      2| describe('todos', () => {
+      3|   it('adds one', () => expect(1).toBe(2));
+      4|   it('lists > all', () => expect(1).toBe(2));
+       |                                     ^
+      5|   it('passes', () => {});
+      6| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  packages/x/src/todo.test.ts > waits 5ms
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ packages/x/src/todo.test.ts:7:33
+      5|   it('passes', () => {});
+      6| });
+      7| it('waits 5ms', () => expect(1).toBe(2));
+       |                                 ^
+      8|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  3 failed | 1 passed (4)
+   Start at  14:51:03
+   Duration  142ms (import 32%, tests 28%, transform 20%, worker 19%, environment 1%)
+
+factory:check: test failed
