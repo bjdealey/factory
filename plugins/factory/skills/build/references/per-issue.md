@@ -7,12 +7,13 @@ on is merged into `develop`.
 | Phase | Agent | What it does | Done when | Attempts |
 | --- | --- | --- | --- | --- |
 | Implement | `factory:implementer` (Sonnet), own worktree | Labels the issue `factory:in-progress`; branch `feat/<n>-<slug>` from `develop`; `context-engineering` → `source-driven-development` → `test-driven-development` → `incremental-implementation` → `frontend-ui-engineering` (web) → `factory:verification-before-completion`; opens the PR with `git-workflow-and-versioning` | The issue's Verify command and `pnpm factory:check` pass; PR into `develop` with `Closes #n` | 2 |
-| Review | `factory:reviewer`, panel by risk ([review-panel.md](review-panel.md)) | Runs `constraint-check.mjs`, then reviews through its skills; returns `blocking` and `nits` | No reviewer has a blocking finding | `reviewRounds` (2) |
-| Fix | `factory:implementer` in fix mode, own worktree | Fixes every blocking finding; only the reviewers that blocked review again | — | one per round |
+| Review | `factory:reviewer`, panel by risk ([review-panel.md](review-panel.md)) | Runs `constraint-check.mjs`, then reviews through its skills; returns `blocking` and `nits` | No reviewer has a blocking finding | `reviewRounds` (3) |
+| Fix | `factory:implementer` in fix mode, own worktree | Fixes every blocking finding; only the reviewers that blocked, or crashed, review again. After a failed attempt the next one is told what it said | The fix is pushed | `fixRounds` (2) |
 | CI and merge | `factory:fixer` (Sonnet), own worktree | Waits for the checks; fixes a red one or a conflict with `develop` (merging `develop` in, never force-pushing); re-runs the constraint check; `gh pr merge --squash` into `develop`; closes the issue | Merged | `fixAttempts` (3) |
 
 An issue whose PR an earlier run opened starts at Review. A dead agent (`null`) counts as a
-failed attempt. Nits never block; they're counted in the result.
+failed attempt, and a round in which reviewers only crashed uses a round but no fix. Nits never
+block; they're counted in the result.
 
 Product repos keep `main` as the default branch, so `Closes #n` doesn't close an issue when its
 PR merges into `develop`: the fixer closes it, and a closed issue is what `ledger rebuild` and

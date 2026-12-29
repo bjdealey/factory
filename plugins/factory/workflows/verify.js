@@ -127,6 +127,11 @@ const previousTag = typeof input.previousTag === 'string' ? input.previousTag : 
 const migrations = Array.isArray(input.migrations) ? input.migrations : [];
 const devtools = input.devtools === true;
 const since = previousTag ? `since ${previousTag}` : 'in this first release';
+const releaseDiff = previousTag ? `git diff ${previousTag}...origin/develop` : 'the whole tree';
+/** What verify-plan.mjs found before this run that doesn't block it. */
+const earlier = Array.isArray(input.warnings)
+  ? input.warnings.filter((text) => typeof text === 'string' && text)
+  : [];
 
 // Phase A: the checks (SPEC-verify's table). `blocks` is what makes a finding blocking.
 const CHECKS = [
@@ -154,9 +159,8 @@ const CHECKS = [
     agentType: 'factory:tester',
     model: 'haiku',
     skills: ['agent-skills:observability-and-instrumentation'],
-    task: `Check that Sentry has a release for ${sha}, that a test event sent to staging's /api/debug-sentry arrives with a readable stack trace, and that every feature in this release reports its errors.`,
-    blocks:
-      'No Sentry release for the SHA or no readable test event (fixBy you if Sentry is not set up, else build); a new feature with no error reporting (fixBy build).',
+    task: `Read the code that changed ${since} (${releaseDiff}) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.`,
+    blocks: 'A feature in this release whose errors are not reported (fixBy build).',
   },
   {
     id: 'migrations',
@@ -172,7 +176,7 @@ const CHECKS = [
     agentType: 'factory:release-lead',
     model: 'opus',
     skills: ['agent-skills:security-and-hardening', 'agent-skills:performance-optimization'],
-    task: `Sweep the whole release diff (${previousTag ? `git diff ${previousTag}...origin/develop` : 'the whole tree'}) and run pnpm audit --prod.`,
+    task: `Sweep the whole release diff (${releaseDiff}) and run pnpm audit --prod.`,
     blocks:
       'A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).',
   },
@@ -229,7 +233,7 @@ async function groupFindings(found) {
       `Repo: ${repo}. Staging runs ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
       "Verify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.",
       list,
-      `Read the release diff (${previousTag ? `git diff ${previousTag}...origin/develop` : 'the whole tree'}) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.`,
+      `Read the release diff (${releaseDiff}) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.`,
       'Return every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.',
       'The repo is public: no secrets, personal data or Sentry event text, and write the staging address as $STAGING_URL.',
     ].join('\n\n'),
@@ -295,9 +299,12 @@ const checks = CHECKS.map((check, i) => ({
 const blocking = CHECKS.flatMap((check, i) =>
   results[i] ? results[i].blocking.map((finding) => ({ check: check.id, ...finding })) : [],
 );
-const warnings = CHECKS.flatMap((check, i) =>
-  results[i] ? results[i].warnings.map((text) => `${check.id}: ${text}`) : [],
-);
+const warnings = [
+  ...earlier,
+  ...CHECKS.flatMap((check, i) =>
+    results[i] ? results[i].warnings.map((text) => `${check.id}: ${text}`) : [],
+  ),
+];
 const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : []));
 const toFile = await groupFindings(blocking);
 const missing = checks.filter((c) => !c.ran).map((c) => c.check);

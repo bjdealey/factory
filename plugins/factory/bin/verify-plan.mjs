@@ -3,7 +3,8 @@
 // /factory:verify step 1 (SPEC-verify, Preconditions): reads the ledger and GitHub, then decides
 // what Verify does next, and for a run prints the verify workflow's args. It waits, without
 // spending model tokens, for ci on develop HEAD to finish and for staging to run it (up to 15
-// minutes), so run it as a background shell command. It changes nothing.
+// minutes), and then for the product's own test that errors on staging reach Sentry (up to 15 more),
+// so run it as a background shell command. It changes nothing but to start that test.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,7 @@ import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
+import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 
 const BIN = dirname(fileURLToPath(import.meta.url));
@@ -55,11 +57,13 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {GhIssue[]} openTasks open factory:task issues
  * @property {{ body: string, createdAt: string }[]} found every found-in-verify issue
  * @property {string} previousTag
+ * @property {string | null} previousAt when it was published; its fix loops don't count
  * @property {string[]} changedSinceTag files changed on develop since previousTag (or main)
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
@@ -80,6 +84,7 @@ const UNREAD = {
   openTasks: [],
   found: [],
   previousTag: '',
+  previousAt: null,
   changedSinceTag: [],
   devtools: false,
   skills: { ok: false, detail: '' },
@@ -97,13 +102,14 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled', 
  * What on develop HEAD stops staging running it. Railway deploys a develop commit only once every
  * GitHub check on it passes (checkSuites in .railway/railway.ts) and skips it for good otherwise:
  * re-running the check doesn't bring the deploy back (T36). Only each workflow's newest run
- * counts. Pure.
+ * counts, and staging-sentry's never do: it runs after the deploy. Pure.
  * @param {CommitRun[]} runs
  */
 export function deployBlockers(runs) {
   /** @type {Map<string, CommitRun>} */
   const newest = new Map();
   for (const run of runs) {
+    if (run.workflowName === SENTRY_WORKFLOW) continue;
     const seen = newest.get(run.workflowName);
     if (!seen || run.databaseId > seen.databaseId) newest.set(run.workflowName, run);
   }
@@ -146,8 +152,8 @@ function stagingProblem(facts) {
 }
 
 /**
- * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', which
- * means: read them (that waits), then assess again.
+ * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', and
+ * with `sentry` undefined at 'read-sentry', which mean: read them (that waits), then assess again.
  * @param {Facts} facts
  * @param {{ plugin: string }} options
  */
@@ -273,6 +279,11 @@ export function assess(facts, { plugin }) {
     problem.fix,
   );
   if (!staged) return failed();
+  if (web) {
+    if (facts.sentry === undefined) return decided('read-sentry', 'read Sentry');
+    const { ok, detail, fix } = facts.sentry;
+    if (!check('sentry', ok, detail, fix)) return failed();
+  }
 
   const migrations = facts.changedSinceTag.filter((file) => MIGRATIONS.test(file));
   return {
@@ -285,8 +296,9 @@ export function assess(facts, { plugin }) {
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
-      loop: currentLoop(facts.found, facts.gate1?.at ?? null),
+      loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
+      warnings: [facts.sentry?.warning ?? ''].filter(Boolean),
     },
   };
 }
@@ -330,10 +342,28 @@ function waitForCi(repo, sha, timeoutMs, intervalMs) {
   }
 }
 
+/**
+ * The newest published version, or null before the first. A release without a readable date is an
+ * error: fix loops count from it, and guessing would give this release too many or none.
+ * @param {{ tagName: string, isDraft: boolean, publishedAt: string | null }[]} releases
+ */
+export function latestRelease(releases) {
+  if (!Array.isArray(releases)) {
+    throw new GitHubUnavailableError("GitHub's list of releases can't be read");
+  }
+  const published = releases
+    .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+$/.test(r.tagName))
+    .map((r) => ({ tag: r.tagName, at: r.publishedAt ?? '' }));
+  const undated = published.find((r) => Number.isNaN(Date.parse(r.at)));
+  if (undated) {
+    throw new GitHubUnavailableError(`GitHub gives no publish date for release ${undated.tag}`);
+  }
+  return published.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
+}
+
 /** @param {string} repo */
-function latestTag(repo) {
-  /** @type {{ tagName: string, isDraft: boolean, publishedAt: string }[]} */
-  const releases = ghJson([
+const listReleases = (repo) =>
+  ghJson([
     'release',
     'list',
     '--repo',
@@ -343,12 +373,6 @@ function latestTag(repo) {
     '--json',
     'tagName,isDraft,publishedAt',
   ]);
-  return (
-    releases
-      .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName))
-      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]?.tagName ?? ''
-  );
-}
 
 /** @param {string[]} argv */
 function main(argv) {
@@ -396,7 +420,8 @@ function main(argv) {
     git(['fetch', '--quiet', '--tags', 'origin', 'main', 'develop']);
     const developSha = git(['rev-parse', 'origin/develop']).trim();
     const mainAhead = Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim());
-    const previousTag = latestTag(repo);
+    const previous = latestRelease(listReleases(repo));
+    const previousTag = previous?.tag ?? '';
     const mcp = existsSync('.mcp.json') ? readFileSync('.mcp.json', 'utf8') : '';
     const [releasePr = null] = ghJson([
       'pr',
@@ -458,6 +483,7 @@ function main(argv) {
         'body,createdAt',
       ]),
       previousTag,
+      previousAt: previous?.at ?? null,
       changedSinceTag: git([
         'diff',
         '--name-only',
@@ -514,6 +540,11 @@ function main(argv) {
         // A check may have failed, or been re-run, while staging was awaited.
         if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();
       }
+      result = assess(facts, { plugin });
+    }
+    if (result.next === 'read-sentry') {
+      const intervalMs = Math.max(interval, 1) * 1000;
+      facts.sentry = checkSentry({ repo, sha: developSha, git, intervalMs });
       result = assess(facts, { plugin });
     }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

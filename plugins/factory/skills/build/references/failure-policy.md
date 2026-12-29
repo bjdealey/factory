@@ -21,7 +21,7 @@ the next build picks them up.
 | Phase | Why it stopped | Action |
 | --- | --- | --- |
 | `implement` | Two attempts couldn't make the issue's Verify command pass | Make the acceptance criteria or Verify command achievable, then label it `factory:ready` again |
-| `review` | Blocking findings survived both review rounds, or couldn't be fixed | Settle the findings on the draft PR (fix the branch, or narrow the acceptance criteria), then label the issue `factory:ready` again |
+| `review` | Blocking findings were left after 2 fix attempts or 3 review rounds: the reason lists up to 10 with file and line, then how many more there are. Or a reviewer crashed in the last round, so no one cleared the PR | Settle the findings on the draft PR (fix the branch, or narrow the acceptance criteria), then label the issue `factory:ready` again |
 | `ci` | Three attempts couldn't get the checks green | Fix the failing check (or run `/autofix-pr` on the draft PR), then label the issue `factory:ready` again |
 
 Labelling it `factory:ready` again means removing `factory:blocked` too. Then `/factory:resume`

@@ -140,6 +140,14 @@ describe('/factory:build', () => {
     for (const skill of skills) assert.ok(panel.includes(`\`${skill}\``), skill);
   });
 
+  it('documents the review rounds and fix attempts build.js defaults to', () => {
+    const steps = read('skills/build/references/per-issue.md');
+    for (const name of ['reviewRounds', 'fixRounds', 'fixAttempts']) {
+      const value = new RegExp(`positive\\(input\\.${name}, (\\d+)\\)`).exec(BUILD_JS)?.[1];
+      assert.ok(value && steps.includes(`\`${name}\` (${value})`), name);
+    }
+  });
+
   it('documents every constraint-check rule', () => {
     const panel = read('skills/build/references/review-panel.md');
     const rules = new Set(

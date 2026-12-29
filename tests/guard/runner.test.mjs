@@ -450,6 +450,21 @@ describe('guard speed', () => {
     assert.ok(times[3] < 150, `median ${Math.round(times[3])} ms`);
   });
 
+  it('still blocks in good time after a very long argument', async () => {
+    const { cwd } = payloadFor(/** @type {Case} */ (cases.find((c) => c.id === 'D8-42')));
+    for (const long of [
+      '\\'.repeat(200_000),
+      '\\.railway\\.app'.repeat(15_000),
+      '/ '.repeat(100_000),
+      `\\.railway\\.app/${' '.repeat(200_000)}`,
+    ]) {
+      const command = `cat '${long}a' ~/.railway/config.json`;
+      const r = await runGuard({ cwd, tool_name: 'Bash', tool_input: { command } }, cwd);
+      assert.equal(r.code, 2, long.slice(0, 20));
+      assert.ok(r.ms < 3000, `${long.slice(0, 20)}: ${Math.round(r.ms)} ms`);
+    }
+  });
+
   it('decides with a gh lookup in under 1.5 s (median of 5)', async () => {
     const { cwd, payload } = payloadFor(/** @type {Case} */ (cases.find((c) => c.id === 'D1-20')));
     const times = [];

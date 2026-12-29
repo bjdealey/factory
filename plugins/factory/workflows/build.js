@@ -304,12 +304,14 @@ function implementPrompt(issue, attempt, previous) {
   return lines.join('\n');
 }
 
-function fixPrompt(issue, pr, branch, findings) {
+/** `last` is what the attempt before this one said, when it fixed nothing. */
+function fixPrompt(issue, pr, branch, findings, attempt, last) {
   const list = findings.map((f, i) => `${i + 1}. ${where(f)}: ${f.problem} Fix: ${f.fix}`);
   return [
     context(issue),
     `Mode: fix. PR #${pr}${branch ? ` on branch ${branch}` : ''}. Fix every blocking finding below,`,
     "re-run the issue's Verify command and pnpm factory:check, then push.",
+    `This is attempt ${attempt} of ${fixRounds}.${last ? ` The previous attempt failed and said: ${quote(last, 600)}` : ''}`,
     '',
     ...list,
   ].join('\n');
@@ -333,6 +335,28 @@ function mergePrompt(issue, pr, branch, attempt, last) {
   ].join('\n');
 }
 
+/**
+ * Why Build gives up on the review: every finding that's left, not just the first (spec R3).
+ * Ten entries of MAX_FINDING, with the text around them, fit in MAX_REASON.
+ */
+const MAX_LISTED = 10;
+/** `@ts-ignore` would notify whoever has that name on GitHub: a space after the @ stops that. */
+const MENTION = /@(?=\w)/g;
+const MAX_FINDING = 150;
+const MAX_REASON = 1800;
+function findingsReason(findings, fixes) {
+  const listed = findings
+    .slice(0, MAX_LISTED)
+    .map((f) =>
+      `${where(f)}: ${f.problem}`.replace(/\s+/g, ' ').replace(MENTION, '@ ').slice(0, MAX_FINDING),
+    );
+  const more = findings.length - listed.length;
+  return (
+    `${findings.length} blocking finding(s) left after ${fixes} fix attempt(s): ${listed.join('; ')}` +
+    (more > 0 ? `; and ${more} more` : '')
+  );
+}
+
 /** Text that goes into a double-quoted shell argument. */
 function quote(text, max = 300) {
   return String(text)
@@ -345,7 +369,7 @@ function blockPrompt(issue, pr, phase, reason, action) {
   const command =
     `node "${plugin}/bin/block-issue.mjs" ${issue.number} --repo ${repo} --phase ${phase}` +
     // The owner reads these on the issue, so they get more room than a title (CP6).
-    `${pr ? ` --pr ${pr}` : ''} --reason "${quote(reason, 1000)}" --action "${quote(action, 600)}"`;
+    `${pr ? ` --pr ${pr}` : ''} --reason "${quote(reason, MAX_REASON)}" --action "${quote(action, 600)}"`;
   return [
     'Run exactly this one command with Bash, change nothing else, and return whether it exited 0',
     '(ok) with the last line it printed (detail):',
@@ -488,7 +512,12 @@ async function buildIssue(issue, ticket) {
   // Review, then fix and re-review only the reviewers that blocked (or failed).
   let pending = panelFor(issue);
   let nits = 0;
+  let fixes = 0;
+  let crashedRounds = 0;
   for (let round = 1; ; round += 1) {
+    // Part of a panel can't clear the PR, so don't pay for it.
+    if (round > 1 && calls + reserved + pending.length > maxAgentCalls)
+      return stopped('the run reached maxAgentCalls during review');
     const results = await parallel(
       pending.map(
         (reviewer) => () =>
@@ -508,34 +537,46 @@ async function buildIssue(issue, ticket) {
     nits += answered.reduce((sum, r) => sum + r.nits.length, 0);
     const again = pending.filter((_, i) => !results[i] || results[i].blocking.length > 0);
     if (!again.length) break;
+    /** Blocks for the findings. `said` is why the last fix attempt failed, for the owner. */
+    const giveUp = (said) =>
+      block(
+        issue,
+        ticket,
+        'review',
+        pr,
+        findingsReason(blocking, fixes),
+        found,
+        unblockAction('review', issue, pr) +
+          (said ? ` The last fix attempt failed: ${quote(said).replace(MENTION, '@ ')}` : ''),
+      );
+    if (!blocking.length) crashedRounds += 1;
     if (round >= reviewRounds) {
-      const reason = blocking.length
-        ? `${blocking.length} blocking finding(s) after ${reviewRounds} review round(s); first: ${where(blocking[0])}: ${blocking[0].problem}`
-        : `a reviewer failed in each of ${reviewRounds} round(s)`;
-      return block(issue, ticket, 'review', pr, reason, found);
+      if (blocking.length) return giveUp('');
+      const reason =
+        crashedRounds === round
+          ? `a reviewer failed in each of ${reviewRounds} round(s)`
+          : `a reviewer failed in the last of ${reviewRounds} round(s), so the fixes weren't all reviewed`;
+      const action = `Nothing in #${n} needs changing: a reviewer agent failed. Fix that (the workflow's log has the details, and /factory:doctor checks this machine), then label #${n} factory:ready again.`;
+      return block(issue, ticket, 'review', pr, reason, found, action);
     }
-    if (blocking.length) {
-      const fix = await spend(ticket, false, fixPrompt(issue, pr, branch, blocking), {
+    // Only a fix that was pushed is worth another review. One that failed uses up an attempt.
+    let fixed = !blocking.length;
+    let said = '';
+    while (!fixed) {
+      if (fixes >= fixRounds) return giveUp(said);
+      fixes += 1;
+      const fix = await spend(ticket, false, fixPrompt(issue, pr, branch, blocking, fixes, said), {
         agentType: 'factory:implementer',
         isolation: 'worktree',
         schema: IMPLEMENT_SCHEMA,
-        label: `#${n} fix review findings`,
+        label: `#${n} fix review findings${fixes > 1 ? ` (attempt ${fixes})` : ''}`,
         phase: 'Review',
       });
       if (fix === OUT_OF_BUDGET)
         return stopped('the run reached maxAgentCalls while fixing findings');
       note(fix);
-      if (!fix || fix.status === 'failed') {
-        const why = fix ? fix.summary : 'the implementer stopped without a result';
-        return block(
-          issue,
-          ticket,
-          'review',
-          pr,
-          `the blocking findings couldn't be fixed: ${why}`,
-          found,
-        );
-      }
+      fixed = Boolean(fix && fix.status !== 'failed');
+      said = fix ? fix.summary : 'the implementer stopped without a result';
     }
     pending = again;
   }
@@ -635,7 +676,8 @@ const repo = input.repo;
 const plugin = input.plugin.replace(/[\\/]+$/, '');
 const maxAgentCalls = positive(input.maxAgentCalls, 160);
 const maxParallel = positive(input.maxParallel, 6);
-const reviewRounds = positive(input.reviewRounds, 2);
+const reviewRounds = positive(input.reviewRounds, 3);
+const fixRounds = positive(input.fixRounds, 2);
 const fixAttempts = positive(input.fixAttempts, 3);
 const issues = input.issues.map((i) => ({
   number: i.number,

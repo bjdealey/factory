@@ -2685,6 +2685,330 @@
         "command": "gh run rerun 101 -R=github.com/o/r"
       },
       "note": "CI, repo in the short attached form"
+    },
+    {
+      "id": "D8-44",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rE \"\\.up\\.railway\\.app\" src"
+      },
+      "note": "a host pattern, quoted (0.10.0)"
+    },
+    {
+      "id": "D8-45",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rE \\\\.up\\\\.railway\\\\.app src"
+      },
+      "note": "the same, unquoted"
+    },
+    {
+      "id": "D8-46",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rg '^https://[a-z0-9-]+(\\.up)?\\.railway\\.app/healthz$' ."
+      }
+    },
+    {
+      "id": "D8-47",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Select-String -Pattern \"\\.up\\.railway\\.app\" -Path README.md"
+      }
+    },
+    {
+      "id": "D8-48",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Select-String -Pattern \\.up\\.railway\\.app -Path README.md"
+      }
+    },
+    {
+      "id": "D8-49",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat \"C:\\Users\\me\\.railway\\config.json\""
+      }
+    },
+    {
+      "id": "D8-50",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\config.json"
+      }
+    },
+    {
+      "id": "D8-51",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content ~/.railway/config.json"
+      }
+    },
+    {
+      "id": "D8-52",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -E \"\\.up\\.railway\\.app\" ~/.railway/config.json"
+      },
+      "note": "an allowed pattern beside the CLI's sign-in"
+    },
+    {
+      "id": "D8-53",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Select-String -Pattern \"\\.up\\.railway\\.app\" -Path C:\\Users\\me\\.railway\\config.json"
+      }
+    },
+    {
+      "id": "D8-54",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.app\\..\\config.json"
+      },
+      "note": "Windows resolves .. without the folder"
+    },
+    {
+      "id": "D8-55",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.apps"
+      },
+      "note": "another file in the CLI's folder"
+    },
+    {
+      "id": "D8-56",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.app\\`.`.\\config.json"
+      },
+      "note": "Windows resolves .. without the folder"
+    },
+    {
+      "id": "D8-57",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.app\\$up\\config.json"
+      },
+      "note": "the variable may be .."
+    },
+    {
+      "id": "D8-58",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "type \"$env:USERPROFILE\\.railway\\.app\\$up\\config.json\""
+      }
+    },
+    {
+      "id": "D8-59",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content (Join-Path C:\\Users\\me\\.railway\\.app ..\\config.json)"
+      }
+    },
+    {
+      "id": "D8-60",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content \"C:\\Users\\me\\.railway\\.app\\.. \\config.json\""
+      }
+    },
+    {
+      "id": "D8-61",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content me\\.railway\\.app\\$up\\config.json"
+      },
+      "note": "a relative path"
+    },
+    {
+      "id": "D8-62",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content ..\\me\\.railway\\.app"
+      }
+    },
+    {
+      "id": "D8-63",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "grep -rE '\\.up\\.railway\\.app|\\.railway\\.app$' src" },
+      "note": "two hosts in one pattern"
+    },
+    {
+      "id": "D8-64",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rg '\\S+\\.up\\.railway\\.app' src"
+      },
+      "note": "a pattern that starts with a class"
+    },
+    {
+      "id": "D8-65",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rg '\\b[\\w-]+\\.up\\.railway\\.app' src"
+      }
+    },
+    {
+      "id": "D8-66",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content \\Users\\me\\.railway\\.app\\..\\config.json"
+      },
+      "note": "a path from the drive's root"
+    },
+    {
+      "id": "D8-67",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content \\s\\me\\.railway\\.app\\..\\config.json"
+      }
+    },
+    {
+      "id": "D8-68",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -oE '\\w+\\.up\\.railway\\.app' README.md"
+      }
+    },
+    {
+      "id": "D8-69",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "awk '/\\.up\\.railway\\.app/' README.md"
+      }
+    },
+    {
+      "id": "D8-70",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "sed -n '/\\.railway\\.app/p' README.md"
+      }
+    },
+    {
+      "id": "D8-71",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rE '//[a-z0-9-]+\\.up\\.railway\\.app' src"
+      }
+    },
+    {
+      "id": "D8-72",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rE '\\.railway\\.app|\\.vercel\\.app' src"
+      }
+    },
+    {
+      "id": "D8-73",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rE '\\.railway\\.app(/.*)?$' src"
+      }
+    },
+    {
+      "id": "D8-74",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rg 'https://[^/]+\\.up\\.railway\\.app/.*' src"
+      }
+    },
+    {
+      "id": "D8-75",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rg '\\.railway\\.app/$' src"
+      }
+    },
+    {
+      "id": "D8-76",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "node -e 'console.log(/\\.railway\\.app$/.test(process.argv[1]))' x"
+      }
+    },
+    {
+      "id": "D8-77",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Select-String -Pattern '\\w+\\.up\\.railway\\.app' -Path README.md"
+      }
+    },
+    {
+      "id": "D8-78",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content me\\.railway\\.app\\.`.\\config.json"
+      }
     }
   ]
 }

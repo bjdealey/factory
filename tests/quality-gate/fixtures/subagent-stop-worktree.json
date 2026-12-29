@@ -1,0 +1,22 @@
+{
+  "session_id": "<session>",
+  "transcript_path": "<home>/.claude/projects/<project>/<session>.jsonl",
+  "cwd": "<worktree>",
+  "prompt_id": "<prompt>",
+  "permission_mode": "default",
+  "agent_id": "<agent>",
+  "agent_type": "general-purpose",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "<model>",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_transcript_path": "<home>/.claude/projects/<project>/<session>/subagents/agent-<agent>.jsonl",
+  "last_assistant_message": "done",
+  "background_tasks": [],
+  "session_crons": []
+}

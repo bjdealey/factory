@@ -75,14 +75,15 @@ are in `skills/build/references/`.
 ### Verify (`/factory:verify`)
 
 1. Wait until staging runs `develop`'s HEAD, through the platform's ship contract
-   (`factory:ship-web` preview), then run the checks against it, in parallel: end-to-end tests
+   (`factory:ship-web` preview), and for a web product check that Sentry is set up and gets a test
+   error from staging (where the product has `staging-sentry.yml`). Then run the checks against it, in parallel: end-to-end tests
    with `factory:webapp-testing`; a live browser sweep
    (`agent-skills:browser-testing-with-devtools` only when the chrome-devtools MCP is configured);
    `agent-skills:observability-and-instrumentation`; `agent-skills:deprecation-and-migration` when
    migrations changed; `agent-skills:security-and-hardening` and
    `agent-skills:performance-optimization` over the whole release diff; and
    `agent-skills:documentation-and-adrs`.
-2. Blocking findings become issues and go back through Build, at most twice.
+2. Blocking findings become issues and go back through Build, at most twice for each release.
 3. Version and changelog with `agent-skills:git-workflow-and-versioning`, the release dossier
    with `agent-skills:shipping-and-launch`, then open the release PR (`factory:release`).
 4. Wait for Gate 2, then watch `release.yml` read-only and record the release (stage `operate`)

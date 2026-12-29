@@ -43,7 +43,9 @@ One new check, `sentry`, after `staging` and only for web products:
 | --- | --- | --- |
 | Newest run for this commit passed | true | |
 | It passed with the annotation `sentry-unreadable` | true, with a warning | |
+| It passed without the script's own notice that the event arrived | true, with a warning | |
 | The workflow isn't on `main`, so GitHub can't start it | true, with a warning | |
+| It's on `main` but not on `develop` | false | restore it on `develop` |
 | No DSN, variable or secret name | false | every missing one, with its setup command |
 | The run failed | false | its annotation, the run's URL, and to run `/factory:verify` again |
 | Still going after 15 minutes | false | run `/factory:verify` again |

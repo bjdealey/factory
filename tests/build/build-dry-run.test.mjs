@@ -243,21 +243,191 @@ describe('build.js, a run', () => {
     assert.equal(count(calls, { kind: 'review', lens: 'quality' }), 1);
   });
 
-  it('blocks an issue whose findings survive every review round', async () => {
-    const finding = { file: 'src/a.ts', problem: 'wrong', fix: 'right' };
+  /** A review with `n` blocking findings. */
+  const blocks = (n = 1, problem = 'wrong') => ({
+    blocking: Array.from({ length: n }, (_, k) => ({
+      file: 'src/a.ts',
+      line: k + 1,
+      problem,
+      fix: 'right',
+    })),
+    nits: [],
+    summary: 'no',
+  });
+  /** The order of an issue's calls from its first review on. @param {Call[]} calls */
+  const order = (calls) => calls.map((c) => c.lens || c.kind).slice(1);
+
+  it('fixes a second time when the second review blocks, and merges when the third is clean', async () => {
+    const { result, calls } = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' && c.attempt < 3 ? blocks() : undefined,
+    );
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(order(calls), ['quality', 'fix', 'quality', 'fix', 'quality', 'merge']);
+    const [first, second] = calls.filter((c) => c.kind === 'fix');
+    assert.match(first.prompt, /attempt 1 of 2\.\n/);
+    assert.match(second.prompt, /attempt 2 of 2\.\n/);
+  });
+
+  it('blocks an issue whose last review still has findings, and names them', async () => {
     const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
-      c.kind === 'review' && c.lens === 'quality'
-        ? { blocking: [finding], nits: [], summary: 'no' }
-        : undefined,
+      c.kind === 'review' && c.lens === 'quality' ? blocks(2) : undefined,
     );
     assert.equal(result.status, 'blocked');
     assert.equal(result.blocked[0].phase, 'review');
-    assert.match(
+    assert.equal(
       result.blocked[0].reason,
-      /1 blocking finding\(s\) after 2 review round\(s\); first: src\/a\.ts: wrong/,
+      '2 blocking finding(s) left after 2 fix attempt(s): src/a.ts:1: wrong; src/a.ts:2: wrong',
     );
-    assert.equal(count(calls, { kind: 'fix' }), 1);
+    assert.equal(count(calls, { kind: 'review', lens: 'quality' }), 3);
+    assert.equal(count(calls, { kind: 'review', lens: 'security' }), 1);
+    assert.equal(count(calls, { kind: 'fix' }), 2);
     assert.equal(count(calls, { kind: 'merge' }), 0, 'never merges past a blocking finding');
+  });
+
+  it('lists 10 findings of 150 characters, whole in the block command, and counts the rest', async () => {
+    const { result, calls } = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' ? blocks(12, `bad\n${'x'.repeat(400)}`) : undefined,
+    );
+    const { reason } = result.blocked[0];
+    assert.match(
+      reason,
+      /^12 blocking finding\(s\) left after 2 fix attempt\(s\): src\/a\.ts:1: bad x/,
+    );
+    assert.match(reason, /; and 2 more$/);
+    const entries = reason.split('attempt(s): ')[1].split('; ').slice(0, -1);
+    assert.deepEqual(
+      entries.map((/** @type {string} */ e) => e.length),
+      Array(10).fill(150),
+    );
+    assert.ok(calls.find((c) => c.kind === 'block')?.prompt.includes(`--reason "${reason}"`));
+  });
+
+  it("doesn't start a later review round it can't afford whole", async () => {
+    // Implement, two reviewers and a fix, with a merge and a block record reserved: one call left.
+    const { result, calls } = await run({ issues: [issue(1)], maxAgentCalls: 7 }, (c) =>
+      c.kind === 'review' ? blocks() : undefined,
+    );
+    assert.equal(result.status, 'interrupted');
+    assert.deepEqual(order(calls), ['quality', 'security', 'fix']);
+  });
+
+  it("keeps a finding's own text from acting in a shell or on GitHub", async () => {
+    const { result, calls } = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' ? blocks(1, 'no @ts-ignore "; $(x) `y` \\') : undefined,
+    );
+    assert.match(result.blocked[0].reason, /no @ ts-ignore/);
+    const prompt = calls.find((c) => c.kind === 'block')?.prompt ?? '';
+    assert.match(prompt, /--reason "[^"`$\\]*no @ ts-ignore '; '\(x\) 'y' '" --action /);
+  });
+
+  it('tries again after a failed or crashed fix, told what it said, before another review', async () => {
+    const failed = {
+      status: 'failed',
+      pr: 101,
+      branch: '',
+      summary: 'push refused',
+      newIssues: [],
+    };
+    for (const [answer, said] of /** @type {const} */ ([
+      [failed, /attempt 2 of 2\. The previous attempt failed and said: push refused/],
+      [null, /attempt 2 of 2\. .*said: the implementer stopped without a result/],
+    ])) {
+      const { result, calls } = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+        c.attempt > 1
+          ? undefined
+          : c.kind === 'review'
+            ? blocks()
+            : c.kind === 'fix'
+              ? answer
+              : undefined,
+      );
+      assert.equal(result.status, 'ok');
+      assert.deepEqual(order(calls), ['quality', 'fix', 'fix', 'quality', 'merge']);
+      assert.match(calls.filter((c) => c.kind === 'fix')[1].prompt, said);
+    }
+  });
+
+  it('blocks when no fix attempt is left, with the findings and what the last one said', async () => {
+    const failed = {
+      status: 'failed',
+      pr: 101,
+      branch: '',
+      summary: '@octocat: push refused',
+      newIssues: [],
+    };
+    const never = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' ? blocks() : c.kind === 'fix' ? failed : undefined,
+    );
+    assert.deepEqual(order(never.calls), ['quality', 'fix', 'fix', 'block']);
+    assert.match(
+      never.result.blocked[0].reason,
+      /^1 blocking finding\(s\) left after 2 fix attempt/,
+    );
+    assert.match(
+      never.result.blocked[0].action,
+      /factory:ready again\. The last fix .*: @ octocat: push refused$/,
+    );
+
+    // One failed, one pushed and reviewed: a round is left, but no attempt.
+    const used = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind === 'review' ? blocks() : c.kind === 'fix' && c.attempt === 1 ? failed : undefined,
+    );
+    assert.deepEqual(order(used.calls), ['quality', 'fix', 'fix', 'quality', 'block']);
+    assert.doesNotMatch(used.result.blocked[0].action, /The last fix/);
+  });
+
+  it('spends a round but no fix on crashed reviewers, and asks only those again', async () => {
+    const once = await run({ issues: [issue(1)] }, (c) =>
+      c.lens === 'security' && c.attempt === 1 ? null : undefined,
+    );
+    assert.equal(once.result.status, 'ok');
+    assert.deepEqual(order(once.calls), ['quality', 'security', 'security', 'merge']);
+
+    const mixed = await run({ issues: [issue(1)] }, (c) =>
+      c.attempt > 1
+        ? undefined
+        : c.lens === 'quality'
+          ? blocks()
+          : c.lens === 'security'
+            ? null
+            : undefined,
+    );
+    assert.equal(mixed.result.status, 'ok');
+    assert.equal(count(mixed.calls, { lens: 'security' }), 2);
+    assert.equal(count(mixed.calls, { lens: 'quality' }), 2);
+
+    const always = await run({ issues: [issue(1)] }, (c) =>
+      c.lens === 'security' ? null : undefined,
+    );
+    assert.equal(count(always.calls, { lens: 'security' }), 3);
+    assert.equal(count(always.calls, { kind: 'fix' }), 0);
+    assert.equal(always.result.blocked[0].reason, 'a reviewer failed in each of 3 round(s)');
+
+    const later = await run({ issues: [issue(1, { risk: 'low' })] }, (c) =>
+      c.kind !== 'review' ? undefined : c.attempt === 1 ? blocks() : null,
+    );
+    assert.match(later.result.blocked[0].reason, /^a reviewer failed in the last of 3 round/);
+    assert.match(later.result.blocked[0].action, /a reviewer agent failed\. Fix that/);
+  });
+
+  it('ends interrupted when the budget runs out at any fix or later review', async () => {
+    // Low risk: implement, review, fix, review, fix, review. Two calls stay reserved for the merge
+    // and a block record.
+    for (const [maxAgentCalls, where] of /** @type {const} */ ([
+      [4, /while fixing findings/],
+      [5, /during review/],
+      [6, /while fixing findings/],
+      [7, /during review/],
+    ])) {
+      const { result, calls } = await run(
+        { issues: [issue(1, { risk: 'low' })], maxAgentCalls },
+        (c) => (c.kind === 'review' ? blocks() : undefined),
+      );
+      assert.equal(result.status, 'interrupted');
+      assert.match(result.unfinished[0].reason, where);
+      assert.equal(result.unfinished[0].pr, 101);
+      assert.equal(calls.length, maxAgentCalls - 2);
+    }
   });
 
   it('retries a red CI and merges once it is green', async () => {

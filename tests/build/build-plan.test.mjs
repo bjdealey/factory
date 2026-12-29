@@ -87,7 +87,8 @@ describe('build-plan assess', () => {
       blocked: [],
       maxAgentCalls: 160,
       maxParallel: 6,
-      reviewRounds: 2,
+      reviewRounds: 3,
+      fixRounds: 2,
       fixAttempts: 3,
       now: '2026-12-16T10:00:00Z',
     });

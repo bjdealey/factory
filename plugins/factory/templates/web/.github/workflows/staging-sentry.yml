@@ -1,0 +1,28 @@
+name: staging-sentry
+run-name: staging-sentry ${{ inputs.sha }}
+
+# Sends one test error from staging and passes only if Sentry has it, with the right release and
+# environment. /factory:verify starts it once staging runs the commit. It never runs on a push:
+# Railway deploys a develop commit only after its checks, so a check that waits for the deploy
+# would wait forever.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full commit staging runs
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/staging-sentry-run.yml
+    with:
+      sha: ${{ inputs.sha }}
+    # The log of a public repo is public, and prints variables but masks secrets. So the staging
+    # address, a variable, goes to the job that uses it as a secret.
+    secrets:
+      SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}
+      STAGING_URL: ${{ vars.STAGING_URL }}

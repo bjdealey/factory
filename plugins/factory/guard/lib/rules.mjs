@@ -221,6 +221,29 @@ function normPath(path) {
     .toLowerCase();
 }
 
+/** A railway.app host in a regular expression, `\.railway\.app`. */
+const RAILWAY_HOST = /(?<!\\)\\+\.railway\\+\.app(?![\w-])/gi;
+/**
+ * Starts as a path does, not as a pattern: a drive, home, a variable, a root, `./` or `../`. A
+ * slash or backslash is a root only before a name: not in `/\.up`, `//[a-z]`, `\S+` or `\b(`.
+ */
+const ROOTED = /^(?:[a-z]:|~|[$%]|\/[\w~-]|\.{1,2}[\\/]|\\+(?![bdsw][+*?{[(\\])[^.\\])/i;
+
+/**
+ * `path` without the railway.app hosts it searches for, whose escaped dots read as folders of a
+ * Windows path. A real path keeps them, and so does one that may climb out again (`..`, a variable
+ * or an escape): Windows resolves `.railway\.app\..\config.json` to the CLI's sign-in, though that
+ * folder doesn't exist. A path put together from several arguments can't be told from a search, so
+ * one relative to the home folder's parent can still pass. Every step is linear: a guard that times out blocks nothing.
+ * @param {string} path
+ */
+function withoutRailwayHosts(path) {
+  const first = path.search(RAILWAY_HOST);
+  if (first < 0 || ROOTED.test(path)) return path;
+  const rest = path.slice(first).replace(RAILWAY_HOST, ' ');
+  return /[\\/]\s*(?:\.\s*[.%`]|[%`]|\.?\$[\w{(])/.test(rest) ? path : path.slice(0, first) + rest;
+}
+
 /**
  * D8: files that may hold secrets. `.env.example` is the one allowed `.env*` file.
  * @param {string} path
@@ -238,8 +261,10 @@ export function isSecretPath(path) {
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
   // The Railway CLI's own files (its sign-in is ~/.railway/config.json), but not a product's
-  // committed IaC, `.railway/railway.ts`.
-  if (/(^|\/)\.railway\/./.test(norm) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(norm)) return true;
+  // committed IaC, `.railway/railway.ts`, or a search for a host.
+  const railway = normPath(withoutRailwayHosts(path));
+  if (/(^|\/)\.railway\/./.test(railway) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(railway))
+    return true;
   if (/(^|\/)\.ssh\/id_[^/]+$/.test(norm) && !base.endsWith('.pub')) return true;
   return /^\/proc\/[^/]+\/environ$/.test(norm);
 }

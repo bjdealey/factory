@@ -1,0 +1,46 @@
+name: staging-sentry-run
+
+# The job of staging-sentry.yml, which says why it's a file of its own.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+    # Not required: the script names whichever is missing.
+    secrets:
+      SENTRY_READ_TOKEN:
+        required: false
+      STAGING_URL:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Send a test error from staging and find it in Sentry
+        shell: bash
+        env:
+          SHA: ${{ inputs.sha }}
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+          SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          # Only for an org outside the US region (https://de.sentry.io) or self-hosted Sentry.
+          SENTRY_URL: ${{ vars.SENTRY_URL }}
+        run: |
+          code=0
+          node scripts/staging-sentry.mjs --sha "$SHA" --id "$GITHUB_RUN_ID$GITHUB_RUN_ATTEMPT" || code=$?
+          # 3: only Sentry couldn't be read. The product isn't at fault, so that's a warning.
+          if [ "$code" -eq 3 ]; then exit 0; fi
+          exit "$code"

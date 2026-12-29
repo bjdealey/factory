@@ -9,7 +9,7 @@ the run is incomplete and Verify blocks rather than release unchecked.
 | -------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | `e2e`                                                          | `factory:tester` (Sonnet)     | `factory:webapp-testing`                                                                                                             | Any failure of the full Playwright suite run against staging (`E2E_BASE_URL=<staging> pnpm e2e`)                          |
 | `browser-sweep`                                                | `factory:tester` (Sonnet)     | Playwright capture by default; `agent-skills:browser-testing-with-devtools` when the repo's `.mcp.json` configures `chrome-devtools` | A console error or failed request on a key page in `spec/SPEC.md`; LCP over the `CONSTRAINTS.md` budget                   |
-| `observability`                                                | `factory:tester` (Haiku)      | `agent-skills:observability-and-instrumentation`                                                                                     | No Sentry release for the SHA; a staging test event without a readable stack trace; a new feature with no error reporting |
+| `observability`                                                | `factory:tester` (Haiku)      | `agent-skills:observability-and-instrumentation`                                                                                     | A feature in this release whose errors aren't reported                                                                    |
 | `migrations` (only when migrations changed since the last tag) | `factory:release-lead` (Opus) | `agent-skills:deprecation-and-migration`                                                                                             | A migration that isn't expand/contract, so rolling back wouldn't be safe                                                  |
 | `security-performance`                                         | `factory:release-lead` (Opus) | `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, `pnpm audit --prod`                                  | A high or critical vulnerability; a `CONSTRAINTS.md` budget exceeded                                                      |
 | `docs`                                                         | `factory:tester` (Haiku)      | `agent-skills:documentation-and-adrs`                                                                                                | README run instructions that don't work; an ADR the code contradicts                                                      |
@@ -18,9 +18,10 @@ the run is incomplete and Verify blocks rather than release unchecked.
 
 - **Blocking, `fixBy: "build"`:** a code change fixes it. It becomes a `found-in-verify` issue
   ([fix-loop.md](fix-loop.md)).
-- **Blocking, `fixBy: "you"`:** only the user can fix it: a missing Sentry project, token,
-  variable or Railway setting. Verify blocks with the finding's `fix` as the action.
-- **Warnings** never block. Every one is listed in the dossier.
+- **Blocking, `fixBy: "you"`:** only the user can fix it, such as a Railway setting.
+  Verify blocks with the finding's `fix` as the action.
+- **Warnings** never block. Every one is listed in the dossier, with those `verify-plan.mjs`
+  found before the checks started.
 - **Evidence** is what was run and seen, with links. It goes in the dossier's Evidence section.
 
 Nothing a check reports may contain a secret, personal data, or the text of a Sentry event: the

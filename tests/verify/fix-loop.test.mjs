@@ -129,9 +129,9 @@ describe('found-in-verify issues', () => {
       { body: body(2), createdAt: '2026-11-01T11:00:00Z' },
       { body: 'not a verify issue', createdAt: '2026-12-16T12:00:00Z' },
     ];
-    assert.equal(currentLoop(issues, '2026-12-16T09:00:00Z'), 2);
-    assert.equal(currentLoop(issues.slice(0, 1), '2026-12-16T09:00:00Z'), 1);
-    assert.equal(currentLoop([issues[2]], '2026-12-16T09:00:00Z'), 0);
+    assert.equal(currentLoop(issues, ['2026-12-16T09:00:00Z', null]), 2);
+    assert.equal(currentLoop(issues.slice(0, 1), ['2026-12-16T09:00:00Z', null]), 1);
+    assert.equal(currentLoop([issues[2]], ['2026-12-16T09:00:00Z', null]), 0);
   });
 });
 

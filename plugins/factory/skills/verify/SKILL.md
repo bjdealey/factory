@@ -31,8 +31,11 @@ These steps are the whole skill: don't invoke it again or search for its files. 
 
 ## 1. Decide what's next
 
-Run this **in the background** (it waits up to 30 minutes for ci on `develop` and 15 for staging
-to run it) and wait for it to finish:
+Run this **in the background** and wait for it to finish. It waits up to 30 minutes for ci on
+`develop` and 15 for staging to run it. For a web product it then checks Sentry: that it's set up,
+and, with the product's own `staging-sentry.yml`, that an error on staging reaches it (up to 15
+minutes more). Give the command a time limit of 75 minutes (`timeout: 4500000`): the default can
+stop it halfway.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/verify-plan.mjs"

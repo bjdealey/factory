@@ -3,34 +3,43 @@
 // run a pinned copy from .factory/hooks/, registered in .claude/settings.json as
 //   node "${CLAUDE_PROJECT_DIR}/.factory/hooks/quality-gate.mjs"
 // It runs `pnpm -s factory:check` (tsc, eslint, vitest on what changed) only when there is
-// work to check: changes or commits ahead of the base branch, while the ledger says build,
-// verify or operate (or, with no ledger, as in cloud runs, on a feat/fix/chore/claude branch).
+// work to check: changes, or commits that would change the base branch, while the ledger says
+// build, verify or operate (or, with no ledger, as in cloud runs, on a feat/fix/chore/claude
+// branch). A subagent is checked only in a worktree of its own: one that shares the session's
+// checkout, such as a reviewer, can't answer for what others left there, and the session's own
+// stop checks it.
 // A failure blocks the stop (exit 2) with the first 40 lines of output, so Claude keeps
 // working. After 3 blocks in a row it lets the stop through and records the block in the
-// ledger, so the workflow marks the issue blocked instead of merging it.
+// ledger, so the workflow marks the issue blocked instead of merging it. It then remembers, for
+// that branch, the tests that failed each time, and doesn't block again for those alone: CI decides.
 import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { currentBranch, factoryDir, ledgerStage, mainCheckout } from './lib/repo.mjs';
+import { stripVTControlCharacters } from 'node:util';
+import { currentBranch, factoryDir, gitDirOf, ledgerStage, mainCheckout } from './lib/repo.mjs';
 
 const STAGES = new Set(['build', 'verify', 'operate']);
 const BRANCHES = /^(feat|fix|chore|claude)\//;
 const MAX_BLOCKS = 3;
 const MAX_LINES = 40;
+/** More failing tests than this aren't a few that can't pass here, so none are remembered. */
+const MAX_REMEMBERED = 200;
 const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
 
 /**
  * @typedef {object} CheckResult
  * @property {'pass' | 'fail' | 'timeout' | 'missing'} outcome
  * @property {string} output
+ * @property {string} [streams] the same, stdout before stderr, so neither cuts into the other's lines
  */
 
 /**
@@ -38,7 +47,16 @@ const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
  * @param {string} cwd
  */
 function git(args, cwd) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  // In a partial clone git would fetch what it lacks, and the gate must not need the network. This
+  // allows no transport at all (GIT_NO_LAZY_FETCH is missing from some versions).
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none' };
+  const r = spawnSync('git', args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024, // the status of a large, very dirty tree
+    windowsHide: true,
+  });
   return r.status === 0 ? String(r.stdout).trim() : null;
 }
 
@@ -51,14 +69,40 @@ function baseRef(/** @type {string} */ cwd) {
 }
 
 /**
- * Whether there is anything to check: uncommitted changes, or commits ahead of the base.
+ * Whether a subagent stopping in `cwd` has a worktree of its own. The hook's input gives the
+ * agent's folder, and CLAUDE_PROJECT_DIR is the session's, which can be a linked worktree too.
+ * @param {string} cwd
+ */
+function hasOwnWorktree(cwd) {
+  const agent = gitDirOf(cwd);
+  // Only a linked worktree's git folder has this file.
+  if (!agent || !existsSync(join(agent.gitDir, 'commondir'))) return false;
+  const project = process.env.CLAUDE_PROJECT_DIR;
+  const session = project ? gitDirOf(project) : null;
+  if (!session) return true;
+  try {
+    return realpathSync.native(session.gitDir) !== realpathSync.native(agent.gitDir);
+  } catch {
+    return true; // the session's worktree is gone
+  }
+}
+
+/**
+ * Whether there is anything to check: uncommitted changes, or commits that would change the base.
+ * After a squash merge the branch's commits are still ahead, but merging them changes nothing.
  * @param {string} cwd
  * @param {string | null} base
  */
 function hasWork(cwd, base) {
-  if (git(['status', '--porcelain'], cwd)) return true;
+  // The option is for a git setting that hides new files.
+  const status = git(['status', '--porcelain', '--untracked-files=normal'], cwd);
+  if (status) return true;
   if (!base) return false;
-  return Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) > 0;
+  if (Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) === 0) return false;
+  if (status === null) return true; // it failed, so the tree may not be clean
+  // null for a conflict, or a git that can't do this: then there's work, as far as we know.
+  const merged = git(['merge-tree', '--write-tree', '--no-messages', base, 'HEAD'], cwd);
+  return merged === null || merged !== git(['rev-parse', `${base}^{tree}`], cwd);
 }
 
 /**
@@ -76,13 +120,14 @@ function runCheck(cwd, base, timeoutMs) {
       ? spawn('pnpm -s factory:check', { cwd, env, shell: true, windowsHide: true })
       : spawn('pnpm', ['-s', 'factory:check'], { cwd, env, detached: true });
     let output = '';
+    const streams = { stdout: '', stderr: '' };
     let finished = false;
     /** @param {CheckResult} result */
     const finish = (result) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      done(result);
+      done({ ...result, streams: `${streams.stdout}\n${streams.stderr}` });
     };
     const timer = setTimeout(() => {
       try {
@@ -94,8 +139,12 @@ function runCheck(cwd, base, timeoutMs) {
       }
       finish({ outcome: 'timeout', output });
     }, timeoutMs);
-    child.stdout?.on('data', (d) => (output += d));
-    child.stderr?.on('data', (d) => (output += d));
+    for (const name of /** @type {const} */ (['stdout', 'stderr'])) {
+      child[name]?.setEncoding('utf8').on('data', (d) => {
+        output += d;
+        streams[name] += d;
+      });
+    }
     child.on('error', (err) => {
       const missing = /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT';
       finish({ outcome: missing ? 'missing' : 'fail', output: err.message });
@@ -174,33 +223,113 @@ function findLedgerBin(env = process.env) {
 }
 
 /**
- * @param {string} file
- * @returns {Record<string, { blocks: number, at: string }>}
+ * The failing tests' names, "<file> > <test>", from factory:check's output. null when anything
+ * else failed, or may have: Vitest's count must match, so nothing it failed on goes unnamed.
+ * @param {string} output
+ * @returns {string[] | null}
  */
-function readState(file) {
-  try {
-    const state = JSON.parse(readFileSync(file, 'utf8'));
-    return state &&
-      typeof state === 'object' &&
-      state.sessions &&
-      typeof state.sessions === 'object'
-      ? state.sessions
-      : {};
-  } catch {
-    return {};
+function failedTests(output) {
+  const text = stripVTControlCharacters(output).replace(/\r\n/g, '\n');
+  const steps = [...text.matchAll(/^factory:check: (\w+) failed$/gm)].map((m) => m[1]);
+  if (steps.length !== 1 || steps[0] !== 'test') return null;
+  // Vitest heads each kind of failure with a banner: failed suites, unhandled errors and so on.
+  if (/^⎯+ (?!Failed Tests \d+ ⎯)\S/m.test(text)) return null;
+  if (
+    /^[ \t]+Errors[ \t]+\d+ error|^ERROR: (?:Coverage for|Uncovered) |^error during close/m.test(
+      text,
+    )
+  )
+    return null;
+  const totals = [...text.matchAll(/^[ \t]+Tests[ \t]+(\d+) failed\b/gm)];
+  /** @type {Set<string>} */
+  const names = new Set();
+  // " FAIL  <file> > <test>", with "|project| " or, in colour, " project  " before the file.
+  for (const m of text.matchAll(/^ FAIL {2}(?:\|[^|\n]*\| | \S.*? {2})?(\S.*)$/gm)) {
+    const [file, ...test] = m[1].split(' > ');
+    if (!test.length) return null;
+    const title = test
+      .join(' > ')
+      .replace(/ \((?:initial run|\d+\w\w (?:retry|repeat)|\d+ times)\b[^()]*\)$/, '');
+    names.add(`${file.replaceAll('\\', '/')} > ${title.trimEnd()}`);
   }
+  return totals.length === 1 &&
+    names.size > 0 &&
+    names.size <= MAX_REMEMBERED &&
+    Number(totals[0][1]) === names.size
+    ? [...names]
+    : null;
 }
 
 /**
- * @param {string} file
- * @param {Record<string, { blocks: number, at: string }>} sessions
+ * Whether two names are one test: one of them may end in how long it took. Two different timings
+ * don't match, because they can be part of the titles ("waits 5ms", "waits 10ms").
+ * @param {string} a
+ * @param {string} b
  */
-function writeState(file, sessions) {
-  const recent = Object.entries(sessions)
-    .sort((a, b) => b[1].at.localeCompare(a[1].at))
-    .slice(0, 20);
+function sameTest(a, b) {
+  const bare = (/** @type {string} */ name) => name.replace(/ \d+(\.\d+)?m?s$/, '');
+  return a === b || bare(a) === b || a === bare(b);
+}
+
+/** @param {string[]} tests */
+const nameSome = (tests) =>
+  tests.slice(0, 10).join('; ') + (tests.length > 10 ? `; and ${tests.length - 10} more` : '');
+
+/**
+ * `tests` are the ones that failed at every block of this run of attempts.
+ * @typedef {{ blocks: number, at: string, tests?: string[] }} Session
+ *
+ * `givenUp` holds, by branch, the tests the gate let through after 3 blocks (docs/adr/0002 in the
+ * factory's repo).
+ * @typedef {{ sessions: Record<string, Session>, givenUp: Record<string, { failures: string[], at: string }> }} State
+ */
+
+/** The 20 newest usable entries. @param {any} entries */
+const newest = (entries) =>
+  Object.fromEntries(
+    Object.entries(entries && typeof entries === 'object' ? entries : {})
+      .filter(([, entry]) => typeof entry?.at === 'string')
+      .sort((a, b) => b[1].at.localeCompare(a[1].at))
+      .slice(0, 20),
+  );
+
+/**
+ * @param {string} file
+ * @returns {State}
+ */
+function readState(file) {
+  /** @type {any} */
+  let state = null;
+  try {
+    state = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    // None yet, or damaged: start again.
+  }
+  // A wrong type must not crash the gate: exit 1 would let the stop through.
+  const names = (/** @type {unknown} */ list) =>
+    Array.isArray(list) ? list.filter((name) => typeof name === 'string') : [];
+  const sessions = newest(state?.sessions);
+  for (const session of Object.values(sessions)) {
+    if (!Number.isInteger(session.blocks) || session.blocks < 0) session.blocks = 0;
+    session.tests = names(session.tests);
+  }
+  const givenUp = newest(state?.givenUp);
+  for (const set of Object.values(givenUp)) set.failures = names(set.failures);
+  return { sessions, givenUp };
+}
+
+/**
+ * Changes the state as it is now. Every worktree shares the file, and a check takes minutes, so
+ * what was read before the check may be out of date.
+ * @param {string} file
+ * @param {(state: State) => void} change
+ */
+function updateState(file, change) {
+  const state = readState(file);
+  change(state);
+  const kept = { sessions: newest(state.sessions), givenUp: newest(state.givenUp) };
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ sessions: Object.fromEntries(recent) }, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify(kept, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
@@ -216,6 +345,7 @@ async function main() {
     (typeof input.cwd === 'string' && input.cwd) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const root = mainCheckout(cwd);
   if (!root) return;
+  if (input.hook_event_name === 'SubagentStop' && !hasOwnWorktree(cwd)) return;
   const stage = ledgerStage(cwd);
   const branch = currentBranch(cwd) ?? '';
   if (stage !== null ? !STAGES.has(stage) : !BRANCHES.test(branch)) return;
@@ -225,21 +355,36 @@ async function main() {
   const dir = factoryDir(cwd) ?? join(root, '.factory');
   mkdirSync(dir, { recursive: true });
   const stateFile = join(dir, 'quality-gate.json');
-  const sessions = readState(stateFile);
   const key = `${input.session_id ?? 'unknown'}:${input.agent_id ?? 'main'}`;
   const now = process.env.FACTORY_NOW || new Date().toISOString();
   // A stop that doesn't follow one of our blocks starts a new run of attempts.
-  const previous = input.stop_hook_active === true ? (sessions[key]?.blocks ?? 0) : 0;
+  const session = readState(stateFile).sessions[key];
+  const previous = (input.stop_hook_active === true && session?.blocks) || 0;
 
   const timeout = Number(process.env.FACTORY_CHECK_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
   const result = await runCheck(cwd, base, timeout);
   if (result.outcome === 'pass') {
-    if (sessions[key]) {
-      delete sessions[key];
-      writeState(stateFile, sessions);
+    const state = readState(stateFile);
+    if (state.sessions[key] || state.givenUp[branch]) {
+      updateState(stateFile, ({ sessions, givenUp }) => {
+        delete sessions[key];
+        delete givenUp[branch];
+      });
     }
     return;
   }
+
+  // On a detached HEAD there's no branch to remember them for.
+  const tests = (branch && result.outcome === 'fail' && failedTests(result.streams ?? '')) || [];
+  const known = readState(stateFile).givenUp[branch]?.failures ?? [];
+  if (tests.length && tests.every((test) => known.some((k) => sameTest(k, test)))) {
+    if (session) updateState(stateFile, ({ sessions }) => delete sessions[key]);
+    const message = `Quality gate: only tests it already gave up on still fail on ${branch}, so the stop is allowed and CI decides: ${nameSome(tests)}`;
+    process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
+    return;
+  }
+  const before = previous > 0 ? (session?.tests ?? []) : tests;
+  const still = tests.filter((test) => before.some((b) => sameTest(b, test)));
 
   const minutes = Math.round(timeout / 60000);
   const reason =
@@ -251,8 +396,13 @@ async function main() {
   const detail = firstLines(result.output);
 
   if (previous >= MAX_BLOCKS) {
-    delete sessions[key];
-    writeState(stateFile, sessions);
+    updateState(stateFile, ({ sessions, givenUp }) => {
+      delete sessions[key];
+      if (!still.length) return;
+      const failures = givenUp[branch]?.failures ?? [];
+      const added = still.filter((test) => !failures.some((f) => sameTest(f, test)));
+      givenUp[branch] = { failures: [...failures, ...added], at: now };
+    });
     const issue = /^(?:feat|fix|chore|claude)\/(\d+)/.exec(branch)?.[1];
     const why = `quality gate failed ${MAX_BLOCKS}x: ${result.outcome === 'fail' ? summary(result.output) : result.outcome}`;
     const ledgerBin = stage !== null ? findLedgerBin() : null;
@@ -268,8 +418,9 @@ async function main() {
     return;
   }
 
-  sessions[key] = { blocks: previous + 1, at: now };
-  writeState(stateFile, sessions);
+  updateState(stateFile, ({ sessions }) => {
+    sessions[key] = { blocks: previous + 1, at: now, tests: still };
+  });
   process.stderr.write(`${reason}${detail ? `\n${detail}` : ''}\n`);
   process.exitCode = 2;
 }

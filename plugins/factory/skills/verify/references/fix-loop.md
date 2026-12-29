@@ -15,8 +15,9 @@ again. `bin/fix-loop.mjs` makes every decision; the skill only follows it.
    issues (they're the only ready ones), then hands back to `/factory:verify`.
 3. Verify runs every check again on the new `develop` HEAD.
 
-**At most 2 loops.** The loop number is read back from the markers on issues created since
-Gate 1, so a closed session doesn't reset it. If checks still block after loop 2, the stage
+**At most 2 loops for each release.** The loop number is read back from the markers on issues
+created since Gate 1 or the previous release, whichever is later, so a closed session doesn't
+reset it and an earlier release's loops don't count. If checks still block after loop 2, the stage
 becomes `blocked`, with the first remaining finding as the reason and its issues listed.
 
 A finding with `fixBy: "you"` blocks at once, with its `fix` as the action; any build-fixable
