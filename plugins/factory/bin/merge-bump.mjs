@@ -9,7 +9,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GitHubUnavailableError, ghJson, ghRun, ghStatus } from './lib/gh.mjs';
+import { GitHubUnavailableError, ghJson, ghStatus } from './lib/gh.mjs';
+import { MergeUnknownError, mergeIntoDevelop } from './lib/merge.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 
 const USAGE = `usage: node merge-bump.mjs --result <verify-result.json> [--timeout <minutes>] [--interval <seconds>]
@@ -181,10 +182,14 @@ export function main(argv) {
             `no version bump PR was opened, and develop carries ${onDevelop || 'no version'}, not ${version}`,
           );
     }
-    let view = readPr(pr, repo);
-    if (view.state === 'MERGED') return done(true, `PR #${pr} is already merged into develop`);
+    const view = readPr(pr, repo);
+    if (view.state === 'MERGED') {
+      return view.baseRefName === 'develop'
+        ? done(true, `PR #${pr} is already merged into develop`)
+        : done(false, `PR #${pr} was merged into ${view.baseRefName}, not develop`);
+    }
     if (view.state !== 'OPEN') return done(false, `PR #${pr} is ${view.state.toLowerCase()}`);
-    let problems = bumpProblems(view, version);
+    const problems = bumpProblems(view, version);
     if (problems.length) {
       return done(false, `PR #${pr} isn't only a version bump: ${problems.join('; ')}`);
     }
@@ -200,35 +205,24 @@ export function main(argv) {
       sleepSync(interval * 1000);
     }
 
-    // Check again what is merged: the head may have moved while the checks ran.
-    view = readPr(pr, repo);
-    problems =
-      view.state === 'OPEN' ? bumpProblems(view, version) : [`it is ${view.state.toLowerCase()}`];
-    if (problems.length) {
-      return done(false, `PR #${pr} isn't only a version bump: ${problems.join('; ')}`);
-    }
+    // This checks the PR again, for what it changes too: it may have moved while the checks ran.
+    let result;
     try {
-      ghRun([
-        'pr',
-        'merge',
-        String(pr),
-        '--repo',
+      result = mergeIntoDevelop({
         repo,
-        '--squash',
-        '--match-head-commit',
-        view.headRefOid,
-        '--subject',
-        `chore: bump version to ${version} (#${pr})`,
-      ]);
+        pr,
+        subject: `chore: bump version to ${version} (#${pr})`,
+        inspect: () => {
+          const more = bumpProblems(readPr(pr, repo), version);
+          return more.length ? `it isn't only a version bump: ${more.join('; ')}` : '';
+        },
+      });
     } catch (err) {
-      return done(false, `PR #${pr} didn't merge: ${/** @type {Error} */ (err).message}`);
+      if (!(err instanceof GitHubUnavailableError)) throw err;
+      const how = err instanceof MergeUnknownError ? 'may have merged' : "didn't merge";
+      return done(false, `PR #${pr} ${how}: ${err.message}`);
     }
-    // Best effort: a repo may delete merged branches itself.
-    try {
-      ghRun(['api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${view.headRefName}`]);
-    } catch {
-      // Already gone.
-    }
+    if (!result.merged) return done(false, `PR #${pr} didn't merge: ${result.reason}`);
     return done(true, `merged PR #${pr} into develop`);
   } catch (err) {
     if (!(err instanceof GitHubUnavailableError)) throw err;

@@ -462,43 +462,60 @@ function bucket(state) {
   return 'pending';
 }
 
-/**
- * The check runs and commit statuses on a PR's head, the newest of each name from one workflow and
- * event, or from one app.
- * @param {Get} get @param {string} base @param {number} number
- */
+/** @param {Get} get @param {string} base @param {number} number */
 function checksOf(get, base, number) {
   const { head } = get(`${base}/pulls/${number}`);
-  const commit = `${base}/commits/${head.sha}`;
+  const checks = checksAt(get, base, head.sha);
+  if (checks.length === 0) {
+    throw Object.assign(new Error('no checks'), {
+      stderr: `no checks reported on the '${head.ref}' branch`,
+    });
+  }
+  return checks;
+}
+
+/**
+ * The check runs and commit statuses on a commit. When a workflow ran twice for one event, or an
+ * app checked twice, only its newest round counts.
+ * @param {Get} get @param {string} base  repos/<owner>/<name> @param {string} sha
+ * @returns {any[]}
+ */
+export function checksAt(get, base, sha) {
+  const commit = `${base}/commits/${sha}`;
   const runs = counted(get, `${commit}/check-runs`, 'check_runs');
   const none = runs.length === 0;
   const suites = new Map(
-    (none ? [] : counted(get, `${base}/actions/runs?head_sha=${head.sha}`, 'workflow_runs')).map(
-      (w) => [w.check_suite_id, w],
-    ),
+    (none ? [] : counted(get, `${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')).map((w) => [
+      w.check_suite_id,
+      w,
+    ]),
   );
   // A run's own name is its title when the workflow sets run-name, so take the workflow's.
   const names = new Map(
     (none ? [] : counted(get, `${base}/actions/workflows`, 'workflows')).map((w) => [w.id, w.name]),
   );
-  /** @type {Map<string, any>} */
-  const newest = new Map();
-  for (const run of runs) {
+  const checks = runs.map((run) => {
     const from = suites.get(run.check_suite?.id);
-    const check = {
+    return {
       name: run.name,
-      state: (run.status === 'completed' ? run.conclusion : run.status).toUpperCase(),
+      state: (run.status === 'completed'
+        ? (run.conclusion ?? 'unknown')
+        : run.status
+      ).toUpperCase(),
       link: run.details_url || run.html_url,
       workflow: from ? (names.get(from.workflow_id) ?? from.path) : '',
       event: from?.event ?? '',
       description: run.output?.title ?? '',
       startedAt: run.started_at,
       completedAt: run.completed_at,
-      id: run.id,
+      suite: run.check_suite?.id ?? 0,
+      source: `${from ? `${from.workflow_id}/${from.event}` : `app ${run.app?.id}`}/${run.name}`,
     };
-    const source = from ? `${from.workflow_id}/${from.event}` : `app ${run.app?.id}`;
-    const key = `${source}/${check.name}`;
-    if (!(newest.get(key)?.id > check.id)) newest.set(key, check);
+  });
+  /** @type {Map<string, number>} */
+  const newest = new Map();
+  for (const { source, suite } of checks) {
+    newest.set(source, Math.max(suite, newest.get(source) ?? 0));
   }
   // This list holds the newest status of each context.
   const statuses = counted(get, `${commit}/status`, 'statuses').map((s) => ({
@@ -511,13 +528,7 @@ function checksOf(get, base, number) {
     startedAt: s.created_at,
     completedAt: null,
   }));
-  const checks = [...newest.values(), ...statuses];
-  if (checks.length === 0) {
-    throw Object.assign(new Error('no checks'), {
-      stderr: `no checks reported on the '${head.ref}' branch`,
-    });
-  }
-  return checks;
+  return [...checks.filter((c) => c.suite === newest.get(c.source)), ...statuses];
 }
 
 // ---- Commands

@@ -3,8 +3,8 @@
 // answers.json (recorded from GitHub, names replaced), a page at a time as REST does, and refuses
 // the GraphQL commands as the session's proxy does. FACTORY_GH_ANSWERS names a JSON file of
 // answers that replace or add to the recorded ones; `{"status": 403, "body": …}` is a failure.
-// A write is answered only if named there, as `POST /issues`. A key ending in `@2` answers the
-// second and later calls to that path. Each call is logged to FACTORY_GH_LOG if set, with its stdin
+// A write is answered only if named there, as `POST /issues`. A key ending in `@2` answers
+// the second and later calls to that path, `@3` the third, and so on. `pr diff` is the text of one. Each call is logged to FACTORY_GH_LOG if set, with its stdin
 // after a tab when it had some.
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -23,6 +23,16 @@ const fail = (message) => {
   process.exit(1);
 };
 
+/** @param {string | URL} file */
+const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+const answers = {
+  ...read(new URL('answers.json', import.meta.url)),
+  ...(process.env.FACTORY_GH_ANSWERS ? read(process.env.FACTORY_GH_ANSWERS) : {}),
+};
+if (args[0] === 'pr' && args[1] === 'diff' && typeof answers['pr diff'] === 'string') {
+  process.stdout.write(answers['pr diff']);
+  process.exit(0);
+}
 if (args[0] === 'run' || args.slice(0, 2).join(' ') === 'pr diff') {
   process.stdout.write(`real gh: ${args.join(' ')}\n`);
   process.exit(0);
@@ -30,18 +40,12 @@ if (args[0] === 'run' || args.slice(0, 2).join(' ') === 'pr diff') {
 if (args[0] !== 'api')
   fail('GraphQL: HTTP 403: GitHub GraphQL is not available from Claude Code sessions');
 
-/** @param {string | URL} file */
-const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const answers = {
-  ...read(new URL('answers.json', import.meta.url)),
-  ...(process.env.FACTORY_GH_ANSWERS ? read(process.env.FACTORY_GH_ANSWERS) : {}),
-};
 const method = args[1] === '-X' ? args[2] : 'GET';
 const url = new URL(args[1] === '-X' ? args[3] : args[1], 'https://api.github.com/');
 const path = `${method === 'GET' ? '' : `${method} `}${url.pathname.replace('/repos/octo/todo-app', '')}`;
 const page = Number(url.searchParams.get('page') ?? 1);
-const answer =
-  (before > 0 ? answers[`${path}@2`] : undefined) ?? answers[`${path}#${page}`] ?? answers[path];
+let answer = answers[`${path}#${page}`] ?? answers[path];
+for (let call = 2; call <= before + 1; call += 1) answer = answers[`${path}@${call}`] ?? answer;
 if (answer?.status && answer.body) {
   process.stdout.write(JSON.stringify(answer.body));
   fail(`gh: ${answer.body.message} (HTTP ${answer.status})`);

@@ -217,10 +217,36 @@ describe('the shapes gh prints', () => {
     assert.deepEqual(bucketOf([{ ...run, conclusion: 'timed_out' }]), ['fail']);
     assert.deepEqual(bucketOf([{ ...run, conclusion: 'skipped' }]), ['skipping']);
     assert.deepEqual(bucketOf([{ ...run, conclusion: 'cancelled' }]), ['cancel']);
-    // A re-run of the same check replaces the failed one, in either order.
+    // A workflow that ran again for the same event replaces its first run, in either order. Two
+    // jobs with one name in the same run both count.
+    const suiteOf = run.check_suite.id;
     const failed = { ...run, id: run.id - 1, conclusion: 'failure' };
-    assert.deepEqual(bucketOf([failed, run]), ['pass']);
-    assert.deepEqual(bucketOf([run, failed]), ['pass']);
+    const earlier = { ...failed, check_suite: { id: suiteOf - 1 } };
+    const twoRuns = {
+      total_count: 2,
+      workflow_runs: [suiteOf, suiteOf - 1].map((check_suite_id) => ({
+        ...{ id: check_suite_id, check_suite_id, name: 'ci', event: 'push', workflow_id: 1 },
+        path: 'ci.yml',
+      })),
+    };
+    for (const [runs, expected] of /** @type {[object[], string[]][]} */ ([
+      [[earlier, run], ['pass']],
+      [[run, earlier], ['pass']],
+      [
+        [run, failed],
+        ['pass', 'fail'],
+      ],
+    ])) {
+      const gh = cloud({
+        '/actions/runs': twoRuns,
+        [`/commits/${sha}/check-runs`]: { total_count: runs.length, check_runs: runs },
+      });
+      const list = gh.json('pr', 'checks', '65', ...REPO, '--json', 'bucket');
+      assert.deepEqual(
+        list.map((/** @type {any} */ c) => c.bucket),
+        expected,
+      );
+    }
     // Two workflows whose runs share a title (run-name) and a job name stay apart.
     const suite = recorded['/actions/runs'].workflow_runs.find(
       (/** @type {any} */ w) => w.check_suite_id === run.check_suite.id,

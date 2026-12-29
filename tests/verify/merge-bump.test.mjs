@@ -107,7 +107,7 @@ describe('merge-bump.mjs', () => {
     };
   };
   /** @param {any[][]} calls */
-  const merges = (calls) => calls.filter((c) => c[0] === 'pr' && c[1] === 'merge');
+  const merges = (calls) => calls.filter((c) => c.includes('PUT'));
 
   it('waits for the checks, then squash-merges at the checked head with a chore subject', () => {
     const { status, json, calls } = run({
@@ -123,16 +123,12 @@ describe('merge-bump.mjs', () => {
     });
     assert.deepEqual(merges(calls), [
       [
-        'pr',
-        'merge',
-        '40',
-        '--repo',
-        'o/r',
-        '--squash',
-        '--match-head-commit',
-        'abc123',
-        '--subject',
-        'chore: bump version to 0.1.0 (#40)',
+        ...['api', '-X', 'PUT', 'repos/o/r/pulls/40/merge', '--input', '-'],
+        {
+          merge_method: 'squash',
+          sha: 'abc123',
+          commit_title: 'chore: bump version to 0.1.0 (#40)',
+        },
       ],
     ]);
     assert.ok(

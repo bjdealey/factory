@@ -317,8 +317,6 @@ describe('the rest of bin/ in a cloud session', () => {
 
   test('every GitHub command in bin/ has a cloud form, with its flags and fields', () => {
     const NEEDS_COMPUTER = ['new-repo.mjs: repo create', 'new-repo.mjs: label create'];
-    // Goes with merge-pr.mjs, the next issue.
-    const NOT_YET = ['merge-bump.mjs: pr merge'];
     // Commands built elsewhere than in the call: what they are, checked by hand.
     /** @type {Record<string, string[][]>} */
     const BUILT = {
@@ -374,7 +372,7 @@ describe('the rest of bin/ in a cloud session', () => {
             if (NEEDS_COMPUTER.includes(label)) {
               assert.match(String(err), /needs your own computer/);
               computer.push(label);
-            } else if (!NOT_YET.includes(label)) {
+            } else {
               assert.ok(!(err instanceof UnsupportedGhError), `${label}: ${err}`);
             }
           }
