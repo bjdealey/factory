@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
+import { checkStaging } from '../../plugins/factory/templates/web/scripts/staging-sentry.mjs';
 
 const WEB = join(TEMPLATES_DIR, 'web');
 const SCRIPT = join(WEB, 'scripts', 'staging-sentry.mjs');
@@ -36,13 +37,18 @@ const state = {
   /** Reads of Sentry that find nothing before `pages` counts. */
   late: 0,
   sentry: 200,
+  /** Good answers before `sentry` applies. */
+  good: 0,
+  slowMs: 0,
+  next: '',
 };
-/** @type {{ staging: string[], sentry: string[], auth: string[] }} */
-const seen = { staging: [], sentry: [], auth: [] };
+/** @type {{ staging: string[], sentry: string[], auth: string[], elsewhere: string[] }} */
+const seen = { staging: [], sentry: [], auth: [], elsewhere: [] };
 /** @type {import('node:http').Server[]} */
 const servers = [];
 let staging = '';
 let sentry = '';
+let elsewhere = '';
 
 /** @param {import('node:http').RequestListener} listener */
 async function listen(listener) {
@@ -75,19 +81,34 @@ before(async () => {
     const waiting = state.late > 0;
     if (waiting) state.late -= 1;
     const next = page + 1 < state.pages.length && !waiting;
-    res.writeHead(state.sentry, {
+    const status = state.good > 0 ? 200 : state.sentry;
+    state.good -= 1;
+    res.writeHead(status, {
       'content-type': 'application/json',
-      link: `<${sentry}${url.pathname}?cursor=${page + 1}>; rel="next"; results="${next}"; cursor="${page + 1}"`,
+      link: `<${state.next || sentry}${url.pathname}?cursor=${page + 1}>; rel="next"; results="${next}"; cursor="${page + 1}"`,
     });
-    res.end(JSON.stringify(waiting ? [] : state.pages[page]));
+    setTimeout(() => res.end(JSON.stringify(waiting ? [] : state.pages[page])), state.slowMs);
+  });
+  elsewhere = await listen((req, res) => {
+    seen.elsewhere.push(req.url ?? '');
+    res.end('[]');
   });
 });
 
 after(() => servers.forEach((server) => server.close()));
 
 beforeEach(() => {
-  Object.assign(state, { sha: SHA, post: [202], pages: [[event('42')]], late: 0, sentry: 200 });
-  Object.assign(seen, { staging: [], sentry: [], auth: [] });
+  Object.assign(state, {
+    sha: SHA,
+    post: [202],
+    pages: [[event('42')]],
+    late: 0,
+    sentry: 200,
+    good: 0,
+    slowMs: 0,
+    next: '',
+  });
+  Object.assign(seen, { staging: [], sentry: [], auth: [], elsewhere: [] });
 });
 
 /**
@@ -139,6 +160,44 @@ describe('staging-sentry.mjs', () => {
     state.pages = [[event('420'), event('142')]];
     const { code, out } = await check();
     assert.equal(code, 1);
+    assert.match(out, /didn't arrive/);
+  });
+
+  it('never follows a next page to another host, which would get the token', async () => {
+    state.pages = [[], []];
+    state.next = elsewhere;
+    assert.equal((await check()).code, 1);
+    assert.ok(seen.sentry.length > 0);
+    assert.deepEqual(seen.elsewhere, []);
+  });
+
+  it('stops at its deadline, even with slow pages left to read', async () => {
+    state.pages = [[], [], [], [], []];
+    state.slowMs = 600;
+    const options = {
+      sha: SHA,
+      id: '42',
+      stagingUrl: staging,
+      sentryUrl: sentry,
+      org: 'acme',
+      project: 'web',
+      token: TOKEN,
+      timeoutMs: 1000,
+      intervalMs: 50,
+    };
+    const start = Date.now();
+    const { code } = await checkStaging(options);
+    const ms = Date.now() - start;
+    assert.notEqual(code, 0);
+    assert.ok(ms < 1500, `took ${ms} ms; reading every page takes 3000`);
+  });
+
+  it("reports a missing event even if Sentry's last answer was an error", async () => {
+    state.pages = [[]];
+    state.good = 2;
+    state.sentry = 503;
+    const { code, out } = await check();
+    assert.equal(code, 1, out);
     assert.match(out, /didn't arrive/);
   });
 

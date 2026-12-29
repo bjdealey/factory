@@ -57,9 +57,17 @@ const unreadable = (detail) => ({
   detail: `Sentry can't be read, so the test error wasn't checked: ${detail}`,
 });
 
-/** @param {string | URL} url @param {RequestInit} [init] @returns {Promise<Response | null>} */
-const get = (url, init = {}) =>
-  fetch(url, { ...init, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+/**
+ * A request that gives up after 10 seconds, or at the deadline if that's sooner.
+ * @param {string | URL} url
+ * @param {number} deadline
+ * @param {RequestInit} [init]
+ * @returns {Promise<Response | null>}
+ */
+const request = (url, deadline, init = {}) => {
+  const left = Math.min(10_000, Math.max(1, deadline - Date.now()));
+  return fetch(url, { ...init, signal: AbortSignal.timeout(left) }).catch(() => null);
+};
 
 /**
  * The next page from a Link header, only on the same origin: the token must not go elsewhere.
@@ -80,15 +88,16 @@ function nextPage(header, origin) {
 /**
  * One look for the test error in Sentry: the event, null if it isn't there yet, or an outcome.
  * @param {Options} options
+ * @param {number} deadline
  * @returns {Promise<{ event: SentryEvent | null } | { outcome: Outcome, final: boolean }>}
  */
-async function findEvent({ id, sentryUrl, org, project, token }) {
+async function findEvent({ id, sentryUrl, org, project, token }, deadline) {
   const mine = new RegExp(`factory staging check ${id}(?!\\d)`);
   const path = `/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/events/`;
   /** @type {string | null} */
   let url = `${sentryUrl}${path}?statsPeriod=1h`;
-  for (let page = 0; url && page < MAX_PAGES; page += 1) {
-    const res = await get(url, { headers: { Authorization: `Bearer ${token}` } });
+  for (let page = 0; url && page < MAX_PAGES && (page === 0 || Date.now() < deadline); page += 1) {
+    const res = await request(url, deadline, { headers: { Authorization: `Bearer ${token}` } });
     if (!res) return { outcome: unreadable('no answer from its API.'), final: false };
     if (res.status === 401 || res.status === 403) {
       const detail = `it answered ${res.status}. Check that SENTRY_READ_TOKEN is current and has project:read.`;
@@ -118,7 +127,7 @@ export async function checkStaging(options) {
   const { sha, id, stagingUrl, timeoutMs, intervalMs } = options;
   const deadline = Date.now() + timeoutMs;
 
-  const health = await get(new URL('/healthz', stagingUrl));
+  const health = await request(new URL('/healthz', stagingUrl), deadline);
   if (!health) return failed("Staging can't be reached.");
   const body = await health.json().catch(() => null);
   if (!health.ok || body?.sha !== sha) {
@@ -126,7 +135,9 @@ export async function checkStaging(options) {
   }
 
   for (;;) {
-    const res = await get(new URL(`/api/debug-sentry?id=${id}`, stagingUrl), { method: 'POST' });
+    const res = await request(new URL(`/api/debug-sentry?id=${id}`, stagingUrl), deadline, {
+      method: 'POST',
+    });
     if (!res) return failed("Staging can't be reached.");
     if (res.status === 202) break;
     if (res.status === 404) {
@@ -141,8 +152,11 @@ export async function checkStaging(options) {
     await sleep(intervalMs);
   }
 
+  // One good look says Sentry can be read, so a later hiccup doesn't excuse a missing event.
+  let read = false;
   for (;;) {
-    const look = await findEvent(options);
+    const look = await findEvent(options, deadline);
+    if ('event' in look) read = true;
     if ('event' in look && look.event) {
       const tags = new Map((look.event.tags ?? []).map((tag) => [tag.key, tag.value]));
       const wrong = [
@@ -161,7 +175,7 @@ export async function checkStaging(options) {
     }
     if ('outcome' in look && look.final) return look.outcome;
     if (Date.now() + intervalMs > deadline) {
-      if ('outcome' in look) return look.outcome;
+      if ('outcome' in look && !read) return look.outcome;
       return failed(
         `The test error didn't arrive in Sentry in ${Math.round(timeoutMs / 1000)} seconds: check the DSN in sentry.config.json and the project's quota.`,
       );
