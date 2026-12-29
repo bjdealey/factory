@@ -100,6 +100,11 @@ export function restGh(args, context) {
     return command.text({ get, send, base, words, options, name, cwd, input });
   }
 
+  if (!options.json && command.plain) {
+    return command.plain(command.read?.({ get, base, words, options, fields: [] }), {
+      ...{ get, base, options },
+    });
+  }
   const fields = options.json?.flatMap((f) => f.split(',')).filter(Boolean) ?? [];
   if (fields.length === 0) throw unsupported(`\`gh ${name}\` without --json`);
   for (const field of fields) {
@@ -451,6 +456,54 @@ function withClosingPrs(issues, fields, get, base) {
   return issues.map((issue) => ({ ...issue, closedBy: closers.get(issue.number) ?? [] }));
 }
 
+// ---- What gh prints without --json, when its output isn't a terminal
+
+/** @param {(string | number)[][]} rows */
+const lines = (rows) => rows.map((row) => `${row.join('\t')}\n`).join('');
+
+/** @param {any} raw */
+const labelNames = (raw) => raw.labels.map((/** @type {any} */ l) => l.name).join(', ');
+
+/** @param {any} pr */
+const shownState = (pr) => (pr.draft && pr.state === 'open' ? 'DRAFT' : prState(pr));
+
+/**
+ * One issue or PR, or with --comments only what was said on it.
+ * @param {any} item @param {Pick<Call, 'get' | 'base' | 'options'>} call
+ */
+function viewText(item, { get, base, options }) {
+  if (options.comments) {
+    return comments
+      .comments(item, { get, base })
+      .map(
+        (/** @type {any} */ c) =>
+          `${lines([
+            ['author:', c.author.login],
+            ['association:', c.authorAssociation.toLowerCase()],
+          ])}--\n${c.body}\n--\n`,
+      )
+      .join('');
+  }
+  const pr = item.head !== undefined;
+  return `${lines([
+    ['title:', item.title],
+    ['state:', pr ? shownState(item) : item.state.toUpperCase()],
+    ['author:', author(item.user).login],
+    ['labels:', labelNames(item)],
+    ...(pr ? [] : [['comments:', item.comments]]),
+    ['assignees:', item.assignees.map((/** @type {any} */ a) => a.login).join(', ')],
+    ['milestone:', item.milestone?.title ?? ''],
+    ['number:', item.number],
+    ...(pr
+      ? [
+          ['url:', item.html_url],
+          ['additions:', item.additions],
+          ['deletions:', item.deletions],
+        ]
+      : []),
+  ])}--\n${item.body ?? ''}\n`;
+}
+
 // ---- A PR's checks
 
 /** gh's own grouping of check states. @param {string} state */
@@ -573,6 +626,8 @@ export function checksAt(get, base, sha, { every = false } = {}) {
  * @property {number} [words]
  * @property {Record<string, Field>} [fields]
  * @property {(call: Call) => any} [read]
+ * @property {(value: any, call: Pick<Call, 'get' | 'base' | 'options'>) => string} [plain]
+ *   what gh prints without --json, when its output isn't a terminal
  * @property {(call: TextCall) => string} [text]
  */
 
@@ -859,11 +914,23 @@ const COMMANDS = {
   ...WRITES,
   'pr view': {
     words: 1,
+    switches: ['comments'],
+    plain: viewText,
     fields: PR_VIEW,
     read: ({ get, base, words }) => get(`${base}/pulls/${numberOf(words, 'pr view')}`),
   },
   'pr list': {
     flags: ['state', 'label', 'base', 'head', 'limit'],
+    plain: (prs) =>
+      lines(
+        prs.map((/** @type {any} */ p) => [
+          p.number,
+          p.title,
+          p.head.ref,
+          shownState(p),
+          p.created_at,
+        ]),
+      ),
     fields: PR_LIST,
     read: ({ get, base, options }) => {
       const state = wantedState(options, ['open', 'closed', 'merged', 'all']);
@@ -907,6 +974,8 @@ const COMMANDS = {
   },
   'issue view': {
     words: 1,
+    switches: ['comments'],
+    plain: viewText,
     fields: { ...ISSUE_LIST, ...comments },
     read: ({ get, base, words, fields }) => {
       const issue = get(`${base}/issues/${numberOf(words, 'issue view')}`);
@@ -915,6 +984,16 @@ const COMMANDS = {
   },
   'issue list': {
     flags: ['state', 'label', 'limit'],
+    plain: (issues) =>
+      lines(
+        issues.map((/** @type {any} */ i) => [
+          i.number,
+          i.state.toUpperCase(),
+          i.title,
+          labelNames(i),
+          i.updated_at,
+        ]),
+      ),
     fields: ISSUE_LIST,
     read: ({ get, base, options, fields }) => {
       const query = new URLSearchParams({ state: wantedState(options, ['open', 'closed', 'all']) });

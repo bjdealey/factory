@@ -1,6 +1,7 @@
 // @ts-check
 // T41: Build's preconditions and the workflow's args, from what build-plan.mjs reads.
 import assert from 'node:assert/strict';
+import { GH } from '../../plugins/factory/bin/lib/plugin.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -269,7 +270,8 @@ describe('build-plan assess', () => {
       )?.fix;
     assert.equal(
       fix({ databaseId: 55, status: 'in_progress', conclusion: '', url: 'u' }),
-      'Wait for sync-develop, which merges main into develop after each push to main: gh run watch 55 --repo o/r --exit-status',
+      'Wait for sync-develop, which merges main into develop after each push to main: ' +
+        `${GH} run watch 55 --repo o/r --exit-status`,
     );
     for (const run of [
       null,

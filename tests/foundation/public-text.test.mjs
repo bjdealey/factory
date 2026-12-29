@@ -49,6 +49,16 @@ describe('publicGhText', () => {
     });
   });
 
+  it('cleans every spelling, and a comment', () => {
+    for (const flag of ['--title', '-t', '--body', '-b', '--comment', '-c']) {
+      for (const args of [[flag, url], [`${flag}=${url}`]]) {
+        const out = publicGhText(['issue', 'close', '3', ...args], undefined);
+        assert.doesNotMatch(out.args.join(' '), /railway/, args.join(' '));
+        assert.match(out.args.join(' '), /\$STAGING_URL/);
+      }
+    }
+  });
+
   it('changes no other call: setting STAGING_URL must keep its value', () => {
     const args = ['variable', 'set', 'STAGING_URL', '--body', url];
     assert.deepEqual(publicGhText(args, undefined), { args, input: undefined });

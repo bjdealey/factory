@@ -7,6 +7,7 @@ import { join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { defaultExec } from '../../plugins/factory/bin/lib/checklist.mjs';
+import { ALLOWED } from '../../plugins/factory/bin/gh.mjs';
 import { UnsupportedGhError, restGh } from '../../plugins/factory/bin/lib/gh-rest.mjs';
 import { ghRun, ghStatus, ghSucceeds } from '../../plugins/factory/bin/lib/gh.mjs';
 import { cloud, dir, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
@@ -331,6 +332,7 @@ describe('the rest of bin/ in a cloud session', () => {
       'preview-web.mjs: args': [['variable', 'get', 'STAGING_URL', '--repo', 'o/n']],
       'protect-repo.mjs: args': [['api', 'repos/o/n/rulesets']],
       'protect-repo.mjs: [...args': [['api', '-X', 'PUT', 'repos/o/n/rulesets', '--input', '-']],
+      'gh.mjs: args': allowedCommands(),
       // The callback that lib/rebuild.mjs calls with the lists checked there.
       'ledger.mjs: args': [],
       // A setup step's own command. Those need the owner's computer.
@@ -385,6 +387,32 @@ describe('the rest of bin/ in a cloud session', () => {
     assert.ok(checked >= 50, `only ${checked} commands found`);
   });
 });
+
+/** Everything bin/gh.mjs lets through: each command alone, then with each of its flags. */
+function allowedCommands() {
+  /** @type {Record<string, string>} */
+  const VALUES = { json: 'number', jq: '.number', state: 'open', reason: 'completed' };
+  return Object.entries(ALLOWED).flatMap(([name, { words, values = {}, switches = {} }]) => {
+    const start = [...name.split(' '), ...(words ? ['5'] : [])];
+    const json = name.startsWith('pr checks') ? 'name' : 'number';
+    const flags = [
+      ...Object.values(values).map((flag) => {
+        const value = flag === 'json' ? json : (VALUES[flag] ?? '1');
+        return flag === 'jq' ? [`--json=${json}`, `--jq=.${json}`] : [`--${flag}=${value}`];
+      }),
+      ...Object.values(switches).map((flag) => [`--${flag}`]),
+    ];
+    const needed = name.endsWith(' create') ? ['--title=T', '--body=B', '--head=h'] : [];
+    // Without a change or a text, these are mistakes in gh too.
+    const alone = / (?:edit|comment)$/.test(name) ? [] : [[]];
+    return [...alone, ...flags].map((flag) => [
+      ...start,
+      ...needed.filter((n) => !(name === 'issue create' && n === '--head=h')),
+      ...flag,
+      '--repo=o/n',
+    ]);
+  });
+}
 
 /** How a call that isn't a plain list starts. @param {string} name @param {string} rest */
 const key = (name, rest) => `${name}: ${/^\[?(?:\.{3})?\w+/.exec(rest)?.[0]}`;

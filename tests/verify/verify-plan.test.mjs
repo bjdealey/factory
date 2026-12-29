@@ -182,7 +182,7 @@ describe('verify-plan assess', () => {
         mainAhead: 2,
         syncDevelop: { databaseId: 8, status: 'queued', conclusion: '', url: 'u' },
       }).checks.find((c) => c.id === 'develop-has-main')?.fix ?? '',
-      /^Wait for sync-develop, .*: gh run watch 8 --repo /,
+      /^Wait for sync-develop, .*: node "[^"]+gh\.mjs" run watch 8 --repo /,
     );
   });
 

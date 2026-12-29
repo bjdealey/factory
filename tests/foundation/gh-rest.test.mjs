@@ -474,7 +474,7 @@ describe('what it refuses', () => {
       [['pr', 'list', '--draft', '--json', 'number'], /`--draft`/],
       [['pr', 'list', '--state', 'odd', '--json', 'number'], /--state odd/],
       [['pr', 'view', 'some-branch', '--json', 'number'], /without a number/],
-      [['pr', 'view', '5'], /without --json/],
+      [['release', 'view', 'v1'], /without --json/],
       [['variable', 'get'], /without a name/],
       [['repo', 'view', '--json', 'name', '--jq', '.name | length'], /--jq/],
     ];

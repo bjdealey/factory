@@ -6,6 +6,7 @@
 // going the fix waits for it. Otherwise the fix merges by hand, on top of origin's develop, so a stale local develop
 // can't make the push fail (T36: sync-develop had already merged, and the push was refused).
 import { ghJson } from './gh.mjs';
+import { GH } from './plugin.mjs';
 
 /** @typedef {{ databaseId: number, status: string, conclusion: string, url: string }} SyncRun */
 
@@ -40,7 +41,7 @@ export function newestSyncRun(repo) {
  */
 export function syncDevelopFix(repo, run) {
   if (run && run.status !== 'completed') {
-    return `Wait for sync-develop, which merges main into develop after each push to main: gh run watch ${run.databaseId} --repo ${repo} --exit-status`;
+    return `Wait for sync-develop, which merges main into develop after each push to main: ${GH} run watch ${run.databaseId} --repo ${repo} --exit-status`;
   }
   return 'Merge main into develop: git fetch origin && git switch develop && git merge --ff-only origin/develop && git merge --no-edit origin/main && git push origin develop';
 }

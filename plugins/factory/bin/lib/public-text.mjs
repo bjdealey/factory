@@ -21,11 +21,12 @@ export function redactRailwayUrls(text) {
   });
 }
 
-const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b']);
+const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b', '--comment', '-c']);
 
 /**
  * For a `gh issue ...` or `gh pr ...` call, which writes public text, the arguments and stdin with
- * Railway addresses swapped out. Any other call is returned as it is: `gh variable set
+ * Railway addresses swapped out, given as `--title x` or `--title=x`. A `--body-file` other than
+ * stdin is gh's to read, so pass its text as stdin instead, as bin/gh.mjs does. Any other call is returned as it is: `gh variable set
  * STAGING_URL --body <url>` must keep its URL.
  * @param {string[]} args
  * @param {string | undefined} input
@@ -35,7 +36,9 @@ export function publicGhText(args, input) {
   if (args[0] !== 'issue' && args[0] !== 'pr') return { args, input };
   return {
     args: args.map((arg, i) =>
-      i > 0 && TEXT_FLAGS.has(args[i - 1]) ? redactRailwayUrls(arg) : arg,
+      TEXT_FLAGS.has(args[i - 1]) || TEXT_FLAGS.has(arg.split('=')[0])
+        ? redactRailwayUrls(arg)
+        : arg,
     ),
     input: input === undefined ? undefined : redactRailwayUrls(input),
   };
