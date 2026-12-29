@@ -1,9 +1,12 @@
 // @ts-check
-// GitHub reads in a cloud session. There, GitHub answers `gh api` (REST) but not `gh pr view`,
+// GitHub in a cloud session. There, GitHub answers `gh api` (REST) but not `gh pr view`,
 // `gh issue list` and the like, which use GraphQL. This file takes the arguments a script gives
 // `gh`, asks REST, and returns what `gh` would have printed (docs/adr/0003-rest-in-one-place.md).
 // Only gh.mjs uses it. What it can't answer in full, it refuses by name.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { sleepSync } from './sleep.mjs';
 
 /** `gh` failed or returned something unusable: offline, signed out, or no access (exit 4). */
 export class GitHubUnavailableError extends Error {}
@@ -15,10 +18,12 @@ export class UnsupportedGhError extends GitHubUnavailableError {}
 export class NotReadableHereError extends GitHubUnavailableError {}
 
 /**
- * Runs the real `gh` with these arguments and returns its output, or throws with `stderr`.
- * @typedef {(args: string[]) => string} RunGh
+ * Runs the real `gh`, with text on its stdin if given, and returns its output, or throws with
+ * `stderr`. `wait` lifts the usual time limit.
+ * @typedef {(args: string[], input?: string, wait?: boolean) => string} RunGh
  */
-/** @typedef {{ run: RunGh, cwd: string, env: NodeJS.ProcessEnv }} Context */
+/** @typedef {{ run: RunGh, cwd: string, env: NodeJS.ProcessEnv, input?: string }} Context */
+/** @typedef {(method: string, path: string, body?: object) => any} Send */
 /** @typedef {(path: string) => any} Get */
 
 /**
@@ -32,7 +37,9 @@ export function usesRest(env) {
 }
 
 // These already use REST, or work through the proxy as they are.
-const PASS_THROUGH = new Set(['run list', 'run view', 'pr diff']);
+const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'pr diff']);
+// bootstrap makes new products from the owner's computer.
+const NEEDS_COMPUTER = new Set(['repo create', 'label create']);
 
 /**
  * What `gh <args>` prints, from REST.
@@ -43,21 +50,26 @@ const PASS_THROUGH = new Set(['run list', 'run view', 'pr diff']);
 export function restGh(args, context) {
   const name = args[0] === 'api' ? 'api' : args.slice(0, 2).join(' ');
   /** @type {RunGh} */
-  const run = (a) => {
+  const run = (a, input, wait) => {
     try {
-      return context.run(a);
+      return context.run(a, input, wait);
     } catch (err) {
       if (isProxyRefusal(err)) {
-        throw new NotReadableHereError(`\`gh ${name}\` can't be read from a cloud session`);
+        throw new NotReadableHereError(`GitHub refuses \`gh ${name}\` to a cloud session`);
       }
       throw err;
     }
   };
-  if (name === 'api' || PASS_THROUGH.has(name)) return run(args);
+  if (name === 'api') return run(args, context.input);
+  if (PASS_THROUGH.has(name)) return run(args, undefined, name === 'run watch');
+  if (NEEDS_COMPUTER.has(name)) {
+    throw new UnsupportedGhError(`\`gh ${name}\` needs your own computer, not a cloud session`);
+  }
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (!command) throw unsupported(`\`gh ${name}\``);
 
-  const { options, words } = parse(name, args.slice(2), command.flags ?? []);
+  const { options, words } = parse(name, args.slice(2), command);
+  if (options.json && options.watch) throw unsupported(`\`gh ${name}\` with --json and --watch`);
   if (words.length > (command.words ?? 0)) throw unsupported(`\`gh ${name} ${words.join(' ')}\``);
   /** @type {Get} */
   const get = (path) => {
@@ -69,8 +81,24 @@ export function restGh(args, context) {
     }
   };
   if (name === 'repo view' && words[0]) options.repo = [words[0]];
-  const base = `repos/${repoOf(options, words, context)}`;
-  if (command.text) return command.text({ get, base, words });
+  const base = name === 'auth status' ? '' : `repos/${repoOf(options, words, context)}`;
+  // With --json, `pr checks` reads like the others.
+  if (command.text && !(command.read && options.json)) {
+    /** @type {Send} */
+    const send = (method, path, body) => {
+      const call = ['api', '-X', method, path, ...(body ? ['--input', '-'] : [])];
+      try {
+        const text = run(call, body && JSON.stringify(body));
+        return text.trim() ? JSON.parse(text) : null;
+      } catch (err) {
+        // GitHub's reason for refusing a change is on the lines after the first.
+        if (err instanceof GitHubUnavailableError) throw err;
+        throw Object.assign(new Error('refused'), { stderr: reasonOf(err) });
+      }
+    };
+    const { cwd, input } = context;
+    return command.text({ get, send, base, words, options, name, cwd, input });
+  }
 
   const fields = options.json?.flatMap((f) => f.split(',')).filter(Boolean) ?? [];
   if (fields.length === 0) throw unsupported(`\`gh ${name}\` without --json`);
@@ -79,7 +107,7 @@ export function restGh(args, context) {
       throw unsupported(`the field \`${field}\` of \`gh ${name}\``);
     }
   }
-  const value = command.read({ get, base, words, options, fields });
+  const value = command.read?.({ get, base, words, options, fields });
   /** @param {any} raw */
   const pick = (raw) =>
     Object.fromEntries(fields.map((f) => [f, (command.fields ?? {})[f](raw, { get, base })]));
@@ -109,14 +137,17 @@ function isProxyRefusal(err) {
 // ---- Arguments
 
 /** @type {Record<string, string>} */
-const SHORT = { R: 'repo', L: 'limit', s: 'state', l: 'label', B: 'base', H: 'head', q: 'jq' };
+const SHORT = {
+  ...{ R: 'repo', L: 'limit', s: 'state', l: 'label', B: 'base', H: 'head', q: 'jq' },
+  ...{ t: 'title', b: 'body', F: 'body-file', d: 'draft', c: 'comment', i: 'interval' },
+};
 const COMMON = ['repo', 'json', 'jq'];
 
 /**
- * Every flag here takes a value; any other flag is refused rather than ignored.
- * @param {string} name @param {string[]} args @param {string[]} flags
+ * A flag the command doesn't list is refused rather than ignored.
+ * @param {string} name @param {string[]} args @param {Command} command
  */
-function parse(name, args, flags) {
+function parse(name, args, { flags = [], switches = [], short: own = {} }) {
   /** @type {Record<string, string[] | undefined>} */
   const options = {};
   /** @type {string[]} */
@@ -128,7 +159,11 @@ function parse(name, args, flags) {
       continue;
     }
     const [, long, short, inline] = /^(?:--([a-z-]+)|-([A-Za-z]))(?:=([\s\S]*))?$/.exec(arg) ?? [];
-    const flag = long ?? SHORT[short];
+    const flag = long ?? own[short] ?? SHORT[short];
+    if (switches.includes(flag) && inline === undefined) {
+      options[flag] = ['true'];
+      continue;
+    }
     if (!flag || ![...COMMON, ...flags].includes(flag)) {
       throw unsupported(`the flag \`${arg.split('=')[0]}\` of \`gh ${name}\``);
     }
@@ -488,6 +523,18 @@ function checksOf(get, base, number) {
 // ---- Commands
 
 /**
+ * What a writing or printing command gets.
+ * @typedef {object} TextCall
+ * @property {Get} get
+ * @property {Send} send
+ * @property {string} base
+ * @property {string[]} words
+ * @property {Record<string, string[] | undefined>} options
+ * @property {string} name  such as "pr create"
+ * @property {string} cwd
+ * @property {string} [input]  what was on stdin
+ */
+/**
  * @typedef {object} Call
  * @property {Get} get
  * @property {string} base  repos/<owner>/<name>
@@ -496,17 +543,293 @@ function checksOf(get, base, number) {
  * @property {string[]} fields
  */
 /**
- * `text` prints for itself; otherwise `read` returns REST objects and `fields` shapes them.
+ * `text` acts and prints for itself. `read` returns REST objects, which `fields` shapes.
  * @typedef {object} Command
- * @property {string[]} [flags]
+ * @property {string[]} [flags]  flags with a value
+ * @property {string[]} [switches]  flags without one
+ * @property {Record<string, string>} [short]  short flags that mean something else here
  * @property {number} [words]
  * @property {Record<string, Field>} [fields]
- * @property {(call: Call) => any} read
- * @property {(call: Pick<Call, 'get' | 'base' | 'words'>) => string} [text]
+ * @property {(call: Call) => any} [read]
+ * @property {(call: TextCall) => string} [text]
  */
+
+/** @param {unknown} err @param {number} status */
+const failedWith = (err, status) =>
+  String(/** @type {{ stderr?: string }} */ (err)?.stderr ?? '').includes(`HTTP ${status}`);
+
+/** @param {unknown} err */
+const reasonOf = (err) => {
+  const failure = /** @type {{ stderr?: string, message?: string }} */ (err);
+  return String(failure.stderr || failure.message)
+    .trim()
+    .replace(/\s*\n\s*/g, '; ');
+};
+
+/** The text of --body or --body-file, where "-" is stdin. @param {TextCall} call */
+function bodyOf({ options, input, cwd }) {
+  const file = options['body-file']?.at(-1);
+  if (file === undefined) return options.body?.at(-1);
+  if (file === '-') return input ?? '';
+  try {
+    return readFileSync(resolve(cwd, file), 'utf8');
+  } catch (err) {
+    throw new GitHubUnavailableError(`can't read ${file}: ${/** @type {Error} */ (err).message}`);
+  }
+}
+
+/**
+ * Fails, before anything changes, if the repo lacks one of these labels: REST would create it.
+ * @param {TextCall} call @param {string[]} names
+ */
+function needLabels({ get, base, name }, names) {
+  for (const label of names) {
+    try {
+      get(`${base}/labels/${encodeURIComponent(label)}`);
+    } catch (err) {
+      if (!failedWith(err, 404)) throw err;
+      throw new GitHubUnavailableError(`\`gh ${name}\` failed: label '${label}' not found`);
+    }
+  }
+}
+
+/** `gh issue edit` and `gh pr edit`. @param {'issues' | 'pulls'} kind @returns {Command} */
+const edit = (kind) => ({
+  words: 1,
+  flags: ['title', 'body', 'body-file', 'add-label', 'remove-label'],
+  text: (call) => {
+    const { get, send, base, words, options, name } = call;
+    const number = numberOf(words, name);
+    const split = (/** @type {string} */ flag) =>
+      (options[flag] ?? []).flatMap((l) => l.split(',')).filter(Boolean);
+    const [add, remove] = [split('add-label'), split('remove-label')];
+    const [title, body] = [options.title?.at(-1), bodyOf(call)];
+    const text = title !== undefined || body !== undefined;
+    if (!text && add.length + remove.length === 0)
+      throw unsupported(`\`gh ${name}\` without a change`);
+
+    const item = get(`${base}/${kind}/${number}`);
+    const has = new Set(item.labels.map((/** @type {any} */ l) => l.name.toLowerCase()));
+    const on = (/** @type {string} */ label) => has.has(label.toLowerCase());
+    needLabels(
+      call,
+      [...add, ...remove].filter((l) => !on(l)),
+    );
+    if (text) send('PATCH', `${base}/${kind}/${number}`, { title, body });
+    if (add.some((l) => !on(l))) {
+      send('POST', `${base}/issues/${number}/labels`, { labels: add });
+    }
+    for (const label of remove.filter(on)) {
+      try {
+        send('DELETE', `${base}/issues/${number}/labels/${encodeURIComponent(label)}`);
+      } catch (err) {
+        // Someone else took it off in the meantime.
+        if (!failedWith(err, 404)) throw err;
+      }
+    }
+    return `${item.html_url}\n`;
+  },
+});
+
+/** `gh issue comment` and `gh pr comment`. @type {Command} */
+const comment = {
+  words: 1,
+  flags: ['body', 'body-file'],
+  text: (call) => {
+    const { send, base, words, name } = call;
+    const body = bodyOf(call);
+    if (!body?.trim()) throw unsupported(`\`gh ${name}\` without a body`);
+    return `${send('POST', `${base}/issues/${numberOf(words, name)}/comments`, { body }).html_url}\n`;
+  },
+};
+
+/** @param {TextCall} call */
+function newText(call) {
+  const [title, body] = [call.options.title?.at(-1), bodyOf(call)];
+  if (!title || body === undefined) {
+    throw unsupported(`\`gh ${call.name}\` without a title and a body`);
+  }
+  return { title, body };
+}
+
+/** @param {string} cwd */
+function currentBranch(cwd) {
+  try {
+    const args = ['symbolic-ref', '--quiet', '--short', 'HEAD'];
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    throw new GitHubUnavailableError('no --head, and this folder is on no git branch');
+  }
+}
+
+/** Such as 1m30s. @param {any} check */
+function elapsed(check) {
+  const seconds = Math.round((Date.parse(check.completedAt) - Date.parse(check.startedAt)) / 1000);
+  if (!(seconds > 0)) return '0';
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${seconds % 60}s`;
+}
+
+/** `gh pr checks` without --json. @param {TextCall} call */
+function printChecks({ get, base, words, options, name }) {
+  const number = numberOf(words, name);
+  const seconds = Number(options.interval?.at(-1) ?? 10);
+  if (!(seconds > 0)) throw new GitHubUnavailableError('--interval needs a number of seconds');
+  for (;;) {
+    const checks = checksOf(get, base, number).map((c) => ({ ...c, bucket: bucket(c.state) }));
+    const any = (/** @type {string[]} */ ...buckets) =>
+      checks.some((c) => buckets.includes(c.bucket));
+    const failed = any('fail', 'cancel');
+    if (options.watch && any('pending') && !(options['fail-fast'] && failed)) {
+      sleepSync(seconds * 1000);
+      continue;
+    }
+    const stdout = checks
+      .map((c) => `${[c.name, c.bucket, elapsed(c), c.link, c.description].join('\t')}\n`)
+      .join('');
+    if (!failed && !any('pending')) return stdout;
+    // gh's exit codes: 1 when a check failed, 8 while one is pending.
+    const message = failed ? 'some checks failed' : 'some checks are pending';
+    throw Object.assign(new Error(message), { status: failed ? 1 : 8, stdout, stderr: '' });
+  }
+}
+
+/** @type {Record<string, Command>} */
+const WRITES = {
+  'pr create': {
+    flags: ['title', 'body', 'body-file', 'base', 'head', 'label'],
+    switches: ['draft'],
+    text: (call) => {
+      const { get, send, base, options, name, cwd } = call;
+      const text = newText(call);
+      const head = options.head?.at(-1) ?? currentBranch(cwd);
+      const labels = labelsOf(options);
+      needLabels(call, labels);
+      const into = options.base?.at(-1) ?? get(base).default_branch;
+      const pr = send('POST', `${base}/pulls`, {
+        ...{ ...text, head, base: into },
+        draft: Boolean(options.draft),
+      });
+      if (labels.length > 0) {
+        try {
+          send('POST', `${base}/issues/${pr.number}/labels`, { labels });
+        } catch (err) {
+          throw new GitHubUnavailableError(
+            `\`gh ${name}\` opened ${pr.html_url} but couldn't label it: ${reasonOf(err)}`,
+          );
+        }
+      }
+      return `${pr.html_url}\n`;
+    },
+  },
+  'pr edit': edit('pulls'),
+  'pr comment': comment,
+  'pr ready': {
+    words: 1,
+    switches: ['undo'],
+    text: ({ get, send, base, words, options, name }) => {
+      const number = numberOf(words, name);
+      const draft = Boolean(options.undo);
+      const want = draft ? 'a draft' : 'ready for review';
+      const pr = get(`${base}/pulls/${number}`);
+      if (pr.state !== 'open') throw new GitHubUnavailableError(`PR #${number} isn't open`);
+      if (pr.draft === draft) return '';
+      // GitHub has no public REST call for this. The cloud session's own service does.
+      const route = draft ? 'convert_to_draft' : 'ready_for_review';
+      let why = 'GitHub still shows it as it was';
+      try {
+        send('POST', `${base}/pulls/${number}/ccr/${route}`);
+      } catch (err) {
+        why = reasonOf(err);
+      }
+      for (let tries = 0; tries < 3; tries += 1) {
+        if (tries > 0) sleepSync(1000);
+        if (get(`${base}/pulls/${number}`).draft === draft) return '';
+      }
+      throw new GitHubUnavailableError(`\`gh ${name}\` didn't make PR #${number} ${want}: ${why}`);
+    },
+  },
+  'issue create': {
+    flags: ['title', 'body', 'body-file', 'label'],
+    text: (call) => {
+      const { send, base, options, name } = call;
+      const text = newText(call);
+      const labels = labelsOf(options);
+      needLabels(call, labels);
+      const issue = send('POST', `${base}/issues`, { ...text, labels });
+      // GitHub drops the labels, without an error, for someone who may not set them.
+      const has = new Set(issue.labels.map((/** @type {any} */ l) => l.name.toLowerCase()));
+      const missing = labels.filter((l) => !has.has(l.toLowerCase()));
+      if (missing.length > 0) {
+        throw new GitHubUnavailableError(
+          `\`gh ${name}\` opened ${issue.html_url} without its labels: ${missing.join(', ')}`,
+        );
+      }
+      return `${issue.html_url}\n`;
+    },
+  },
+  'issue edit': edit('issues'),
+  'issue comment': comment,
+  'issue close': {
+    words: 1,
+    flags: ['reason', 'comment'],
+    short: { r: 'reason' },
+    text: ({ get, send, base, words, options, name }) => {
+      const number = numberOf(words, name);
+      const reason = (options.reason?.at(-1) ?? 'completed').replace(' ', '_');
+      if (!['completed', 'not_planned'].includes(reason)) throw unsupported(`--reason ${reason}`);
+      const path = `${base}/issues/${number}`;
+      if (get(path).state === 'closed') return '';
+      const body = options.comment?.at(-1);
+      if (body) send('POST', `${path}/comments`, { body });
+      send('PATCH', path, { state: 'closed', state_reason: reason });
+      return '';
+    },
+  },
+  'workflow run': {
+    words: 1,
+    flags: ['ref', 'raw-field'],
+    short: { r: 'ref', f: 'raw-field' },
+    text: ({ get, send, base, words, options }) => {
+      const file = words[0] ?? '';
+      if (!/^(?:[\w.-]+\.ya?ml|\d+)$/.test(file))
+        throw unsupported('`gh workflow run` without a file name');
+      const ref = options.ref?.at(-1) ?? get(base).default_branch;
+      const inputs = Object.fromEntries(
+        (options['raw-field'] ?? []).map((field) => {
+          const at = field.indexOf('=');
+          if (at < 1) throw new GitHubUnavailableError(`-f ${field} isn't name=value`);
+          return [field.slice(0, at), field.slice(at + 1)];
+        }),
+      );
+      send('POST', `${base}/actions/workflows/${file}/dispatches`, { ref, inputs });
+      return '';
+    },
+  },
+  'event listen': {
+    flags: ['resource', 'event', 'timeout'],
+    text: () => {
+      // As a gh without the command answers, so wait-pr.mjs polls.
+      const stderr = 'unknown command "event" for "gh"';
+      throw Object.assign(new Error(stderr), { status: 1, stderr });
+    },
+  },
+  'auth status': {
+    flags: ['hostname'],
+    // `gh auth status` calls a working cloud token invalid. A read that works proves it.
+    text: ({ get }) => {
+      get('user');
+      return 'signed in\n';
+    },
+  },
+};
 
 /** @type {Record<string, Command>} */
 const COMMANDS = {
+  ...WRITES,
   'pr view': {
     words: 1,
     fields: PR_VIEW,
@@ -535,6 +858,9 @@ const COMMANDS = {
   },
   'pr checks': {
     words: 1,
+    flags: ['interval'],
+    switches: ['watch', 'fail-fast'],
+    text: printChecks,
     fields: {
       ...Object.fromEntries(
         [
@@ -610,7 +936,6 @@ const COMMANDS = {
   },
   'variable get': {
     words: 1,
-    read: () => null,
     text: ({ get, base, words }) => {
       if (!words[0]) throw unsupported('`gh variable get` without a name');
       return `${get(`${base}/actions/variables/${encodeURIComponent(words[0])}`).value}\n`;

@@ -2,11 +2,8 @@
 // GitHub reads in a cloud session (R1). answers.json holds real REST answers with names replaced.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import {
   GitHubUnavailableError,
   NotReadableHereError,
@@ -16,13 +13,10 @@ import {
   ghStatus,
   ghSucceeds,
 } from '../../plugins/factory/bin/lib/gh.mjs';
+import { cloud, dir, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { closedIssues, usesRest } from '../../plugins/factory/bin/lib/gh-rest.mjs';
 
-const fixture = (/** @type {string} */ name) =>
-  fileURLToPath(new URL(`../fixtures/gh-rest/${name}`, import.meta.url));
-const recorded = JSON.parse(readFileSync(fixture('answers.json'), 'utf8'));
-const dir = mkdtempSync(join(tmpdir(), 'factory-gh-rest-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(removeClouds);
 
 const REPO = ['--repo', 'octo/todo-app'];
 const PROXY_403 = {
@@ -39,31 +33,6 @@ const GITHUB_403 = {
     documentation_url: 'https://docs.github.com',
   },
 };
-
-let count = 0;
-/** A cloud session whose GitHub gives these answers on top of the recorded ones. */
-function cloud(/** @type {Record<string, unknown>} */ answers = {}) {
-  count += 1;
-  const file = join(dir, `answers-${count}.json`);
-  const log = join(dir, `log-${count}.txt`);
-  writeFileSync(file, JSON.stringify(answers));
-  writeFileSync(log, '');
-  /** @type {NodeJS.ProcessEnv} */
-  const env = {
-    ...process.env,
-    GH_REPO: '',
-    FACTORY_GH_BIN: fixture('stub.mjs'),
-    FACTORY_GH_REST: '1',
-    FACTORY_GH_ANSWERS: file,
-    FACTORY_GH_LOG: log,
-  };
-  const calls = () =>
-    readFileSync(log, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
-  return { env, calls, json: (/** @type {string[]} */ ...args) => ghJson(args, { env }) };
-}
 
 const pr = (/** @type {object} */ changes) => ({ ...recorded['/pulls'][0], ...changes });
 const issue = (/** @type {object} */ changes) => ({ ...recorded['/issues/53'], ...changes });

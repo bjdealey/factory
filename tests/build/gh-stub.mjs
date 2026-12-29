@@ -3,6 +3,7 @@
 //   calls.log   every call, one JSON array per line, with its stdin after a tab when it had one
 //   state.json  { issues: [{number, title, state, labels: [name], body, createdAt, comments: [{body}]}],
 //                 prs: [{number, state, isDraft, baseRefName, headRefName, title, labels, body}],
+//                 refuse: a command that fails, such as 'pr ready',
 //                 releases: [{tagName, isDraft, publishedAt}],
 //                 runs: [{workflow, branch, databaseId, headSha, status, conclusion, url}] }
 // Anything else fails, as gh would for something it can't do.
@@ -20,7 +21,7 @@ const is = (/** @type {string[]} */ ...prefix) => prefix.every((p, k) => args[k]
 /** @param {string} name */
 const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1] ?? ''] : []));
 const path = join(dir, 'state.json');
-/** @type {{ issues: any[], prs: any[], releases?: any[], runs?: any[] }} */
+/** @type {{ issues: any[], prs: any[], releases?: any[], runs?: any[], refuse?: string }} */
 const state = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { issues: [], prs: [] };
 const save = () => writeFileSync(path, JSON.stringify(state, null, 2));
 /** @param {unknown} value */
@@ -34,6 +35,7 @@ const number = Number(args[2]);
 const issue = state.issues.find((i) => i.number === number);
 const pr = state.prs.find((p) => p.number === number);
 
+if (state.refuse === args.slice(0, 2).join(' ')) fail('refused');
 if (is('issue', 'view')) {
   if (!issue) fail(`GraphQL: Could not resolve to an issue with the number of ${number}.`);
   print({

@@ -97,6 +97,21 @@ describe('block-issue.mjs', () => {
     assert.match(out.warnings[0], /no ledger here/);
   });
 
+  it("records the block even when the PR can't be made a draft", () => {
+    // As in a cloud session whose route for it fails.
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ ...state(), refuse: 'pr ready' }));
+    const result = block();
+    assert.equal(result.status, 0, result.stderr);
+    const out = JSON.parse(result.stdout);
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.done, ['labelled factory:blocked', 'commented on the issue']);
+    assert.match(out.warnings[0], /^PR #31 isn't a draft, so convert it on GitHub: .*refused/);
+    const { issues, prs } = state();
+    assert.ok(issues[0].labels.includes('factory:blocked'));
+    assert.equal(issues[0].comments.length, 1);
+    assert.equal(prs[0].comments, undefined);
+  });
+
   it('posts no Railway URL, and still changes nothing the second time (CP7)', () => {
     const args = [
       '7',
