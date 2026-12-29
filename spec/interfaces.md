@@ -12,6 +12,7 @@
 - An issue's `closedByPullRequestsReferences` comes from merged and open PRs whose body closes it,
   into any branch. (`gh` itself links only PRs into the default branch.)
 - Issue lists leave out pull requests, which REST includes.
+- `pr checks` counts a cancelled check as failed (exit 1), which `gh` doesn't, because a merge may follow.
 - `pr ready` and `pr ready --undo` use the session's `ccr` route for PRs.
 - An unsupported command or field throws `UnsupportedGhError`, a `GitHubUnavailableError`, naming it.
 - A 403 from the session's proxy throws `NotReadableHereError`, also a `GitHubUnavailableError`. R3's

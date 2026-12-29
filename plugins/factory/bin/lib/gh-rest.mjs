@@ -670,7 +670,8 @@ function currentBranch(cwd) {
 function elapsed(check) {
   const seconds = Math.round((Date.parse(check.completedAt) - Date.parse(check.startedAt)) / 1000);
   if (!(seconds > 0)) return '0';
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${seconds % 60}s`;
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return `${h ? `${h}h` : ''}${h || m ? `${m}m` : ''}${s}s`;
 }
 
 /** `gh pr checks` without --json. @param {TextCall} call */
@@ -682,13 +683,17 @@ function printChecks({ get, base, words, options, name }) {
     const checks = checksOf(get, base, number).map((c) => ({ ...c, bucket: bucket(c.state) }));
     const any = (/** @type {string[]} */ ...buckets) =>
       checks.some((c) => buckets.includes(c.bucket));
+    // gh doesn't count a cancelled check as failed. Here it does: a merge may follow.
     const failed = any('fail', 'cancel');
     if (options.watch && any('pending') && !(options['fail-fast'] && failed)) {
       sleepSync(seconds * 1000);
       continue;
     }
     const stdout = checks
-      .map((c) => `${[c.name, c.bucket, elapsed(c), c.link, c.description].join('\t')}\n`)
+      .map(
+        (c) =>
+          `${[c.name, c.bucket === 'cancel' ? 'fail' : c.bucket, elapsed(c), c.link, c.description].join('\t')}\n`,
+      )
       .join('');
     if (!failed && !any('pending')) return stdout;
     // gh's exit codes: 1 when a check failed, 8 while one is pending.

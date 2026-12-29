@@ -81,9 +81,10 @@ export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = 
  * @returns {{ status: number, stdout: string, stderr: string }}
  */
 export function ghStatus(args, { cwd = process.cwd(), env = process.env, timeout, input } = {}) {
+  const text = publicGhText(args, input);
   if (usesRest(env)) {
     try {
-      return { status: 0, stdout: runGh(args, cwd, env, input), stderr: '' };
+      return { status: 0, stdout: runGh(text.args, cwd, env, text.input, timeout), stderr: '' };
     } catch (err) {
       if (err instanceof GitHubUnavailableError) throw err;
       const failure = /** @type {{ status?: number, stdout?: string, stderr?: string }} */ (err);
@@ -97,14 +98,15 @@ export function ghStatus(args, { cwd = process.cwd(), env = process.env, timeout
   const [command, prefix] = ghCommand(env);
   /** @param {string} file */
   const run = (file) =>
-    spawnSync(file, [...prefix, ...args], {
+    spawnSync(file, [...prefix, ...text.args], {
       cwd,
       env,
       encoding: 'utf8',
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      ...(input === undefined ? {} : { input }),
+      ...(input === undefined ? {} : { input: text.input }),
       maxBuffer: 64 * 1024 * 1024,
       timeout,
+      windowsHide: true,
     });
   let result = run(command);
   const fallback = windowsGhPath(env);
@@ -132,15 +134,16 @@ function ghCommand(env) {
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
  * @param {string} [input]
+ * @param {number} [timeout]  for each call
  * @returns {string}
  */
-function runGh(args, cwd, env, input) {
-  if (!usesRest(env)) return startGh(args, cwd, env, input);
+function runGh(args, cwd, env, input, timeout = TIMEOUT) {
+  if (!usesRest(env)) return startGh(args, cwd, env, input, timeout);
   const run = (
     /** @type {string[]} */ a,
-    /** @type {string | undefined} */ text,
+    /** @type {string | undefined} */ sent,
     /** @type {boolean | undefined} */ wait,
-  ) => startGh(a, cwd, env, text, wait ? 0 : TIMEOUT);
+  ) => startGh(a, cwd, env, sent, wait ? 0 : timeout);
   return restGh(args, { run, cwd, env, input });
 }
 

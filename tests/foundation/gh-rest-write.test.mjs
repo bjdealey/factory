@@ -179,6 +179,13 @@ describe('pull requests', () => {
     assert.equal(red.status, 1);
     assert.match(red.stdout, /c0\tfail/);
 
+    const cancelled = { conclusion: 'cancelled' };
+    const stopped = read({ [path]: checks({}, cancelled, pending) });
+    assert.equal(stopped.status, 1);
+    assert.match(stopped.stdout, /c1\tfail/);
+    const long = { started_at: '2026-12-29T10:00:00Z', completed_at: '2026-12-29T11:02:03Z' };
+    assert.match(read({ [path]: checks(long) }).stdout, /\t1h2m3s\t/);
+
     const watch = ['--watch', '--interval', '0.01'];
     const later = { [path]: checks({}, pending), [`${path}@2`]: checks({}, {}) };
     assert.equal(read(later, ...watch).status, 0);
@@ -331,12 +338,18 @@ describe('the rest of bin/ in a cloud session', () => {
       // A setup step's own command. Those need the owner's computer.
       'lib/checklist.mjs: args': [],
     };
-    const seen = new Set();
+    /** @type {string[]} */
+    const seen = [];
     /** @type {string[]} */
     const computer = [];
     let checked = 0;
     for (const { name, text } of files) {
       if (name === 'lib/gh.mjs' || name === 'lib/gh-rest.mjs') continue;
+      assert.doesNotMatch(
+        text,
+        /= gh(?:Json|Run|Status|Succeeds)\b(?!\()/,
+        `${name}: an alias hides calls`,
+      );
       for (const { index, 0: call } of text.matchAll(/\bgh(?:Json|Run|Status|Succeeds)?\(\s*/g)) {
         const rest = text.slice(index + call.length);
         const args = literal(rest);
@@ -344,7 +357,7 @@ describe('the rest of bin/ in a cloud session', () => {
         // A comment or a parameter list, not a call.
         if (!commands && /^(?:\.\.\.|\)|\/\*\*|args\) =>)/.test(rest)) continue;
         assert.ok(commands, `${name}: can't tell which command this is: ${rest.slice(0, 60)}`);
-        if (!args) seen.add(key(name, rest));
+        if (!args) seen.push(key(name, rest));
         for (const command of commands) {
           checked += 1;
           try {
@@ -368,7 +381,8 @@ describe('the rest of bin/ in a cloud session', () => {
         }
       }
     }
-    assert.deepEqual([...seen].sort(), Object.keys(BUILT).sort());
+    // One call each, so a new one can't hide behind the command listed for another.
+    assert.deepEqual(seen.sort(), Object.keys(BUILT).sort());
     assert.deepEqual(computer.sort(), NEEDS_COMPUTER.sort());
     assert.ok(checked >= 50, `only ${checked} commands found`);
   });
@@ -389,7 +403,8 @@ function literal(source) {
   const items = [''];
   let depth = 0;
   let quote = '';
-  for (const char of source) {
+  let inside = '';
+  for (const [at, char] of [...source].entries()) {
     if (quote) {
       if (char === quote) quote = '';
     } else if ('\'`"'.includes(char)) quote = char;
@@ -398,7 +413,10 @@ function literal(source) {
       if (depth === 1) continue;
     } else if ('])}'.includes(char)) {
       depth -= 1;
-      if (depth === 0) break;
+      if (depth === 0) {
+        inside = source.slice(0, at);
+        break;
+      }
     } else if (char === ',' && depth === 1) {
       items.push('');
       continue;
@@ -410,7 +428,7 @@ function literal(source) {
     .filter((i) => i && !i.startsWith('...'))
     .map((i) => /^'([^']*)'$/.exec(i)?.[1] ?? '1');
   // Labels and such that are spread in are flags too.
-  const spread = [...source.slice(0, source.indexOf(']);') + 1).matchAll(/=> \['(--[a-z-]+)'/g)];
+  const spread = [...inside.matchAll(/(?:=>|\?|:) \['(--[a-z-]+)'/g)];
   return [
     ...words,
     ...spread.flatMap(([, flag]) => [flag, 'x']),
