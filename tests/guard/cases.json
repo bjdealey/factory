@@ -2798,6 +2798,80 @@
         "command": "Get-Content C:\\Users\\me\\.railway\\.apps"
       },
       "note": "another file in the CLI's folder"
+    },
+    {
+      "id": "D8-56",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.app\\`.`.\\config.json"
+      },
+      "note": "Windows resolves .. without the folder"
+    },
+    {
+      "id": "D8-57",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content C:\\Users\\me\\.railway\\.app\\$up\\config.json"
+      },
+      "note": "the variable may be .."
+    },
+    {
+      "id": "D8-58",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "type \"$env:USERPROFILE\\.railway\\.app\\$up\\config.json\""
+      }
+    },
+    {
+      "id": "D8-59",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content (Join-Path C:\\Users\\me\\.railway\\.app ..\\config.json)"
+      }
+    },
+    {
+      "id": "D8-60",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content \"C:\\Users\\me\\.railway\\.app\\.. \\config.json\""
+      }
+    },
+    {
+      "id": "D8-61",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content me\\.railway\\.app\\$up\\config.json"
+      },
+      "note": "a relative path"
+    },
+    {
+      "id": "D8-62",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content ..\\me\\.railway\\.app"
+      }
+    },
+    {
+      "id": "D8-63",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": { "command": "grep -rE '\\.up\\.railway\\.app|\\.railway\\.app$' src" },
+      "note": "two hosts in one pattern"
     }
   ]
 }

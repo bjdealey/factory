@@ -221,11 +221,24 @@ function normPath(path) {
     .toLowerCase();
 }
 
+/** A railway.app host in a regular expression, `\.railway\.app`. */
+const RAILWAY_HOST = /(?<!\\)\\+\.railway\\+\.app(?![\w-])/gi;
+/** Starts as a path does, not as a pattern: a drive, home, a variable, a root, `./` or `../`. */
+const ROOTED = /^(?:[a-z]:|~|[$%/]|\.{1,2}[\\/]|\\+[^.\\])/i;
+
 /**
- * A railway.app host in a regular expression, `\.railway\.app`. Its escaped dots read as folders of
- * a Windows path. Not with a `..` after it: from there a path can reach the CLI's own files.
+ * `path` without the railway.app hosts it searches for, whose escaped dots read as folders of a
+ * Windows path. A real path keeps them, and so does one that may climb out again (`..`, a variable
+ * or an escape): Windows resolves `.railway\.app\..\config.json` to the CLI's sign-in, though that
+ * folder doesn't exist. Every step is linear: a guard that times out blocks nothing.
+ * @param {string} path
  */
-const RAILWAY_HOST_PATTERN = /\\+\.railway\\+\.app(?![\w-])(?!.*[\\/]\.\.(?:[\\/]|$))/gi;
+function withoutRailwayHosts(path) {
+  const first = path.search(RAILWAY_HOST);
+  if (first < 0 || ROOTED.test(path)) return path;
+  const rest = path.slice(first).replace(RAILWAY_HOST, ' ');
+  return /[\\/]\s*[.$%`]/.test(rest) ? path : path.slice(0, first) + rest;
+}
 
 /**
  * D8: files that may hold secrets. `.env.example` is the one allowed `.env*` file.
@@ -245,7 +258,7 @@ export function isSecretPath(path) {
     return true;
   // The Railway CLI's own files (its sign-in is ~/.railway/config.json), but not a product's
   // committed IaC, `.railway/railway.ts`, or a search for a host.
-  const railway = normPath(path.replace(RAILWAY_HOST_PATTERN, ' '));
+  const railway = normPath(withoutRailwayHosts(path));
   if (/(^|\/)\.railway\/./.test(railway) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(railway))
     return true;
   if (/(^|\/)\.ssh\/id_[^/]+$/.test(norm) && !base.endsWith('.pub')) return true;
