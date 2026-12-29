@@ -157,6 +157,20 @@ function check({ args = ['--sha', SHA, '--id', '42'], env = {} } = {}) {
 }
 
 describe('staging-sentry.mjs', () => {
+  /** What checkStaging takes, for the tests that call it here. @type {any} */
+  let direct;
+  beforeEach(() => {
+    direct = {
+      sha: SHA,
+      id: '42',
+      stagingUrl: staging,
+      sentryUrl: sentry,
+      org: 'acme',
+      project: 'web',
+      token: TOKEN,
+    };
+  });
+
   it('passes once Sentry returns the event with the release and environment', async () => {
     state.late = 2;
     const { code, out } = await check();
@@ -186,31 +200,27 @@ describe('staging-sentry.mjs', () => {
   it('stops at its deadline, even with slow pages left to read', async () => {
     state.pages = [[], [], [], [], []];
     state.slowMs = 600;
-    const options = {
-      sha: SHA,
-      id: '42',
-      stagingUrl: staging,
-      sentryUrl: sentry,
-      org: 'acme',
-      project: 'web',
-      token: TOKEN,
-      timeoutMs: 1000,
-      intervalMs: 50,
-    };
     const start = Date.now();
-    const { code } = await checkStaging(options);
+    const { code } = await checkStaging({ ...direct, timeoutMs: 1000, intervalMs: 50 });
     const ms = Date.now() - start;
     assert.notEqual(code, 0);
     assert.ok(ms < 1500, `took ${ms} ms; reading every page takes 3000`);
   });
 
-  it("reports a missing event even if Sentry's last answer was an error", async () => {
-    state.pages = [[]];
-    state.good = 2;
-    state.sentry = 503;
-    const { code, out } = await check();
-    assert.equal(code, 1, out);
-    assert.match(out, /didn't arrive/);
+  it('reports a missing event despite a hiccup at the end, but not after a long outage', async () => {
+    const looks = async (/** @type {number} */ failing) => {
+      Object.assign(state, { pages: [[]], good: 1, sentry: 503, post: [202] });
+      seen.sentry = [];
+      const { code } = await checkStaging({
+        ...direct,
+        timeoutMs: 250 * failing + 125,
+        intervalMs: 250,
+      });
+      assert.equal(seen.sentry.length, failing + 1);
+      return code;
+    };
+    assert.equal(await looks(2), 1);
+    assert.equal(await looks(4), 3);
   });
 
   it('fails on the wrong release or environment, naming which', async () => {

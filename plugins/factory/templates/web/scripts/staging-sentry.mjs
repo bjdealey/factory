@@ -153,11 +153,12 @@ export async function checkStaging(options) {
     await sleep(intervalMs);
   }
 
-  // One good look says Sentry can be read, so a later hiccup doesn't excuse a missing event.
-  let read = false;
+  // Failed looks since the last good one. A hiccup at the end doesn't excuse a missing event, but
+  // the event may have arrived during a longer outage.
+  let failures = Infinity;
   for (;;) {
     const look = await findEvent(options, deadline);
-    if ('event' in look) read = true;
+    failures = 'event' in look ? 0 : failures + 1;
     if ('event' in look && look.event) {
       const tags = new Map((look.event.tags ?? []).map((tag) => [tag.key, tag.value]));
       const wrong = [
@@ -176,7 +177,7 @@ export async function checkStaging(options) {
     }
     if ('outcome' in look && look.final) return look.outcome;
     if (Date.now() + intervalMs > deadline) {
-      if ('outcome' in look && !read) return look.outcome;
+      if ('outcome' in look && failures > 2) return look.outcome;
       return failed(
         `The test error didn't arrive in Sentry in ${Math.round(timeoutMs / 1000)} seconds: check the DSN in sentry.config.json and the project's quota.`,
       );
