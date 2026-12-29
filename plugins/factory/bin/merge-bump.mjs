@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHubUnavailableError, ghJson, ghStatus } from './lib/gh.mjs';
-import { MergeUnknownError, mergeIntoDevelop } from './lib/merge.mjs';
+import { MergeRefusedError, mergeIntoDevelop } from './lib/merge.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 
 const USAGE = `usage: node merge-bump.mjs --result <verify-result.json> [--timeout <minutes>] [--interval <seconds>]
@@ -212,15 +212,16 @@ export function main(argv) {
         repo,
         pr,
         subject: `chore: bump version to ${version} (#${pr})`,
-        inspect: () => {
-          const more = bumpProblems(readPr(pr, repo), version);
+        inspect: (pull) => {
+          const now = readPr(pr, repo);
+          if (now.headRefOid !== pull.head.sha) return 'it got new commits while being checked';
+          const more = bumpProblems(now, version);
           return more.length ? `it isn't only a version bump: ${more.join('; ')}` : '';
         },
       });
     } catch (err) {
-      if (!(err instanceof GitHubUnavailableError)) throw err;
-      const how = err instanceof MergeUnknownError ? 'may have merged' : "didn't merge";
-      return done(false, `PR #${pr} ${how}: ${err.message}`);
+      if (!(err instanceof MergeRefusedError)) throw err;
+      return done(false, `PR #${pr} didn't merge: ${err.message}`);
     }
     if (!result.merged) return done(false, `PR #${pr} didn't merge: ${result.reason}`);
     return done(true, `merged PR #${pr} into develop`);

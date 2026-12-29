@@ -68,9 +68,10 @@ function main(argv) {
     if (!result.merged) return done({ ok: false, pr, reason: result.reason }, 1);
     return done({ ok: true, pr, sha: result.sha, branchDeleted: result.branchDeleted }, 0);
   } catch (err) {
-    if (!(err instanceof GitHubUnavailableError)) throw err;
-    const nothing = err instanceof MergeUnknownError ? '' : 'nothing was merged: ';
-    return done({ ok: false, pr, error: `${nothing}${err.message}` }, 4);
+    // Only a read that failed, or a plain no from GitHub, proves that nothing merged.
+    const known = err instanceof GitHubUnavailableError && !(err instanceof MergeUnknownError);
+    const message = err instanceof Error ? err.message : String(err);
+    return done({ ok: false, pr, error: `${known ? 'nothing was merged: ' : ''}${message}` }, 4);
   }
 }
 

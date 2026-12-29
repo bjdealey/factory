@@ -225,7 +225,7 @@ function limitOf(options) {
 }
 
 /** @param {Record<string, string[] | undefined>} options @param {string[]} allowed */
-function stateOf(options, allowed) {
+function wantedState(options, allowed) {
   const state = (options.state?.at(-1) ?? 'open').toLowerCase();
   if (!allowed.includes(state)) throw unsupported(`--state ${state}`);
   return state;
@@ -475,35 +475,39 @@ function checksOf(get, base, number) {
 }
 
 /**
- * The check runs and commit statuses on a commit. When a workflow ran twice for one event, or an
- * app checked twice, only its newest round counts.
+ * The check runs and commit statuses on a commit. As in gh, when a workflow ran twice for one
+ * event, or an app checked twice, only the newest round counts. With `every`, all rounds count,
+ * and so does a workflow run that has no checks yet: two PRs can share a commit, and one's pass
+ * mustn't hide the other's failure.
  * @param {Get} get @param {string} base  repos/<owner>/<name> @param {string} sha
+ * @param {{ every?: boolean }} [options]
  * @returns {any[]}
  */
-export function checksAt(get, base, sha) {
+export function checksAt(get, base, sha, { every = false } = {}) {
   const commit = `${base}/commits/${sha}`;
   const runs = counted(get, `${commit}/check-runs`, 'check_runs');
-  const none = runs.length === 0;
-  const suites = new Map(
-    (none ? [] : counted(get, `${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')).map((w) => [
-      w.check_suite_id,
-      w,
-    ]),
-  );
+  const known = every || runs.length > 0;
+  /** @type {any[]} */
+  const workflowRuns = known
+    ? counted(get, `${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')
+    : [];
+  const suites = new Map(workflowRuns.map((w) => [w.check_suite_id, w]));
   // A run's own name is its title when the workflow sets run-name, so take the workflow's.
   const names = new Map(
-    (none ? [] : counted(get, `${base}/actions/workflows`, 'workflows')).map((w) => [w.id, w.name]),
+    (workflowRuns.length > 0 ? counted(get, `${base}/actions/workflows`, 'workflows') : []).map(
+      (w) => [w.id, w.name],
+    ),
   );
+  const nameOf = (/** @type {any} */ run) => names.get(run.workflow_id) ?? run.path;
+  const stateOf = (/** @type {any} */ run) =>
+    (run.status === 'completed' ? (run.conclusion ?? 'unknown') : run.status).toUpperCase();
   const checks = runs.map((run) => {
     const from = suites.get(run.check_suite?.id);
     return {
       name: run.name,
-      state: (run.status === 'completed'
-        ? (run.conclusion ?? 'unknown')
-        : run.status
-      ).toUpperCase(),
+      state: stateOf(run),
       link: run.details_url || run.html_url,
-      workflow: from ? (names.get(from.workflow_id) ?? from.path) : '',
+      workflow: from ? nameOf(from) : '',
       event: from?.event ?? '',
       description: run.output?.title ?? '',
       startedAt: run.started_at,
@@ -512,11 +516,6 @@ export function checksAt(get, base, sha) {
       source: `${from ? `${from.workflow_id}/${from.event}` : `app ${run.app?.id}`}/${run.name}`,
     };
   });
-  /** @type {Map<string, number>} */
-  const newest = new Map();
-  for (const { source, suite } of checks) {
-    newest.set(source, Math.max(suite, newest.get(source) ?? 0));
-  }
   // This list holds the newest status of each context.
   const statuses = counted(get, `${commit}/status`, 'statuses').map((s) => ({
     name: s.context,
@@ -528,6 +527,18 @@ export function checksAt(get, base, sha) {
     startedAt: s.created_at,
     completedAt: null,
   }));
+  if (every) {
+    const started = new Set(checks.map((c) => c.suite));
+    const waiting = workflowRuns
+      .filter((w) => !started.has(w.check_suite_id))
+      .map((w) => ({ name: `workflow ${nameOf(w)}`, state: stateOf(w), link: w.html_url ?? '' }));
+    return [...checks, ...waiting, ...statuses];
+  }
+  /** @type {Map<string, number>} */
+  const newest = new Map();
+  for (const { source, suite } of checks) {
+    newest.set(source, Math.max(suite, newest.get(source) ?? 0));
+  }
   return [...checks.filter((c) => c.suite === newest.get(c.source)), ...statuses];
 }
 
@@ -855,7 +866,7 @@ const COMMANDS = {
     flags: ['state', 'label', 'base', 'head', 'limit'],
     fields: PR_LIST,
     read: ({ get, base, options }) => {
-      const state = stateOf(options, ['open', 'closed', 'merged', 'all']);
+      const state = wantedState(options, ['open', 'closed', 'merged', 'all']);
       const [into, from] = [options.base?.at(-1), options.head?.at(-1)];
       const wanted = labelsOf(options).map((l) => l.toLowerCase());
       const query = new URLSearchParams({ state: state === 'merged' ? 'closed' : state });
@@ -906,7 +917,7 @@ const COMMANDS = {
     flags: ['state', 'label', 'limit'],
     fields: ISSUE_LIST,
     read: ({ get, base, options, fields }) => {
-      const query = new URLSearchParams({ state: stateOf(options, ['open', 'closed', 'all']) });
+      const query = new URLSearchParams({ state: wantedState(options, ['open', 'closed', 'all']) });
       const wanted = labelsOf(options);
       if (wanted.length > 0) query.set('labels', wanted.join(','));
       // REST counts pull requests as issues.

@@ -3,17 +3,21 @@
 // into develop, never anywhere else, and only the commit that was checked. merge-pr.mjs and
 // merge-bump.mjs use it. It uses REST on every machine, so it behaves the same in a cloud session.
 import { checksAt } from './gh-rest.mjs';
-import { GitHubUnavailableError, ghJson, ghRun } from './gh.mjs';
+import { GitHubUnavailableError, NotReadableHereError, ghJson, ghRun } from './gh.mjs';
 import { redactRailwayUrls } from './public-text.mjs';
 import { sleepSync } from './sleep.mjs';
 
 /** The merge was asked for, and GitHub can't be read to see whether it happened. */
 export class MergeUnknownError extends GitHubUnavailableError {}
 
+/** GitHub read everything and said no to the merge. */
+export class MergeRefusedError extends GitHubUnavailableError {}
+
 /** The long-lived branches: never deleted, so never merged from. */
 const KEEP = new Set(['main', 'develop']);
 /** How long GitHub gets to work out whether a PR can merge. */
 const MERGEABLE_WAIT_MS = 60_000;
+const POLL_MS = () => Number(process.env.FACTORY_MERGE_POLL_MS ?? 3000);
 
 /**
  * @typedef {{ merged: true, sha: string, branchDeleted: boolean }} Merged
@@ -71,7 +75,7 @@ export function checksRefusal(checks) {
  * @param {string} options.repo  owner/name
  * @param {number} options.pr
  * @param {string} options.subject  the squash commit's first line
- * @param {() => string} options.inspect  why the PR's content may not merge, or ''
+ * @param {(pull: any) => string} options.inspect  why the PR's content may not merge, or ''
  * @returns {Merged | Refused}
  */
 export function mergeIntoDevelop({ repo, pr, subject, inspect }) {
@@ -87,7 +91,10 @@ export function mergeIntoDevelop({ repo, pr, subject, inspect }) {
 
   const pull = settled(path);
   if (pull.merged) return alreadyMerged(pull);
-  const reason = refusal(pull) || inspect() || checksRefusal(checksAt(get, base, pull.head.sha));
+  const reason =
+    refusal(pull) ||
+    inspect(pull) ||
+    checksRefusal(checksAt(get, base, pull.head.sha, { every: true }));
   if (reason) return refuse(reason);
 
   // The checks took time. What merges must still be what was checked.
@@ -99,6 +106,7 @@ export function mergeIntoDevelop({ repo, pr, subject, inspect }) {
   if (changed) return refuse(changed);
 
   let failure = '';
+  let refused = false;
   try {
     ghRun(['api', '-X', 'PUT', `${path}/merge`, '--input', '-'], {
       input: JSON.stringify({
@@ -110,11 +118,15 @@ export function mergeIntoDevelop({ repo, pr, subject, inspect }) {
   } catch (err) {
     if (!(err instanceof GitHubUnavailableError)) throw err;
     failure = err.message;
+    refused = err instanceof NotReadableHereError || /HTTP 4\d\d/.test(failure);
   }
   // An answer can get lost after the merge happened, so only the PR itself says how it went.
-  const after = confirm(path, !failure);
+  const after = confirm(path, refused ? 1 : 4);
   if (after.merged) return alreadyMerged(after);
-  throw new GitHubUnavailableError(failure || 'GitHub still shows it as open');
+  if (refused) throw new MergeRefusedError(failure);
+  // After a timeout or a server error, GitHub may still finish it.
+  const why = failure || 'GitHub accepted it';
+  throw new MergeUnknownError(`the merge was asked for, but the PR isn't shown as merged: ${why}`);
 }
 
 /** The PR, once GitHub knows whether it can merge. @param {string} path */
@@ -126,17 +138,17 @@ function settled(path) {
     if (Date.now() >= until) {
       throw new GitHubUnavailableError("GitHub hasn't worked out whether the PR can merge");
     }
-    sleepSync(Number(process.env.FACTORY_MERGE_POLL_MS ?? 3000));
+    sleepSync(POLL_MS());
   }
 }
 
-/** @param {string} path @param {boolean} expected  whether GitHub said it merged */
-function confirm(path, expected) {
+/** @param {string} path @param {number} reads  how often to look for the merge */
+function confirm(path, reads) {
   try {
-    for (let tries = 0; ; tries += 1) {
+    for (let read = 1; ; read += 1) {
       const pull = get(path);
-      if (pull.merged || !expected || tries === 3) return pull;
-      sleepSync(1000);
+      if (pull.merged || read === reads) return pull;
+      sleepSync(POLL_MS());
     }
   } catch (err) {
     if (!(err instanceof GitHubUnavailableError)) throw err;
@@ -147,7 +159,7 @@ function confirm(path, expected) {
 }
 
 /**
- * Deletes a merged PR's branch, unless it has commits the PR didn't. A cloud session may not
+ * Deletes a merged PR's branch, unless it has commits the PR didn't or another open PR uses it. A cloud session may not
  * delete branches, so this never fails a merge.
  * @param {string} repo @param {any} pull
  * @returns {boolean} whether the branch is gone
@@ -157,6 +169,9 @@ function deleteBranch(repo, { base, head }) {
   const ref = `heads/${head.ref.split('/').map(encodeURIComponent).join('/')}`;
   try {
     if (get(`repos/${repo}/git/ref/${ref}`).object.sha !== head.sha) return false;
+    const from = new URLSearchParams({ state: 'open', head: `${repo.split('/')[0]}:${head.ref}` });
+    const others = get(`repos/${repo}/pulls?${from}`);
+    if (others.some((/** @type {any} */ p) => p.head.ref === head.ref)) return false;
     ghRun(['api', '-X', 'DELETE', `repos/${repo}/git/refs/${ref}`]);
     return true;
   } catch (err) {

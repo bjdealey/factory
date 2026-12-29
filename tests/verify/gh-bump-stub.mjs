@@ -53,6 +53,8 @@ if (is('pr', 'view')) {
     base: { ref: state.pr.baseRefName, repo },
     head: { ref: state.pr.headRefName, sha: state.pr.headRefOid, repo },
   });
+} else if (is('api') && /\/pulls\?/.test(args[1])) {
+  print([]);
 } else if (is('api') && /\/check-runs\?/.test(args[1])) {
   const conclusions = /** @type {Record<string, string>} */ ({ pass: 'success', fail: 'failure' });
   const runs = state.checks[0].map((/** @type {any} */ c, /** @type {number} */ id) => ({

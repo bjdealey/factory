@@ -49,6 +49,8 @@ const GOOD = {
   '/pulls/70@3': merged,
   [CHECKS]: runs({}),
   [STATUS]: { total_count: 0, state: 'pending', statuses: [] },
+  '/actions/runs': { total_count: 0, workflow_runs: [] },
+  '/pulls': [],
   'pr diff': '',
   [PUT]: { merged: true },
   '/git/ref/heads/feat/7-due': { object: { sha } },
@@ -107,6 +109,9 @@ describe('merge-pr.mjs merges', () => {
     const more = merge({ '/git/ref/heads/feat/7-due': { object: { sha: 'newer' } } });
     assert.equal(more.json.branchDeleted, false);
     assert.equal(more.writes.length, 1);
+    const shared = merge({ '/pulls': [{ ...open, id: 9, number: 71 }] });
+    assert.equal(shared.json.branchDeleted, false);
+    assert.equal(shared.writes.length, 1);
   });
 
   test('nothing twice: a PR already merged into develop is done', () => {
@@ -224,6 +229,32 @@ describe('merge-pr.mjs refuses, changing nothing', () => {
       /constraint check found .*src\/a\.ts/,
     ],
     [
+      'a failure that another PR on the same commit passed later',
+      {
+        [CHECKS]: runs({ conclusion: 'failure' }, { check_suite: { id: 2 } }),
+        '/actions/runs': {
+          total_count: 2,
+          workflow_runs: [1, 2].map((id) => ({
+            ...{ id, check_suite_id: id, workflow_id: 1, event: 'pull_request' },
+            ...{ path: 'ci.yml', status: 'completed', conclusion: 'success' },
+          })),
+        },
+      },
+      /failed: ci/,
+    ],
+    [
+      'a workflow run that has no checks yet',
+      {
+        '/actions/runs': {
+          total_count: 1,
+          workflow_runs: [
+            { id: 5, check_suite_id: 5, workflow_id: 1, path: 'e2e.yml', status: 'pending' },
+          ],
+        },
+      },
+      /haven't finished: workflow e2e\.yml/,
+    ],
+    [
       'new commits',
       { '/pulls/70@2': { ...open, head: { ...open.head, sha: 'c' } } },
       /new commits/,
@@ -287,11 +318,21 @@ describe('merge-pr.mjs exits 4 when it does not know', () => {
     });
     assert.equal(status, 4);
     assert.match(json.error, /^nothing was merged: .*Head branch was modified/);
+    const proxy = 'This path is not permitted through this proxy.';
+    const denied = merge({ '/pulls/70@3': open, [PUT]: failure(403, proxy) });
+    assert.match(denied.json.error, /^nothing was merged: /);
   });
 
   test("the result can't be read: it doesn't claim either", () => {
-    const { status, json } = merge({ '/pulls/70@3': failure(502) });
-    assert.equal(status, 4);
-    assert.match(json.error, /^the merge was asked for, but/);
+    for (const answers of [
+      { '/pulls/70@3': failure(502) },
+      { '/pulls/70@3': open, [PUT]: failure(502) },
+      { '/pulls/70@3': open },
+    ]) {
+      const { status, json } = merge(answers);
+      assert.equal(status, 4);
+      assert.match(json.error, /^the merge was asked for, but/);
+      assert.doesNotMatch(json.error, /nothing was merged/);
+    }
   });
 });

@@ -153,7 +153,7 @@ describe('merge-bump.mjs', () => {
       checks: [[check('pass')]],
     });
     assert.equal(moved.status, 1);
-    assert.match(moved.json.detail, /changes \.github\/x\.yml/);
+    assert.match(moved.json.detail, /new commits while being checked/);
     assert.deepEqual(merges(moved.calls), []);
   });
 
@@ -166,7 +166,7 @@ describe('merge-bump.mjs', () => {
     const refused = run({
       pr: BUMP,
       checks: [[check('pass')]],
-      mergeError: 'Pull request is not mergeable',
+      mergeError: 'gh: Pull request is not mergeable (HTTP 405)',
     });
     assert.equal(refused.status, 1);
     assert.match(refused.json.detail, /^PR #40 didn't merge: .*not mergeable/);
