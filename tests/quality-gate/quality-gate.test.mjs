@@ -519,11 +519,14 @@ describe('quality gate: what it gave up on', () => {
       format: { exit: 1, output: 'factory:check: format failed\n' },
       'a suite that did not load': { exit: 1, output: captured('failed-suite') },
       'an unhandled error': { exit: 1, output: captured('failed-unhandled') },
+      'a teardown that failed': { exit: 1, output: captured('failed-teardown') },
+      uncovered: failing(THREE, 'ERROR: Uncovered lines (9) exceed global threshold (2)'),
       coverage: failing(THREE, 'ERROR: Coverage for lines (10%) does not meet global threshold'),
       'a failure without a name': { exit: 1, output: known.replace('3 failed', '4 failed') },
       'no count': { exit: 1, output: known.replace('3 failed', 'x') },
       'no step': { exit: 1, output: known.replace('factory:check: test failed', '') },
       nothing: { exit: 1, output: '' },
+      'too many to remember': failing(Array.from({ length: 201 }, (_, k) => `a.test.ts > t${k}`)),
     };
     for (const [what, check] of Object.entries(others)) {
       setCheck(dir, check);
@@ -582,6 +585,7 @@ describe('quality gate: what it gave up on', () => {
       '{"sessions":{}}',
       '{"givenUp":[1],"sessions":{"s1:main":3}}',
       '{"givenUp":{"feat/12-login":{"failures":"x","at":"2026-01-01"}}}',
+      '{"givenUp":{"feat/12-login":{"failures":[null,3],"at":"2026-01-01"}}}',
       'null',
       '{',
     ]) {
@@ -591,11 +595,39 @@ describe('quality gate: what it gave up on', () => {
     }
   });
 
+  it('reads a flood of blank lines quickly', async () => {
+    const check = failing(THREE, `${'\n'.repeat(200_000)}${' \n'.repeat(100_000)}`);
+    const r = await gate(makeRepo({ check }));
+    assert.equal(r.code, 2);
+    assert.ok(r.ms < 10_000, `took ${Math.round(r.ms)} ms`);
+  });
+
+  it('still counts, gives up and blocks the ledger with wrong types in the file', async () => {
+    const dir = makeRepo({ check: failing(THREE) });
+    const at = '2026-12-01T00:00:00Z';
+    /** @param {unknown} blocks */
+    const damage = (blocks) =>
+      writeFileSync(
+        join(dir, '.factory', 'quality-gate.json'),
+        JSON.stringify({
+          sessions: { 's1:main': { blocks, at, tests: 'x' } },
+          givenUp: { 'feat/12-login': { failures: 'x', at } },
+        }),
+      );
+    damage('3');
+    assert.equal((await gate(dir, { stop_hook_active: true })).code, 2);
+    damage(3);
+    assert.equal((await gate(dir, { stop_hook_active: true })).code, 0);
+    assert.equal(ledgerCalls(dir).length, 1);
+  });
+
   it('keeps what another worktree wrote while the check ran', async () => {
     const dir = makeRepo({ check: { ...failing(THREE), sleepMs: 1500 } });
     const file = join(dir, '.factory', 'quality-gate.json');
     const running = gate(dir);
-    while (!pnpmRuns(dir).length) await new Promise((done) => setTimeout(done, 20));
+    const deadline = Date.now() + 10_000;
+    while (!pnpmRuns(dir).length && Date.now() < deadline)
+      await new Promise((done) => setTimeout(done, 20));
     const at = '2026-12-01T00:00:00Z';
     const theirs = {
       sessions: { 's9:a1': { blocks: 2, at, tests: [] } },

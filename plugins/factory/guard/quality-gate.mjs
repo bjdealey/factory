@@ -31,12 +31,15 @@ const STAGES = new Set(['build', 'verify', 'operate']);
 const BRANCHES = /^(feat|fix|chore|claude)\//;
 const MAX_BLOCKS = 3;
 const MAX_LINES = 40;
+/** More failing tests than this aren't a few that can't pass here, so none are remembered. */
+const MAX_REMEMBERED = 200;
 const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
 
 /**
  * @typedef {object} CheckResult
  * @property {'pass' | 'fail' | 'timeout' | 'missing'} outcome
  * @property {string} output
+ * @property {string} [streams] the same, stdout before stderr, so neither cuts into the other's lines
  */
 
 /**
@@ -51,6 +54,7 @@ function git(args, cwd) {
     cwd,
     env,
     encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024, // the status of a large, very dirty tree
     windowsHide: true,
   });
   return r.status === 0 ? String(r.stdout).trim() : null;
@@ -116,13 +120,14 @@ function runCheck(cwd, base, timeoutMs) {
       ? spawn('pnpm -s factory:check', { cwd, env, shell: true, windowsHide: true })
       : spawn('pnpm', ['-s', 'factory:check'], { cwd, env, detached: true });
     let output = '';
+    const streams = { stdout: '', stderr: '' };
     let finished = false;
     /** @param {CheckResult} result */
     const finish = (result) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      done(result);
+      done({ ...result, streams: `${streams.stdout}\n${streams.stderr}` });
     };
     const timer = setTimeout(() => {
       try {
@@ -134,8 +139,12 @@ function runCheck(cwd, base, timeoutMs) {
       }
       finish({ outcome: 'timeout', output });
     }, timeoutMs);
-    child.stdout?.on('data', (d) => (output += d));
-    child.stderr?.on('data', (d) => (output += d));
+    for (const name of /** @type {const} */ (['stdout', 'stderr'])) {
+      child[name]?.setEncoding('utf8').on('data', (d) => {
+        output += d;
+        streams[name] += d;
+      });
+    }
     child.on('error', (err) => {
       const missing = /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT';
       finish({ outcome: missing ? 'missing' : 'fail', output: err.message });
@@ -225,8 +234,13 @@ function failedTests(output) {
   if (steps.length !== 1 || steps[0] !== 'test') return null;
   // Vitest heads each kind of failure with a banner: failed suites, unhandled errors and so on.
   if (/^⎯+ (?!Failed Tests \d+ ⎯)\S/m.test(text)) return null;
-  if (/^\s+Errors\s+\d+ error|^ERROR: Coverage for /m.test(text)) return null;
-  const totals = [...text.matchAll(/^\s+Tests\s+(\d+) failed\b/gm)];
+  if (
+    /^[ \t]+Errors[ \t]+\d+ error|^ERROR: (?:Coverage for|Uncovered) |^error during close/m.test(
+      text,
+    )
+  )
+    return null;
+  const totals = [...text.matchAll(/^[ \t]+Tests[ \t]+(\d+) failed\b/gm)];
   /** @type {Set<string>} */
   const names = new Set();
   // " FAIL  <file> > <test>", with "|project| " or, in colour, " project  " before the file.
@@ -236,7 +250,10 @@ function failedTests(output) {
     const title = test.join(' > ').replace(/ \((?:initial run|\d+\w\w retry)\b[^()]*\)$/, '');
     names.add(`${file.replaceAll('\\', '/')} > ${title.trimEnd()}`);
   }
-  return totals.length === 1 && names.size > 0 && Number(totals[0][1]) === names.size
+  return totals.length === 1 &&
+    names.size > 0 &&
+    names.size <= MAX_REMEMBERED &&
+    Number(totals[0][1]) === names.size
     ? [...names]
     : null;
 }
@@ -286,7 +303,17 @@ function readState(file) {
   } catch {
     // None yet, or damaged: start again.
   }
-  return { sessions: newest(state?.sessions), givenUp: newest(state?.givenUp) };
+  // A wrong type must not crash the gate: exit 1 would let the stop through.
+  const names = (/** @type {unknown} */ list) =>
+    Array.isArray(list) ? list.filter((name) => typeof name === 'string') : [];
+  const sessions = newest(state?.sessions);
+  for (const session of Object.values(sessions)) {
+    if (!Number.isInteger(session.blocks) || session.blocks < 0) session.blocks = 0;
+    session.tests = names(session.tests);
+  }
+  const givenUp = newest(state?.givenUp);
+  for (const set of Object.values(givenUp)) set.failures = names(set.failures);
+  return { sessions, givenUp };
 }
 
 /**
@@ -346,11 +373,10 @@ async function main() {
   }
 
   // On a detached HEAD there's no branch to remember them for.
-  const tests = (branch && result.outcome === 'fail' && failedTests(result.output)) || [];
-  const remembered = readState(stateFile).givenUp[branch]?.failures;
-  const known = Array.isArray(remembered) ? remembered : [];
+  const tests = (branch && result.outcome === 'fail' && failedTests(result.streams ?? '')) || [];
+  const known = readState(stateFile).givenUp[branch]?.failures ?? [];
   if (tests.length && tests.every((test) => known.some((k) => sameTest(k, test)))) {
-    updateState(stateFile, ({ sessions }) => delete sessions[key]);
+    if (session) updateState(stateFile, ({ sessions }) => delete sessions[key]);
     const message = `Quality gate: only tests it already gave up on still fail on ${branch}, so the stop is allowed and CI decides: ${nameSome(tests)}`;
     process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
     return;
