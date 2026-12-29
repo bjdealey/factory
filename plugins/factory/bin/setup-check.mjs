@@ -15,12 +15,14 @@ import {
   formatResults,
   selectSteps,
 } from './lib/checklist.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { PLUGIN_ROOT } from './lib/plugin.mjs';
 
 const USAGE = `usage: node setup-check.mjs [--platforms web,api] [--json]
        node setup-check.mjs --product <owner/name> [--platforms web,api] [--json]
        node setup-check.mjs --confirm <step-id> [--product <owner/name>]
   (a product step's confirmation counts for that product only, so it needs --product)
+It needs your own computer: in a cloud session it says so and checks nothing.
 exit codes: 0 all done, 1 something to do, 2 bad usage`;
 
 /** Where confirmations live: FACTORY_HOME (tests) or ~/.factory. */
@@ -64,6 +66,16 @@ function main(argv) {
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : err}\n${USAGE}\n`);
     return 2;
+  }
+  if (usesRest(process.env)) {
+    const detail =
+      "This checklist needs your own computer: it checks the tools and sign-ins there, which a cloud session doesn't have. Nothing was checked or changed. Run it in Claude Code on your computer.";
+    process.stdout.write(
+      values.json
+        ? `${JSON.stringify({ done: false, cloud: true, detail, steps: [] })}\n`
+        : `${detail}\n`,
+    );
+    return 1;
   }
   const steps = allSteps();
   const product = values.product;

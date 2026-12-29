@@ -2,7 +2,7 @@
 // What /factory:doctor checks: can Claude Code find every skill pipeline.md names, under the
 // name the factory calls it by? Reads files only (pipeline.md, Claude Code's plugin records
 // and settings, skill folders); changes nothing.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { findPluginSkill } from './plugin.mjs';
@@ -23,6 +23,10 @@ import { findPluginSkill } from './plugin.mjs';
 
 export const AGENT_SKILLS_INSTALL =
   'In Claude Code: /plugin marketplace add addyosmani/agent-skills, then /plugin install agent-skills@addy-agent-skills';
+
+/** What brings a missing plugin into a cloud session. @param {string} name */
+const turnOn = (name) =>
+  `Turn on the ${name} plugin in your claude.ai account's plugin settings, then start a new session`;
 
 /**
  * The rows of the Skills table in pipeline.md.
@@ -136,6 +140,29 @@ export function findPluginInstall(name, configDir, projectDir) {
 }
 
 /**
+ * A plugin that's turned on in the owner's claude.ai account. A cloud session gets those in
+ * plugins/synced/<account>/<folder>/, where the folder may be an id: the name is in the plugin's
+ * own plugin.json.
+ * @param {string} name
+ * @param {string} configDir
+ * @returns {{ path: string, version: string } | null}
+ */
+export function findAccountPlugin(name, configDir) {
+  const folders = (/** @type {string} */ dir) => {
+    try {
+      return readdirSync(dir).map((entry) => join(dir, entry));
+    } catch {
+      return []; // No such folder, or a file.
+    }
+  };
+  for (const path of folders(join(configDir, 'plugins', 'synced')).flatMap(folders)) {
+    const about = readJsonOrNull(join(path, '.claude-plugin', 'plugin.json'));
+    if (about?.name === name) return { path, version: String(about.version ?? '') };
+  }
+  return null;
+}
+
+/**
  * Whether plugin `name` is installed for the whole user account and enabled in user settings,
  * so it loads in every project rather than only where a project enables it.
  * @param {string} name
@@ -186,13 +213,30 @@ export function tildify(path) {
  * isn't: unless the factory plugin is enabled for the whole user account, the bare copy is the
  * only one outside factory projects, so doctor only notes it.
  * @param {PipelineSkill[]} skills
- * @param {{ configDir: string, projectDir: string, pluginRoot: string }} where
+ *
+ * With `cloud`, plugins turned on in the owner's claude.ai account count as well.
+ * @param {{ configDir: string, projectDir: string, pluginRoot: string, cloud?: boolean }} where
  * @returns {{ results: SkillResult[], warnings: string[], notes: string[], fixes: string[] }}
  */
-export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
+export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud = false }) {
   const agentSkills = findPluginInstall('agent-skills', configDir, projectDir);
   const agentSkillsEnabled =
     agentSkills !== null && isPluginEnabled(agentSkills.key, configDir, projectDir);
+  /** Where agent-skills loads from here, and how to name it. */
+  let source = null;
+  const account =
+    cloud && !agentSkillsEnabled ? findAccountPlugin('agent-skills', configDir) : null;
+  if (account) {
+    const label = `agent-skills${account.version ? ` ${account.version}` : ''}`;
+    source = { path: account.path, name: label, from: `${label} (claude.ai account)` };
+  } else if (agentSkills && agentSkillsEnabled) {
+    const { version, scope, installPath } = agentSkills.install;
+    source = {
+      path: installPath,
+      name: `${agentSkills.key} ${version ?? ''}`.trim(),
+      from: `${agentSkills.key}${version ? ` ${version}` : ''} (${scope} scope)`,
+    };
+  }
   const factoryEverywhere = isEnabledForUser('factory', configDir);
   /** @type {SkillResult[]} */
   const results = [];
@@ -222,19 +266,18 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
         result.status = 'planned';
         result.note = `arrives with ${entry.builtIn}`;
       }
+    } else if (source) {
+      if (existsSync(join(source.path, 'skills', entry.skill, 'SKILL.md'))) {
+        result.status = 'found';
+        result.source = source.from;
+      } else {
+        result.note = `not in ${source.name}`;
+      }
     } else if (!agentSkills) {
       result.note = bare.length ? 'plugin not installed; bare copy only' : 'plugin not installed';
       if (bare.length) bareOnly.push(entry.skill);
-    } else if (!agentSkillsEnabled) {
-      result.note = `${agentSkills.key} is installed but not enabled here`;
-    } else if (
-      existsSync(join(agentSkills.install.installPath, 'skills', entry.skill, 'SKILL.md'))
-    ) {
-      const { version, scope } = agentSkills.install;
-      result.status = 'found';
-      result.source = `${agentSkills.key}${version ? ` ${version}` : ''} (${scope} scope)`;
     } else {
-      result.note = `not in ${agentSkills.key} ${agentSkills.install.version ?? ''}`.trim();
+      result.note = `${agentSkills.key} is installed but not enabled here`;
     }
     if (result.status === 'found' && bare.length) {
       if (entry.namespace === 'factory' && !factoryEverywhere) vendoredDuplicates.push(entry.skill);
@@ -274,10 +317,25 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot }) {
   const fixes = [];
   if (results.some((r) => r.status === 'missing' && r.name.startsWith('agent-skills:'))) {
     fixes.push(
-      agentSkills && !agentSkillsEnabled
-        ? `Enable ${agentSkills.key}: /plugin, then enable it for this project or for your user`
-        : AGENT_SKILLS_INSTALL,
+      cloud
+        ? source
+          ? `Update the agent-skills plugin in your claude.ai account's plugin settings, then start a new session`
+          : turnOn('agent-skills')
+        : agentSkills && !agentSkillsEnabled
+          ? `Enable ${agentSkills.key}: /plugin, then enable it for this project or for your user`
+          : AGENT_SKILLS_INSTALL,
     );
+  }
+  if (
+    cloud &&
+    !factoryEverywhere &&
+    !findPluginInstall('factory', configDir, projectDir) &&
+    !findAccountPlugin('factory', configDir)
+  ) {
+    warnings.push(
+      "the factory plugin isn't turned on in this cloud session, so its commands may not load",
+    );
+    fixes.push(turnOn('factory'));
   }
   return { results, warnings, notes, fixes };
 }

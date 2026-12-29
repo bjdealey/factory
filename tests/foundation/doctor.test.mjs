@@ -12,9 +12,11 @@ import { checkSkills, parsePipelineSkills } from '../../plugins/factory/bin/lib/
 import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
 import { templateValues } from '../../plugins/factory/bin/lib/templates.mjs';
 import { COMMANDS } from '../../plugins/factory/bin/lib/summary.mjs';
+import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
 after(removeFactoryDirs);
+after(removeClouds);
 
 const DOCTOR = fileURLToPath(new URL('../../plugins/factory/bin/doctor.mjs', import.meta.url));
 const GH_STUB = fileURLToPath(new URL('../fixtures/gh/stub.mjs', import.meta.url));
@@ -31,10 +33,18 @@ const LABELS = new Set(['factory:spec', 'factory:release']);
  *   enabled?: boolean,
  *   pluginSkills?: string[],
  *   bare?: string[],
+ *   account?: Record<string, { name: string, version?: string, skills?: string[] }>,
  *   factoryForUser?: boolean
- * }} setup factoryForUser: the factory plugin is installed and enabled for the whole account
+ * }} setup account: plugins turned on in the claude.ai account, by folder; factoryForUser: the factory plugin is installed and enabled for the whole account
  */
-function machine({ install, enabled, pluginSkills = AGENT_SKILLS, bare = [], factoryForUser }) {
+function machine({
+  install,
+  enabled,
+  pluginSkills = AGENT_SKILLS,
+  bare = [],
+  account = {},
+  factoryForUser,
+}) {
   const root = makeFactoryDir();
   const configDir = join(root, 'claude');
   const projectDir = join(root, 'project');
@@ -76,6 +86,20 @@ function machine({ install, enabled, pluginSkills = AGENT_SKILLS, bare = [], fac
   for (const skill of bare) {
     mkdirSync(join(configDir, 'skills', skill), { recursive: true });
     writeFileSync(join(configDir, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
+  }
+  for (const [folder, { name, version, skills = [] }] of Object.entries(account)) {
+    const path = join(configDir, 'plugins', 'synced', 'an-account_an-org', folder);
+    mkdirSync(join(path, '.claude-plugin'), { recursive: true });
+    writeFileSync(join(path, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version }));
+    for (const skill of skills) {
+      mkdirSync(join(path, 'skills', skill), { recursive: true });
+      writeFileSync(join(path, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
+    }
+  }
+  if (Object.keys(account).length) {
+    // What a cloud session keeps next to them.
+    writeFileSync(join(configDir, 'plugins', 'synced', '.bucket-x'), '');
+    writeFileSync(join(configDir, 'plugins', 'synced', 'an-account_an-org', 'manifest.json'), '{}');
   }
   return { configDir, projectDir, pluginRoot: PLUGIN_ROOT };
 }
@@ -218,6 +242,53 @@ describe('doctor: finding skills', () => {
   });
 });
 
+describe('doctor: plugins from the claude.ai account, in a cloud session', () => {
+  const factory = { name: 'factory', version: '0.11.0' };
+  const agentSkills = { name: 'agent-skills', version: '0.6.19', skills: AGENT_SKILLS };
+  const check = (/** @type {Parameters<typeof machine>[0]} */ setup) =>
+    checkSkills(PIPELINE, { ...machine(setup), cloud: true });
+
+  test('found by their own name, whatever the folder is called', () => {
+    for (const folder of ['agent-skills', 'ff374949-8474-40d8-8ca7-6456b4343af4']) {
+      const { results, warnings, fixes } = check({
+        account: { [folder]: agentSkills, f: factory },
+      });
+      assert.equal(byStatus(results).missing, undefined);
+      const interview = results.find((r) => r.name === 'agent-skills:interview-me');
+      assert.equal(interview?.source, 'agent-skills 0.6.19 (claude.ai account)');
+      assert.deepEqual([warnings, fixes], [[], []]);
+    }
+    // Only the folder has the name.
+    const other = check({ account: { 'agent-skills': { ...agentSkills, name: 'x' }, f: factory } });
+    assert.equal(byStatus(other.results).missing?.length, AGENT_SKILLS.length);
+  });
+
+  test('one without the skill leaves it missing', () => {
+    const skills = AGENT_SKILLS.filter((s) => s !== 'shipping-and-launch');
+    const { results, fixes } = check({ account: { a: { ...agentSkills, skills }, f: factory } });
+    assert.deepEqual(byStatus(results).missing, ['agent-skills:shipping-and-launch']);
+    assert.match(fixes.join(), /^Update the agent-skills plugin in your claude\.ai account/);
+  });
+
+  test('a missing plugin is turned on in the account, never installed', () => {
+    const none = check({});
+    assert.deepEqual(
+      none.fixes.map(
+        (f) => /^Turn on the (\S+) plugin in your claude\.ai account.*new session$/.exec(f)?.[1],
+      ),
+      ['agent-skills', 'factory'],
+    );
+    assert.doesNotMatch(none.fixes.join(), /\/plugin/);
+    assert.equal(check({ account: { a: agentSkills } }).fixes.length, 1);
+  });
+
+  test('outside a cloud session they change nothing', () => {
+    const { results, fixes } = checkSkills(PIPELINE, machine({ account: { a: agentSkills } }));
+    assert.equal(byStatus(results).missing?.length, AGENT_SKILLS.length);
+    assert.match(fixes[0], /\/plugin install agent-skills/);
+  });
+});
+
 describe('doctor: the command', () => {
   /**
    * @param {ReturnType<typeof machine>} where
@@ -246,6 +317,34 @@ describe('doctor: the command', () => {
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
     assert.match(result.stdout, /Result: ready\. 31 found, 0 missing, 0 planned/);
+  });
+
+  test('in a cloud session, a read of GitHub proves access, and no account name is shown', () => {
+    const account = {
+      a: { name: 'agent-skills', skills: AGENT_SKILLS },
+      f: { name: 'factory' },
+    };
+    const where = machine({ account });
+    const cloudEnv = (/** @type {Record<string, unknown>} */ answers) => {
+      const names = ['FACTORY_GH_BIN', 'FACTORY_GH_REST', 'FACTORY_GH_ANSWERS', 'FACTORY_GH_LOG'];
+      const { env } = cloud(answers);
+      return Object.fromEntries(names.map((name) => [name, env[name] ?? '']));
+    };
+    const user = { login: 'octo-secret', name: 'Octo Secret' };
+    for (const args of [[], ['--json']]) {
+      const ready = doctor(where, args, cloudEnv({ '/user': user }));
+      assert.equal(ready.code, 0, ready.stdout + ready.stderr);
+      assert.match(ready.stdout, /GitHub answers in this cloud session/);
+      assert.doesNotMatch(ready.stdout + ready.stderr, /octo.secret/i);
+    }
+    const refused = { status: 401, body: { message: 'Bad credentials' } };
+    const down = doctor(where, [], cloudEnv({ '/user': refused }));
+    assert.equal(down.code, 1);
+    assert.match(
+      down.stdout,
+      /FAILED +GitHub can't be read from this cloud session .*Connect GitHub/,
+    );
+    assert.doesNotMatch(down.stdout, /gh auth login/);
   });
 
   test("a product whose Operate files are behind the plugin's: a warning and the update command", () => {

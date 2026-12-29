@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { operateStatus } from './add-operate.mjs';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
 import { ghSucceeds } from './lib/gh.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
 
@@ -32,6 +33,8 @@ function main(argv) {
   const version = pluginVersion();
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
+  // In a cloud session this reads GitHub, as `gh auth status` calls a token that works invalid.
+  const cloud = usesRest(env);
   const gh = ghSucceeds(['auth', 'status', '--hostname', 'github.com'], { cwd: projectDir, env });
   const checks = [
     {
@@ -42,9 +45,13 @@ function main(argv) {
     {
       name: 'gh',
       ok: gh.ok,
-      detail: gh.ok
-        ? 'gh is signed in to github.com'
-        : `gh isn't installed or isn't signed in (${gh.detail}). Run: gh auth login`,
+      detail: cloud
+        ? gh.ok
+          ? 'GitHub answers in this cloud session'
+          : `GitHub can't be read from this cloud session (${gh.detail}). Connect GitHub in your claude.ai account, then start a new session`
+        : gh.ok
+          ? 'gh is signed in to github.com'
+          : `gh isn't installed or isn't signed in (${gh.detail}). Run: gh auth login`,
     },
     { name: 'plugin', ok: true, detail: `factory plugin ${version}` },
   ];
@@ -56,6 +63,7 @@ function main(argv) {
     configDir: claudeConfigDir(env),
     projectDir,
     pluginRoot: PLUGIN_ROOT,
+    cloud,
   });
   // A product repo's own copy of the guard (.factory/hooks): say if it's out of date.
   const hooks = hooksStatus(projectDir);
