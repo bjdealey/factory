@@ -42,10 +42,10 @@ const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
  * @param {string} cwd
  */
 function git(args, cwd) {
-  // In a partial clone git would fetch what it lacks. The gate must not need the network, and
-  // older git versions know only the second of these.
-  const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
-  const r = spawnSync('git', ['-c', 'protocol.allow=never', ...args], {
+  // In a partial clone git would fetch what it lacks, and the gate must not need the network. This
+  // allows no transport at all (GIT_NO_LAZY_FETCH is missing from some versions).
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none' };
+  const r = spawnSync('git', args, {
     cwd,
     env,
     encoding: 'utf8',
@@ -73,7 +73,12 @@ function hasOwnWorktree(cwd) {
   if (!agent || !existsSync(join(agent.gitDir, 'commondir'))) return false;
   const project = process.env.CLAUDE_PROJECT_DIR;
   const session = project ? gitDirOf(project) : null;
-  return !session || realpathSync.native(session.gitDir) !== realpathSync.native(agent.gitDir);
+  if (!session) return true;
+  try {
+    return realpathSync.native(session.gitDir) !== realpathSync.native(agent.gitDir);
+  } catch {
+    return true; // the session's worktree is gone
+  }
 }
 
 /**
@@ -83,10 +88,12 @@ function hasOwnWorktree(cwd) {
  * @param {string | null} base
  */
 function hasWork(cwd, base) {
-  // Only an empty answer means clean: null is a failure, and a git setting can hide new files.
-  if (git(['status', '--porcelain', '--untracked-files=normal'], cwd) !== '') return true;
+  // The option is for a git setting that hides new files.
+  const status = git(['status', '--porcelain', '--untracked-files=normal'], cwd);
+  if (status) return true;
   if (!base) return false;
   if (Number(git(['rev-list', '--count', `${base}..HEAD`], cwd) ?? 0) === 0) return false;
+  if (status === null) return true; // it failed, so the tree may not be clean
   // null for a conflict, or a git that can't do this: then there's work, as far as we know.
   const merged = git(['merge-tree', '--write-tree', '--no-messages', base, 'HEAD'], cwd);
   return merged === null || merged !== git(['rev-parse', `${base}^{tree}`], cwd);

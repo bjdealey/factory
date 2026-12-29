@@ -230,6 +230,25 @@ describe('quality gate: when it runs', () => {
     assert.equal((await gate(conflict)).code, 2);
   });
 
+  it('never fetches in a partial clone, and runs when that keeps it from deciding', async () => {
+    const source = makeRepo({ dirty: false, ahead: true });
+    git(['config', 'uploadpack.allowFilter', 'true'], source);
+    git(['checkout', '-q', 'develop'], source);
+    commit(source, 'b.ts', 'export const b = 9;\n');
+    git(['checkout', '-q', 'feat/12-login'], source);
+    const clone = join(root, `partial-${++count}`);
+    const url = `file://${source.replaceAll('\\', '/').replace(/^(?!\/)/, '/')}`;
+    git(['clone', '-q', '--filter=blob:none', url, clone], root);
+    mkdirSync(join(clone, '.factory'));
+    writeFileSync(join(clone, '.factory', 'ledger.json'), JSON.stringify({ stage: 'build' }));
+    writeFileSync(join(clone, 'check.json'), JSON.stringify(TYPE_ERROR));
+    const missing = () => git(['rev-list', '--objects', '--all', '--missing=print'], clone);
+    const before = missing();
+    assert.match(before, /^\?/m, 'the clone lacks some files');
+    assert.equal((await gate(clone)).code, 2);
+    assert.equal(missing(), before);
+  });
+
   it("runs when git can't work out the merge", async () => {
     const dir = makeRepo({ dirty: false, check: TYPE_ERROR });
     git(['checkout', '-q', '--orphan', 'feat/13-unrelated'], dir);
@@ -301,6 +320,7 @@ describe('quality gate: subagents', () => {
     mkdirSync(join(tree, 'src'));
     writeFileSync(join(tree, 'src', 'check.json'), JSON.stringify(TYPE_ERROR));
     assert.equal((await subagentStop(join(tree, 'src'), dir)).code, 2, 'from a folder inside it');
+    assert.equal((await subagentStop(tree, '')).code, 2, "the session's folder is unknown");
   });
 
   it("lets an agent in the session's checkout through, but not the session itself", async () => {
