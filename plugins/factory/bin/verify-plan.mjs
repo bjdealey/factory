@@ -342,7 +342,7 @@ export function latestRelease(releases) {
     throw new GitHubUnavailableError("GitHub's list of releases can't be read");
   }
   const published = releases
-    .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName))
+    .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+$/.test(r.tagName))
     .map((r) => ({ tag: r.tagName, at: r.publishedAt ?? '' }));
   const undated = published.find((r) => Number.isNaN(Date.parse(r.at)));
   if (undated) {

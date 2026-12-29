@@ -129,6 +129,8 @@ describe('verify-plan assess', () => {
         release('v0.1.1', '2026-12-03T10:00:00Z'),
         release('v0.2.0', null, true),
         release('nightly', null),
+        release('v0.2.0-rc1', '2026-12-04T10:00:00Z'),
+        release('v0.2.0;id', '2026-12-04T10:00:00Z'),
       ]),
       { tag: 'v0.1.1', at: '2026-12-03T10:00:00Z' },
     );
