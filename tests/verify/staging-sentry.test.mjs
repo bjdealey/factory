@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GitHubUnavailableError } from '../../plugins/factory/bin/lib/gh.mjs';
-import { checkSentry } from '../../plugins/factory/bin/lib/staging-sentry.mjs';
+import { checkSentry, TIMEOUT_MS } from '../../plugins/factory/bin/lib/staging-sentry.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
 const FILE = '.github/workflows/staging-sentry.yml';
@@ -64,7 +64,7 @@ function check(state = {}, files = {}, timeoutMs = 20_000) {
   const git = (/** @type {string[]} */ args) => {
     if (args[0] === 'show') return tree[args[1]] ?? '';
     const path = args[args.length - 1] ?? '';
-    return typeof tree[`${args[2]}:${path}`] === 'string' ? `${path}\n` : '';
+    return typeof tree[`${args[3]}:${path}`] === 'string' ? `${path}\n` : '';
   };
   const result = checkSentry({ repo: 'o/r', sha: SHA, git, timeoutMs, intervalMs: 10 });
   /** @type {string[][]} */
@@ -109,13 +109,18 @@ describe('checkSentry', () => {
     }
   });
 
-  it('skips the live test with a warning when the workflow is not on main and develop', () => {
-    for (const ref of ['origin/main', 'origin/develop']) {
-      const result = check({}, { [`${ref}:${FILE}`]: null });
-      assert.equal(result.ok, true);
-      assert.match(result.warning, /^sentry: the live test was skipped/);
-      assert.deepEqual(result.started, []);
-    }
+  it('skips the live test with a warning when the workflow is not on main', () => {
+    const result = check({}, { [`origin/main:${FILE}`]: null });
+    assert.equal(result.ok, true);
+    assert.match(result.warning, /^sentry: the live test was skipped/);
+    assert.deepEqual(result.started, []);
+  });
+
+  it('blocks when develop has removed the workflow that main has', () => {
+    const result = check({}, { [`origin/develop:${FILE}`]: null });
+    assert.equal(result.ok, false);
+    assert.match(result.fix, /^Restore it/);
+    assert.deepEqual(result.started, []);
   });
 
   it('starts a run on develop, and waits for that one', () => {
@@ -133,7 +138,7 @@ describe('checkSentry', () => {
     const passed = check({ runs: [run(7)] });
     assert.equal(passed.ok, true);
     assert.deepEqual(passed.started, []);
-    const going = check({ runs: [run(8, { readsLeft: 2 }), run(7, { conclusion: 'failure' })] });
+    const going = check({ runs: [run(7, { conclusion: 'failure' }), run(8, { readsLeft: 2 })] });
     assert.equal(going.ok, true);
     assert.match(going.detail, /runs\/8/);
     assert.deepEqual(going.started, []);
@@ -168,7 +173,7 @@ describe('checkSentry', () => {
     );
     assert.match(result.fix, /run \/factory:verify again/);
     assert.equal(result.started.length, 1, 'it never retries by itself');
-    const silent = check({ dispatched: run(8, { conclusion: 'cancelled' }) });
+    const silent = check({ dispatched: run(8, { conclusion: 'cancelled' }), notes: { 8: [] } });
     assert.match(silent.detail, /ended as cancelled/);
   });
 
@@ -176,10 +181,25 @@ describe('checkSentry', () => {
     const notes = { 7: [{ title: 'sentry-unreadable', message: "Sentry can't be read." }] };
     const result = check({ runs: [run(7)], notes });
     assert.equal(result.ok, true);
-    assert.match(result.warning, /^sentry: Sentry can't be read\..*runs\/7/);
+    assert.match(result.warning, /^sentry: Sentry can't be read\..*re-run .*runs\/7/);
+  });
+
+  it("warns when a passing run doesn't say that the error arrived", () => {
+    const result = check({ runs: [run(7)], notes: { 7: [] } });
+    assert.equal(result.ok, true);
+    assert.match(result.warning, /doesn't say that the test error reached Sentry/);
+  });
+
+  it('takes out of an annotation what a shell or GitHub would act on', () => {
+    const message = 'Bad `id` $(id) "x" \\ <b> @someone fixes #1';
+    const failed = run(7, { conclusion: 'failure' });
+    const notes = { 7: [{ title: 'staging-sentry', message }] };
+    const { detail } = check({ dispatched: failed, notes });
+    assert.match(detail, /: Bad id \(id\) x b someone fixes 1 \(https/);
   });
 
   it('blocks when the run is still going at the time limit', () => {
+    assert.equal(TIMEOUT_MS, 15 * 60_000);
     const result = check({ runs: [run(7, { readsLeft: 9999 })] }, {}, 200);
     assert.equal(result.ok, false);
     assert.match(result.detail, /hasn't finished.*runs\/7/);

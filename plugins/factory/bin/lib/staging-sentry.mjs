@@ -6,6 +6,7 @@ import { ghJson, ghRun } from './gh.mjs';
 import { sleepSync } from './sleep.mjs';
 
 export const WORKFLOW = 'staging-sentry';
+export const TIMEOUT_MS = 15 * 60_000;
 const FILE = `${WORKFLOW}.yml`;
 const PATH = `.github/workflows/${FILE}`;
 const AGAIN = 'run /factory:verify again';
@@ -29,10 +30,16 @@ const AGAIN = 'run /factory:verify again';
  */
 
 /**
- * Text from a workflow's annotation, for a check's detail: on one line, and short.
+ * Text from a workflow's annotation, for a check's detail: on one line, short, and without what a
+ * shell or GitHub would act on, as it goes into a ledger command and the public release PR.
  * @param {string} text
  */
-const line = (text) => text.replace(/\s+/g, ' ').trim().slice(0, 300);
+const line = (text) =>
+  text
+    .replace(/[`$\\"<>@#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
 
 /**
  * What Sentry's setup lacks, each with how to set it. Reads names, never a secret's value.
@@ -76,7 +83,8 @@ function missingSetup({ repo, git }) {
 }
 
 /** @param {Options['git']} git @param {string} ref @param {string} path */
-const hasFile = (git, ref, path) => git(['ls-tree', '--name-only', ref, '--', path]).trim() !== '';
+const hasFile = (git, ref, path) =>
+  git(['ls-tree', '--full-tree', '--name-only', ref, '--', path]).trim() !== '';
 
 /**
  * The run's own annotations: the workflow says there why it failed, or that Sentry couldn't be read.
@@ -87,7 +95,7 @@ const hasFile = (git, ref, path) => git(['ls-tree', '--name-only', ref, '--', pa
 function annotations(repo, run) {
   const { jobs } = ghJson(['api', `repos/${repo}/actions/runs/${run}/jobs`]);
   return jobs.flatMap((/** @type {{ id: number }} */ job) =>
-    ghJson(['api', `repos/${repo}/check-runs/${job.id}/annotations`]),
+    ghJson(['api', `repos/${repo}/check-runs/${job.id}/annotations?per_page=100`]),
   );
 }
 
@@ -98,7 +106,7 @@ function annotations(repo, run) {
  * @returns {SentryCheck}
  */
 export function checkSentry(options) {
-  const { repo, sha, git, timeoutMs = 15 * 60_000, intervalMs = 30_000 } = options;
+  const { repo, sha, git, timeoutMs = TIMEOUT_MS, intervalMs = 30_000 } = options;
   const short = sha.slice(0, 7);
   /** @param {string} detail @param {string} [warning] @returns {SentryCheck} */
   const passed = (detail, warning = '') => ({ ok: true, detail, fix: '', warning });
@@ -113,9 +121,15 @@ export function checkSentry(options) {
     );
   }
   // GitHub only starts a workflow by hand when its file is on the default branch.
-  if (!['origin/main', 'origin/develop'].every((ref) => hasFile(git, ref, PATH))) {
-    const detail = `the live test was skipped, because ${PATH} isn't on main and develop: errors on staging may not reach Sentry`;
+  if (!hasFile(git, 'origin/main', PATH)) {
+    const detail = `the live test was skipped, because ${PATH} isn't on main: errors on staging may not reach Sentry`;
     return passed(`Sentry is set up; ${detail}`, `sentry: ${detail}`);
+  }
+  if (!hasFile(git, 'origin/develop', PATH)) {
+    return blocked(
+      `${PATH} is on main but not on develop`,
+      `Restore it in a PR into develop, then ${AGAIN}.`,
+    );
   }
 
   /** @returns {SentryRun[]} */
@@ -167,8 +181,14 @@ export function checkSentry(options) {
   const notes = annotations(repo, run.databaseId);
   if (run.conclusion === 'success') {
     const unreadable = notes.find((note) => note.title === 'sentry-unreadable');
-    if (!unreadable) return passed(`a test error from staging reached Sentry (${run.url})`);
-    const detail = `${line(unreadable.message)} (${run.url})`;
+    // The script says so itself when the event arrived. Success alone could be a changed workflow.
+    if (!unreadable && notes.some((note) => note.title === WORKFLOW)) {
+      return passed(`a test error from staging reached Sentry (${run.url})`);
+    }
+    const why = unreadable
+      ? line(unreadable.message)
+      : `${WORKFLOW} passed, but doesn't say that the test error reached Sentry.`;
+    const detail = `${why} To test again, re-run ${run.url}, then ${AGAIN}`;
     return passed(detail, `sentry: ${detail}`);
   }
   const why = notes.find((note) => note.title === WORKFLOW)?.message;

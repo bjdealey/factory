@@ -543,7 +543,8 @@ function main(argv) {
       result = assess(facts, { plugin });
     }
     if (result.next === 'read-sentry') {
-      facts.sentry = checkSentry({ repo, sha: developSha, git, intervalMs: interval * 1000 });
+      const intervalMs = Math.max(interval, 1) * 1000;
+      facts.sentry = checkSentry({ repo, sha: developSha, git, intervalMs });
       result = assess(facts, { plugin });
     }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

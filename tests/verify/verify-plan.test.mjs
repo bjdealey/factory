@@ -426,7 +426,7 @@ describe('verify-plan.mjs', () => {
    * A product checkout with a guard, a ledger, an origin and every skill, and a way to run
    * verify-plan.mjs in it. Runs async: the staging stub lives in this process.
    * @param {string} stub the gh stand-in, relative to this file
-   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
+   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
    */
   async function withProduct(stub, use) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -490,12 +490,12 @@ describe('verify-plan.mjs', () => {
       await use({
         dir,
         sha: git('rev-parse', 'HEAD'),
-        plan: (extra = {}) =>
+        plan: (extra = {}, folder = '') =>
           new Promise((resolve) => {
             execFile(
               process.execPath,
               [join(bin, 'verify-plan.mjs'), '--interval', '1'],
-              { cwd: product, env: { ...env, ...extra } },
+              { cwd: join(product, folder), env: { ...env, ...extra } },
               (err, stdout, stderr) =>
                 resolve({
                   code: err ? Number(err.code) : 0,
@@ -557,7 +557,8 @@ describe('verify-plan.mjs', () => {
           writeFileSync(join(product.dir, 'state.json'), JSON.stringify({ ...state, ...extra }));
 
         save();
-        const ready = await product.plan({ STAGING_URL });
+        // From a subfolder: a session keeps the folder of its last cd.
+        const ready = await product.plan({ STAGING_URL }, '.factory');
         assert.equal(ready.code, 0, ready.text);
         assert.equal(ready.json.next, 'verify', ready.text);
         assert.equal(ready.json.args.previousTag, 'v0.1.0');
