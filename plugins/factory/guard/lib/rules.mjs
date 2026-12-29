@@ -222,6 +222,12 @@ function normPath(path) {
 }
 
 /**
+ * A railway.app host in a regular expression, `\.railway\.app`. Its escaped dots read as folders of
+ * a Windows path. Not with a `..` after it: from there a path can reach the CLI's own files.
+ */
+const RAILWAY_HOST_PATTERN = /\\+\.railway\\+\.app(?![\w-])(?!.*[\\/]\.\.(?:[\\/]|$))/gi;
+
+/**
  * D8: files that may hold secrets. `.env.example` is the one allowed `.env*` file.
  * @param {string} path
  */
@@ -238,8 +244,10 @@ export function isSecretPath(path) {
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
   // The Railway CLI's own files (its sign-in is ~/.railway/config.json), but not a product's
-  // committed IaC, `.railway/railway.ts`.
-  if (/(^|\/)\.railway\/./.test(norm) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(norm)) return true;
+  // committed IaC, `.railway/railway.ts`, or a search for a host.
+  const railway = normPath(path.replace(RAILWAY_HOST_PATTERN, ' '));
+  if (/(^|\/)\.railway\/./.test(railway) && !/(^|\/)\.railway\/[^/]+\.ts$/.test(railway))
+    return true;
   if (/(^|\/)\.ssh\/id_[^/]+$/.test(norm) && !base.endsWith('.pub')) return true;
   return /^\/proc\/[^/]+\/environ$/.test(norm);
 }
