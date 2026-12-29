@@ -380,6 +380,22 @@ describe('verify-plan assess', () => {
     );
   });
 
+  it('in a cloud session, names the one setting or deploy to fix, whichever is the cause', () => {
+    const rerun = { databaseId: 1, workflowName: 'ci', status: 'completed', conclusion: 'success' };
+    const fix = (/** @type {string | undefined} */ problem, attempt = 1, cloudy = true) => {
+      const preview = { url: STAGING, ready: false, detail: 'HTTP 404', problem };
+      const developRuns = [{ ...rerun, attempt, url: 'x' }];
+      return plan({ preview, developRuns, cloud: cloudy }).checks.find((c) => c.id === 'staging')
+        ?.fix;
+    };
+    assert.match(fix('address') ?? '', /^Set STAGING_URL/);
+    assert.match(fix('address', 2) ?? '', /^In Railway, redeploy/);
+    assert.match(fix('wrong-address', 2) ?? '', /^Set STAGING_URL/);
+    assert.match(fix('network', 2) ?? '', /Network access, allow/);
+    assert.match(fix(undefined) ?? '', /deploy logs in Railway/);
+    assert.match(fix('address', 1, false) ?? '', /deploy logs in Railway/);
+  });
+
   it('uses the devtools sweep only when the repo configures it', () => {
     assert.equal(plan({ devtools: true }).args?.devtools, true);
   });
@@ -433,7 +449,7 @@ describe('verify-plan.mjs', () => {
    * A product checkout with a guard, a ledger, an origin and every skill, and a way to run
    * verify-plan.mjs in it. Runs async: the staging stub lives in this process.
    * @param {string} stub the gh stand-in, relative to this file
-   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
+   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string, args?: string[]) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
    */
   async function withProduct(stub, use) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -497,11 +513,11 @@ describe('verify-plan.mjs', () => {
       await use({
         dir,
         sha: git('rev-parse', 'HEAD'),
-        plan: (extra = {}, folder = '') =>
+        plan: (extra = {}, folder = '', args = []) =>
           new Promise((resolve) => {
             execFile(
               process.execPath,
-              [join(bin, 'verify-plan.mjs'), '--interval', '1'],
+              [join(bin, 'verify-plan.mjs'), '--interval', '1', ...args],
               { cwd: join(product, folder), env: { ...env, ...extra } },
               (err, stdout, stderr) =>
                 resolve({
@@ -564,13 +580,13 @@ describe('verify-plan.mjs', () => {
             { has: '--commit', stdout: [] },
           ],
         };
-        /** @param {Record<string, any>} [more] @param {Record<string, string>} [env] */
-        const plan = async (more = {}, env = {}) => {
+        /** @param {Record<string, any>} [more] @param {Record<string, string>} [env] @param {string[]} [args] */
+        const plan = async (more = {}, env = {}, args = []) => {
           const gh = cloud({ ...answers, ...more });
           const session = Object.fromEntries(
             Object.entries(gh.env).filter(([name]) => name.startsWith('FACTORY_GH_')),
           );
-          const out = await product.plan({ STAGING_URL: '', ...session, ...env });
+          const out = await product.plan({ STAGING_URL: '', ...session, ...env }, '', args);
           assert.deepEqual(gh.writes(), []);
           return out;
         };
@@ -586,6 +602,15 @@ describe('verify-plan.mjs', () => {
         assert.equal(none.json.next, 'blocked', none.text);
         assert.equal(one(none.json).length, 1);
         assert.match(one(none.json)[0], /^Set STAGING_URL .* cloud environment/);
+
+        // Another product's staging answers just like this one's.
+        sha = 'f'.repeat(40);
+        const at = { STAGING_URL: here };
+        const other = await plan({}, at, ['--staging-timeout', '0']);
+        assert.match(other.json.detail, /runs commit fffffff, which o\/r doesn't have/);
+        assert.match(one(other.json)[0], /^Set STAGING_URL /);
+        const older = await plan({ [`/commits/${sha}`]: { sha } }, at, ['--staging-timeout', '0']);
+        assert.match(one(older.json)[0], /look at the staging deploy logs in Railway/);
 
         const network = { HTTPS_PROXY: here, https_proxy: here, NO_PROXY: '', no_proxy: '' };
         const status = { state: 'success', environment_url: `https://${HOST}` };

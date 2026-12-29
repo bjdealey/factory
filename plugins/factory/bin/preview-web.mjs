@@ -9,9 +9,10 @@
 //
 // With --print-url it only prints that address, for `STAGING_URL=$(...)`. Otherwise it
 // prints {"kind":"url","url":…,"sha":…,"ready":true|false,"detail":…} on stdout, with "problem"
-// when waiting can't help: "network" (this session may not reach it) or "address" (nothing there
-// answers as staging).
-import { spawnSync } from 'node:child_process';
+// when waiting can't help: "network" (this session may not reach it) or "address" (what
+// answers there isn't a factory product). "seen" is the last commit staging reported.
+import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { waitForSha } from '../templates/web/scripts/smoke-web.mjs';
@@ -36,6 +37,7 @@ exit codes: 0 ready, 1 not ready in time, 2 bad usage, 3 no staging URL found, 4
  * @property {string} sha
  * @property {boolean} ready
  * @property {string} detail
+ * @property {string} [seen]
  * @property {'network' | 'address'} [problem]
  */
 
@@ -67,7 +69,7 @@ export async function main(argv, env = process.env) {
   const bad =
     (values.sha && !/^[0-9a-f]{7,40}$/.test(values.sha)) ||
     (values.repo && !/^[\w.-]+\/[\w.-]+$/.test(values.repo)) ||
-    (values.url && !/^https?:\/\/[^\s]+$/.test(values.url)) ||
+    (values.url && !(/^https?:\/\/[^\s]+$/.test(values.url) && URL.canParse(values.url))) ||
     !(timeout >= 0) ||
     !(interval > 0);
   if (bad) {
@@ -84,7 +86,7 @@ export async function main(argv, env = process.env) {
     process.stderr.write(`preview-web: ${err.message}\n`);
     return none ? 3 : 4;
   }
-  if (!/^https?:\/\/[^\s]+$/.test(url)) {
+  if (!/^https?:\/\/[^\s]+$/.test(url) || !URL.canParse(url)) {
     process.stderr.write(`preview-web: the staging URL "${url}" isn't an http(s) URL\n`);
     return 3;
   }
@@ -93,11 +95,13 @@ export async function main(argv, env = process.env) {
     return 0;
   }
 
+  let seen = '';
   /** @param {{ ok: boolean, detail: string }} check @param {Preview['problem']} [problem] */
   const report = (check, problem) => {
     /** @type {Preview} */
     const preview = {
       ...{ kind: 'url', url, sha: values.sha, ready: check.ok, detail: check.detail },
+      ...(seen ? { seen } : {}),
       ...(problem ? { problem } : {}),
     };
     process.stdout.write(`${JSON.stringify(preview)}\n`);
@@ -107,13 +111,21 @@ export async function main(argv, env = process.env) {
     const { host } = new URL(url);
     return report({ ok: false, detail: `this session's network doesn't allow ${host}` }, 'network');
   }
-  const check = await waitForSha(url, values.sha, {
-    timeoutMs: timeout * 1000,
-    intervalMs: interval * 1000,
-  });
-  // Staging that runs another commit says which. Anything else there isn't this product's staging.
-  const other = /: reports [0-9a-f]{7}/.test(check.detail);
-  return report(check, check.ok || other ? undefined : 'address');
+  const started = Date.now();
+  for (;;) {
+    const check = await waitForSha(url, values.sha, { timeoutMs: 0, intervalMs: 0 });
+    if (check.ok) return report(check);
+    const last = check.detail.replace(/^gave up after 0 s: /, '');
+    seen = /^reports ([0-9a-f]{7,40}),/.exec(last)?.[1] ?? seen;
+    if (Date.now() - started >= timeout * 1000) {
+      // Staging that's down answers 5xx or not at all, so that says nothing about the address.
+      const other = /^(?:HTTP 4\d\d|status is|reports no sha)/.test(last);
+      const detail = `gave up after ${Math.round(timeout)} s: ${last}`;
+      return report({ ok: false, detail }, other && !seen ? 'address' : undefined);
+    }
+    process.stderr.write(`preview-web: /healthz ${last}\n`);
+    await sleep(Math.min(interval * 1000, Math.max(0, started + timeout * 1000 - Date.now())));
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -121,11 +133,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // started with this variable.
   if (usesRest(process.env) && !process.env.NODE_USE_ENV_PROXY) {
     const command = ['--disable-warning=UNDICI-EHPA', fileURLToPath(import.meta.url)];
-    const { status } = spawnSync(process.execPath, [...command, ...process.argv.slice(2)], {
+    const child = spawn(process.execPath, [...command, ...process.argv.slice(2)], {
       env: { ...process.env, NODE_USE_ENV_PROXY: '1' },
       stdio: 'inherit',
     });
-    process.exitCode = status ?? 1;
+    for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
+      process.on(signal, () => child.kill(signal));
+    }
+    child.on('close', (code) => {
+      process.exitCode = code ?? 1;
+    });
   } else {
     process.exitCode = await main(process.argv.slice(2));
   }

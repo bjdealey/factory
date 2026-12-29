@@ -124,7 +124,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.protection.ok,
     facts.protection.detail,
     facts.protection.unread
-      ? 'Run /factory:build again once GitHub answers.'
+      ? 'Run /factory:build again once GitHub answers. If it keeps saying this, its reason above is what to fix.'
       : `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
   );
   check(
@@ -408,7 +408,7 @@ export function probe([script, ...args], failure) {
     return {
       ok: false,
       unread: true,
-      detail: "GitHub couldn't be read, so protection isn't known",
+      detail: `GitHub couldn't be read, so protection isn't known (${(result.stderr ?? '').trim().split('\n')[0]})`,
     };
   }
   return result.status === 0

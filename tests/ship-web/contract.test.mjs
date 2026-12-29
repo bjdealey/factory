@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
+import { networkBlocks } from '../../plugins/factory/bin/lib/staging-url.mjs';
 import { validate } from '../../plugins/factory/bin/lib/schema.mjs';
 
 after(removeClouds);
@@ -186,6 +187,29 @@ describe('preview-web.mjs', () => {
     assert.deepEqual(own.calls, [], 'STAGING_URL needs no lookup');
   });
 
+  it('exits 3 for a STAGING_URL that is no address', async () => {
+    const out = await inCloud(['--sha', SHA], {}, { STAGING_URL: 'https://[' });
+    assert.deepEqual([out.code, out.stdout], [3, '']);
+  });
+
+  it('asks the proxy only when requests go through it, and never waits long', async () => {
+    const proxy = createServer();
+    proxy.on('connect', (_req, socket) => socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'));
+    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (proxy.address());
+    const HTTPS_PROXY = `http://me:100%@127.0.0.1:${port}`;
+    try {
+      assert.equal(await networkBlocks(APP, { HTTPS_PROXY }), true);
+      for (const NO_PROXY of ['*', 'a.com,.railway.app', '*.up.railway.app']) {
+        assert.equal(await networkBlocks(APP, { HTTPS_PROXY, NO_PROXY }), false, NO_PROXY);
+      }
+      assert.equal(await networkBlocks(APP, { HTTPS_PROXY, NO_PROXY: 'way.app' }), true);
+      assert.equal(await networkBlocks(APP, {}), false);
+    } finally {
+      proxy.close();
+    }
+  });
+
   it('exits 3 when no deployment has an address, and 4 when GitHub fails', async () => {
     const none = await inCloud(['--print-url'], { '/deployments': [] });
     assert.deepEqual([none.code, none.stdout], [3, '']);
@@ -225,7 +249,7 @@ describe('preview-web.mjs', () => {
       // The request itself goes through the proxy too, and trouble there isn't a "no".
       answer = 'HTTP/1.1 502 Bad Gateway\r\n\r\n';
       const trouble = JSON.parse((await inCloud(['--sha', SHA, '--timeout', '0'], {}, env)).stdout);
-      assert.equal(trouble.problem, 'address');
+      assert.equal(trouble.problem, undefined);
       assert.ok(asked.length >= 3, 'fetch used the proxy');
     } finally {
       proxy.close();
@@ -235,9 +259,46 @@ describe('preview-web.mjs', () => {
   it('tells a wrong address from staging that runs another commit', async () => {
     const at = ['--url', url, '--sha', SHA, '--timeout', '0'];
     Object.assign(staging, { sha: '0'.repeat(40), switchTo: '' });
-    assert.equal(JSON.parse((await preview(at)).stdout).problem, undefined);
+    const older = JSON.parse((await preview(at)).stdout);
+    assert.deepEqual([older.problem, older.seen], [undefined, '0'.repeat(40)]);
+    assert.deepEqual(validate(schema.$defs.previewResult, older), []);
     Object.assign(staging, { sha: '' });
     assert.equal(JSON.parse((await preview(at)).stdout).problem, 'address');
+  });
+
+  it('blames the address only for an answer that is not this app, never for staging being down', async () => {
+    /** @type {(number | string)[]} */
+    let answers = [];
+    const app = createServer((_req, res) => {
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      res.writeHead(typeof next === 'number' ? next : 200, { 'content-type': 'application/json' });
+      res.end(typeof next === 'number' ? '{}' : JSON.stringify({ status: 'ok', sha: next }));
+    });
+    await new Promise((resolve) => app.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (app.address());
+    const ask = async (/** @type {(number | string)[]} */ list, timeout = '0') => {
+      answers = list;
+      const args = ['--url', `http://127.0.0.1:${port}`, '--sha', SHA, '--timeout', timeout];
+      return JSON.parse((await preview([...args, '--interval', '0.1'])).stdout);
+    };
+    try {
+      assert.equal((await ask([502])).problem, undefined);
+      assert.equal((await ask([404])).problem, 'address');
+      // It ran an older commit before it went away, so the address was right.
+      const older = await ask(['1234567890', 404], '1');
+      assert.deepEqual([older.problem, older.seen], [undefined, '1234567890']);
+    } finally {
+      app.close();
+    }
+    const gone = await preview([
+      '--url',
+      `http://127.0.0.1:${port}`,
+      '--sha',
+      SHA,
+      '--timeout',
+      '0',
+    ]);
+    assert.equal(JSON.parse(gone.stdout).problem, undefined);
   });
 
   it('exits 3 when the repo has no STAGING_URL yet, and 2 on bad usage', async () => {
@@ -247,6 +308,7 @@ describe('preview-web.mjs', () => {
     for (const args of [
       ['--sha', 'HEAD'],
       ['--url', 'ftp://x'],
+      ['--url', 'https://['],
       ['--repo', 'nope'],
       ['--timeout', '-1'],
       ['--what'],

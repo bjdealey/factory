@@ -35,7 +35,7 @@ function deployedUrl(repo, env) {
   const name = repo ?? ghJson(['repo', 'view', '--json', 'nameWithOwner'], { env }).nameWithOwner;
   const read = (/** @type {string} */ path) => ghJson(['api', `repos/${name}/${path}`], { env });
   /** @type {{ id: number, environment: string }[]} */
-  const deployments = read('deployments?environment=staging&per_page=10');
+  const deployments = read('deployments?environment=staging&per_page=30');
   const newestFirst = deployments
     .filter((d) => d.environment === 'staging')
     .sort((a, b) => b.id - a.id);
@@ -68,9 +68,20 @@ export async function networkBlocks(address, env) {
   const proxy = env.HTTPS_PROXY || env.https_proxy || '';
   const { protocol, hostname, port } = new URL(address);
   if (protocol !== 'https:' || !URL.canParse(proxy) || !proxy.startsWith('http://')) return false;
+  const direct = (env.NO_PROXY || env.no_proxy || '').split(/[\s,]+/).filter(Boolean);
+  const skips = (/** @type {string} */ entry) => {
+    const name = entry.replace(/^\*?\./, '');
+    return entry === '*' || hostname === name || hostname.endsWith(`.${name}`);
+  };
+  if (direct.some(skips)) return false;
   const via = new URL(proxy);
   const path = `${hostname}:${port || 443}`;
-  const login = decodeURIComponent(`${via.username}:${via.password}`);
+  let login = `${via.username}:${via.password}`;
+  try {
+    login = decodeURIComponent(login);
+  } catch {
+    // Not escaped: it's the login as it is.
+  }
   const headers = {
     host: path,
     ...(via.username
@@ -80,8 +91,8 @@ export async function networkBlocks(address, env) {
   return new Promise((resolve) => {
     const ask = request({
       ...{ host: via.hostname, port: via.port || 80, method: 'CONNECT', path, headers },
-      timeout: 10_000,
     });
+    const late = setTimeout(() => ask.destroy(), 10_000);
     ask.on('connect', (answer, socket) => {
       socket.destroy();
       resolve(answer.statusCode === 403);
@@ -90,9 +101,11 @@ export async function networkBlocks(address, env) {
       answer.destroy();
       resolve(answer.statusCode === 403);
     });
-    ask.on('timeout', () => ask.destroy());
     ask.on('error', () => resolve(false));
-    ask.on('close', () => resolve(false));
+    ask.on('close', () => {
+      clearTimeout(late);
+      resolve(false);
+    });
     ask.end();
   });
 }
