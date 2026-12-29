@@ -153,7 +153,7 @@
     "scope": "product",
     "platforms": ["web"],
     "who": "you",
-    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) for Operate. Store it as a repo secret, which the Sentry poller reads. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
+    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) for Verify and Operate. Store it as a repo secret, which Verify's staging check and Operate's Sentry poller use. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
     "command": "gh secret set SENTRY_READ_TOKEN --repo {{repo}}",
     "verify": {
       "run": ["gh", "secret", "list", "--repo", "{{repo}}", "--json", "name"],

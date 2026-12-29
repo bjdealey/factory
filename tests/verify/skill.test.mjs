@@ -80,6 +80,16 @@ describe('the verify skill', () => {
     assert.match(SKILL, /<!-- factory:reply -->/);
   });
 
+  it('says what step 1 waits for, within its time limit, and what counts as a loop', () => {
+    assert.match(SKILL, /then checks Sentry/);
+    const limit = Number(/`timeout: (\d+)`/.exec(SKILL)?.[1]);
+    assert.ok(limit > (30 + 15 + 15) * 60_000, 'longer than ci, staging and Sentry together');
+    assert.match(
+      read('skills/verify/references/fix-loop.md'),
+      /since Gate 1 or the previous release, whichever is later/,
+    );
+  });
+
   it('links its three references, which exist', () => {
     for (const ref of ['checks.md', 'fix-loop.md', 'dossier.md']) {
       assert.match(SKILL, new RegExp(`\\(references/${ref.replace('.', '\\.')}\\)`));
