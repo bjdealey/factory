@@ -118,6 +118,10 @@ describe('renderDossier', () => {
         'spec/SPEC.md',
         'CONSTRAINTS.md',
         'docs/CONSTRAINTS.md',
+        '.github/workflows/mobile-preview.yml',
+        '.factory/product.json',
+        'apps/mobile/eas.json',
+        'apps/mobile/.maestro/home.yaml',
       ]),
       [
         '.factory/hooks/guard.mjs',
@@ -125,6 +129,9 @@ describe('renderDossier', () => {
         '.github/workflows/sentry-issues.yml',
         'spec/SPEC.md',
         'CONSTRAINTS.md',
+        '.github/workflows/mobile-preview.yml',
+        '.factory/product.json',
+        'apps/mobile/eas.json',
       ],
     );
   });

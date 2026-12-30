@@ -110,6 +110,82 @@ describe('constraint check', () => {
     });
   }
 
+  it("protects what a mobile release rests on, however it's changed", () => {
+    for (const path of [
+      '.github/workflows/mobile-preview.yml',
+      'apps/mobile/scripts/preview-report.mjs',
+      'apps/mobile/src/factory/report.ts',
+      'apps/mobile/src/factory/report.ios.ts',
+      '.factory/product.json',
+      'apps/mobile/eas.json',
+      'eas.json',
+    ]) {
+      const renamed = `diff --git a/${path} b/docs/x.txt\nsimilarity index 100%\nrename from ${path}\nrename to docs/x.txt\n`;
+      for (const text of [diff(path, ['+x']), diff(path, ['-x'], { deleted: true }), renamed]) {
+        const found = checkDiff(text).filter((f) => f.rule === 'protected-path');
+        assert.deepEqual(
+          found.map((f) => f.file),
+          [path],
+          text,
+        );
+      }
+    }
+    const app = ['apps/mobile/src/app/index.tsx', 'apps/mobile/app.config.ts', 'src/factory/a.ts'];
+    for (const path of app) assert.deepEqual(checkDiff(diff(path, ['+x'])), [], path);
+  });
+
+  it('treats a flow as a test', () => {
+    const path = 'apps/mobile/.maestro/home.yaml';
+    /** @param {string} text */
+    const rules = (text) => checkDiff(text).map((f) => f.rule);
+    const step = ['- assertVisible:', '    id: home'];
+    assert.deepEqual(rules(diff(path, ['-x'], { deleted: true })), ['deleted-test']);
+    for (const to of ['apps/mobile/.maestro/home.yaml.off', 'docs/home.yaml'])
+      assert.deepEqual(rules(`diff --git a/${path} b/${to}\nsimilarity index 100%\n`), [
+        'deleted-test',
+      ]);
+    assert.deepEqual(
+      rules(
+        diff(
+          path,
+          step.map((l) => `-${l}`),
+        ),
+      ),
+      ['removed-assertion'],
+    );
+    assert.deepEqual(rules(diff(path, ['-- extendedWaitUntil:', '-    visible: x'])), [
+      'removed-assertion',
+    ]);
+    for (const lines of [
+      ['-  - smoke', '+  - slow'],
+      ['-tags: [smoke]', '+tags: [slow]'],
+      ['-tags:', '+labels:'],
+      ['-  - smoke', '+  # - smoke'],
+    ])
+      assert.deepEqual(rules(diff(path, lines)), ['skipped-test'], lines.join());
+    for (const lines of [
+      step.map((l) => `+${l}`),
+      ['-- assertVisible: Home', ...step.map((l) => `+${l}`)],
+      ['-  - smoke', '+  - "smoke"'],
+      ['-- tapOn: Play', '+- tapOn: Start'],
+    ])
+      assert.deepEqual(rules(diff(path, lines)), [], lines.join());
+    assert.deepEqual(rules(`diff --git a/${path} b/apps/mobile/.maestro/start.yaml\n`), []);
+  });
+
+  it("holds the app's own tests to the same rules", () => {
+    const path = 'apps/mobile/src/screens/Home.test.tsx';
+    /** @param {string} file @param {string[]} lines */
+    const rules = (file, lines) => checkDiff(diff(file, lines)).map((f) => f.rule);
+    for (const skipped of ['test.skip(', 'xit(', 'fit(', 'fdescribe('])
+      assert.deepEqual(rules(path, [`+${skipped}'x', () => {});`]), ['skipped-test'], skipped);
+    assert.deepEqual(rules(path, ['-  expect(a).toBe(1);']), ['removed-assertion']);
+    assert.deepEqual(rules('apps/mobile/jest.config.mjs', ['-  lines: 80,', '+  lines: 60,']), [
+      'lowered-threshold',
+    ]);
+    assert.deepEqual(rules('apps/mobile/src/size.ts', ['+  fit(box);']), []);
+  });
+
   it('names each protected path, and a raised warning limit', () => {
     const files = checkDiff(FIXTURES['protected-path']).map((f) => f.file);
     assert.deepEqual(files, [

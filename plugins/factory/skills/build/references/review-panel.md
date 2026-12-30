@@ -21,11 +21,11 @@ it again just before merging. Each finding is **blocking**:
 | --- | --- |
 | `suppression` | an added `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error` or `eslint-disable` |
 | `skipped-test` | `.skip`, `.only`, `.todo`, `xit`, `test.fixme` or `skip: true` |
-| `removed-assertion` | a test file losing more assertions than it gains |
+| `removed-assertion` | a test or a mobile flow losing more assertions than it gains |
 | `deleted-test` | a deleted test file, or one losing more tests than it gains |
 | `stub` | "not implemented", a TODO to implement, or a stub left in source |
 | `lowered-threshold` | a coverage or other threshold lowered, or a warning limit raised |
-| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `spec/` or `CONSTRAINTS.md` |
+| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `spec/`, a mobile product's preview and store settings, or `CONSTRAINTS.md` |
 
 ## Weighing findings
 

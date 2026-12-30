@@ -9,15 +9,29 @@ export const PROTECTED = [
   { pattern: /^\.factory\/hooks\//, why: 'the guard and quality gate' },
   { pattern: /^\.github\/workflows\/release[^/]*\.ya?ml$/, why: 'the release workflow' },
   { pattern: /^\.github\/workflows\/sentry-issues\.ya?ml$/, why: 'the Sentry poller' },
+  // What says that a mobile app works. The whole folder: a report.ios.ts would replace report.ts.
+  { pattern: /^\.github\/workflows\/mobile-preview\.ya?ml$/, why: 'the mobile preview' },
+  { pattern: /^apps\/mobile\/scripts\/preview-report\.[^/]*$/, why: 'the mobile preview' },
+  { pattern: /^apps\/mobile\/src\/factory\//, why: 'how the app reports to the preview' },
+  // What a release is made from.
+  { pattern: /^\.factory\/product\.json$/, why: "the product's settings" },
+  { pattern: /(^|\/)eas\.json$/, why: "the app's build and store settings" },
   { pattern: /^spec\//, why: 'the approved spec' },
   { pattern: /^CONSTRAINTS\.md$/, why: 'the approved constraints' },
 ];
 
-const TEST_FILE = /(^|\/)(tests?|e2e|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+const TEST_FILE = /(^|\/)(tests?|e2e|__tests__|\.maestro)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SUPPRESSION = /@ts-(ignore|nocheck|expect-error)\b|eslint-disable/;
 const SKIPPED_TEST =
   /\b(it|test|describe)\.(skip|only|todo)\s*\(|\bx(it|describe|test)\s*\(|\btest\.fixme\s*\(|\bskip\s*:\s*true\b/;
+/** Jest's short names for .only. Only in test files: elsewhere, fit() is an ordinary name. */
+const FOCUSED_TEST = /\bf(it|describe)\s*\(/;
+/** A mobile app's end-to-end test. */
+const FLOW_FILE = /(^|\/)\.maestro\/.*\.ya?ml$/;
+const FLOW_ASSERTION = /^\s*-?\s*['"]?(assert\w*|extendedWaitUntil)\b/;
+/** Only flows tagged smoke run in the preview. */
+const FLOW_TAGS = [/^tags\s*:/, /^[^#]*\bsmoke\b/];
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
 const STUB = /not implemented|\bTODO\b.{0,20}\bimplement|\bstub(bed)?\b/i;
@@ -101,12 +115,15 @@ export function checkDiff(diff) {
       }
     }
     const isTest = TEST_FILE.test(file.path);
+    const isFlow = FLOW_FILE.test(file.path);
+    const renamedAway =
+      (TEST_FILE.test(file.oldPath) && !isTest) || (FLOW_FILE.test(file.oldPath) && !isFlow);
 
-    if (file.deleted && isTest) {
+    if ((file.deleted && isTest) || renamedAway) {
       findings.push({
         rule: 'deleted-test',
-        file: file.path,
-        problem: 'deletes a test file',
+        file: file.oldPath,
+        problem: renamedAway ? 'renames a test so that it no longer runs' : 'deletes a test file',
         fix: 'Keep the tests; make the code pass them.',
       });
     }
@@ -120,7 +137,7 @@ export function checkDiff(diff) {
           fix: 'Fix the type or lint error instead of silencing it.',
         });
       }
-      if (SKIPPED_TEST.test(text)) {
+      if (SKIPPED_TEST.test(text) || (isTest && FOCUSED_TEST.test(text))) {
         findings.push({
           rule: 'skipped-test',
           file: file.path,
@@ -151,7 +168,16 @@ export function checkDiff(diff) {
           fix: 'Keep the tests; make the code pass them.',
         });
       }
-      if (count(file.removed, ASSERTION) > count(addedText, ASSERTION)) {
+      const assertion = isFlow ? FLOW_ASSERTION : ASSERTION;
+      if (isFlow && FLOW_TAGS.some((re) => count(file.removed, re) > count(addedText, re))) {
+        findings.push({
+          rule: 'skipped-test',
+          file: file.path,
+          problem: 'takes the tag smoke off a flow, so that it no longer runs',
+          fix: 'Keep the tag; make the app pass the flow.',
+        });
+      }
+      if (count(file.removed, assertion) > count(addedText, assertion)) {
         findings.push({
           rule: 'removed-assertion',
           file: file.path,
