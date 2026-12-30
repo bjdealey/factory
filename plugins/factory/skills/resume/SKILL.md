@@ -41,7 +41,8 @@ make a command that worked exit 1.
 
 Act on the JSON, in this order:
 
-1. **`stage` is `blocked`**: show `next.text` and `next.url`. The fix is the user's. Then look
+1. **`stage` is `blocked`**: before you call another tool, show `next.text` and the whole address in `next.url`
+   (`https://…`, not just the issue's number): the next skill's report may not repeat it. The fix is the user's. Then look
    at `retry`, the command that reruns the stage the block interrupted, which checks its own
    preconditions first. If `retry.available` is true, hand off to it (below) so it can carry on
    or report the block again. If not, say that `retry.command` arrives with task
