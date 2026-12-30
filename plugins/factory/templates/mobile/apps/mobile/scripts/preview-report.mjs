@@ -121,23 +121,22 @@ export function device(platform, appId, exec) {
   let since = 0;
   const inSimulator = (/** @type {string[]} */ ...args) =>
     exec('xcrun', ['simctl', 'spawn', 'booted', ...args]);
-  const show = (/** @type {string} */ predicate) =>
-    inSimulator(
-      'log',
-      'show',
-      '--style',
-      'compact',
-      '--start',
-      `@${since}`,
-      '--predicate',
-      predicate,
-    );
+  const reactLog = 'subsystem == "com.facebook.react.log" AND category ==';
+  // What the app logs is "info", which `log show` leaves out unless it's asked for.
+  const show = (/** @type {string} */ predicate) => {
+    const args = ['--info', '--style', 'compact', '--start', `@${since}`, '--predicate', predicate];
+    return inSimulator('log', 'show', ...args);
+  };
   return {
     clear: () => {
       since = Math.floor(Date.now() / 1000);
+      // "info" is otherwise kept only in memory, and on a slow machine may be gone by the end. If
+      // this doesn't work, a missing commit shows it.
+      const mode = ['--mode', 'level:info,persist:info', '--subsystem', 'com.facebook.react.log'];
+      inSimulator('log', 'config', ...mode);
       return { ok: true, out: '' };
     },
-    log: () => show('subsystem == "com.facebook.react.log" AND category == "javascript"'),
+    log: () => show(`${reactLog} "javascript"`),
     running: () =>
       inSimulator('launchctl', 'list')
         .out.split('\n')
@@ -147,7 +146,7 @@ export function device(platform, appId, exec) {
     // next flow too.
     crashes: () => {
       const fatal = show(
-        'subsystem == "com.facebook.react.log" AND category == "native" AND messageType == fault',
+        `${reactLog} "native" AND eventMessage BEGINSWITH "Unhandled JS Exception"`,
       );
       const minutes = Math.ceil((Date.now() / 1000 - since) / 60) + 1;
       const reports = exec('find', [
@@ -199,7 +198,10 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
     const log = app.log();
     if (!log.ok) wrong.push("the app's log couldn't be read");
     const said = readLog(log.out);
-    if (!said.shas.length) wrong.push('the app reported no commit');
+    if (!said.shas.length) {
+      const lines = log.out.split('\n').filter(Boolean).length;
+      wrong.push(`the app reported no commit (${lines} lines of its log read)`);
+    }
     for (const sha of said.shas) shas.add(sha);
     flows.push({ platform, name, ok: !wrong.length, screens, errors: said.errors });
     problems.push(...wrong.map((w) => `${name}: ${w}`));

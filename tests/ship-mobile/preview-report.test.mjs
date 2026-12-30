@@ -59,7 +59,7 @@ function phone({ log = started, fails = [], gone = false, broken = [], crash = '
       };
     }
     if (line.includes('-b crash -d')) return { ok: true, out: crash };
-    if (line.includes('messageType == fault') || command === 'find') {
+    if (line.includes('Unhandled JS Exception') || command === 'find') {
       return { ok: true, out: crash };
     }
     if (line.includes('logcat -d') || line.includes('log show')) {
@@ -188,7 +188,11 @@ describe('runFlows', () => {
       /the app reported no commit/,
     ],
     ['the app is gone at the end', { gone: true }, /^home: the app was not running at the end$/],
-    ['the app reports no commit', { log: '' }, /^home: the app reported no commit$/],
+    [
+      'the app reports no commit',
+      { log: '' },
+      /^home: the app reported no commit \(0 lines of its log read\)$/,
+    ],
     ["the log can't be read", { broken: ['logcat -d'] }, /log couldn't be read/],
     ["the log can't be cleared", { broken: ['main,crash -c'] }, /log couldn't be cleared/],
     [
@@ -215,6 +219,14 @@ describe('runFlows', () => {
       assert.ok(r.flows.every((f) => !f.ok));
     });
   }
+
+  it("asks iOS for the app's own log lines, which it leaves out by default", async () => {
+    const device = phone({ broken: ['log config'] });
+    assert.deepEqual((await report(device, undefined, 'ios')).problems, []);
+    const shows = device.calls.filter((line) => line.includes('log show'));
+    assert.equal(shows.length, 2);
+    for (const line of shows) assert.match(line, /log show --info /);
+  });
 
   for (const [what, crash] of [
     [
