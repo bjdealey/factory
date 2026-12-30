@@ -1,0 +1,146 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "The first store release needs accounts, keys and ids the spec didn't mention, and iOS keys need a terminal",
+    "resolution": "Checked in Expo's docs. Ids added to the settings, iOS terminal step stated (R6.3), and a refused first Android release gives the build to upload (R3.3)"
+  },
+  {
+    "id": "D2",
+    "severity": "blocking",
+    "problem": "A Build PR could switch the release to a public track",
+    "resolution": "release.yml writes the track itself (R3.2); eas.json and product.json are protected (R4.4)"
+  },
+  {
+    "id": "D3",
+    "severity": "blocking",
+    "problem": "product.json is git-ignored today",
+    "resolution": "Committed from 0.12.0, with a fallback for older products (R1.6)"
+  },
+  {
+    "id": "D4",
+    "severity": "blocking",
+    "problem": "Merging package.json could break the existing app or its deploys",
+    "resolution": "New refusals (R5.3), and the PR lists every renamed script (R5.5)"
+  },
+  {
+    "id": "D5",
+    "severity": "major",
+    "problem": "Refusing factory/adopt contradicted resuming it",
+    "resolution": "The script knows its own branch by a commit trailer"
+  },
+  {
+    "id": "D6",
+    "severity": "major",
+    "problem": "The interview's own file made the tree dirty",
+    "resolution": "It goes in .factory/adopt.intent.md, excluded from git"
+  },
+  {
+    "id": "D7",
+    "severity": "major",
+    "problem": "Nothing said how a session recognises each adoption state",
+    "resolution": "A state table in interfaces.md, and R5.7"
+  },
+  {
+    "id": "D8",
+    "severity": "major",
+    "problem": "A bare node --test would pick up the factory's tests",
+    "resolution": "Limited to the existing tests (R5.2), and criterion 3 tests it"
+  },
+  {
+    "id": "D9",
+    "severity": "major",
+    "problem": "Folder-level skips could turn off checks for new code",
+    "resolution": "apps/ and packages/ are refused; shared folders are listed file by file"
+  },
+  {
+    "id": "D10",
+    "severity": "major",
+    "problem": "The preview's evidence couldn't carry screens, errors or the commit",
+    "resolution": "Added to the log line, from protected files; flows count as tests (R2.6)"
+  },
+  {
+    "id": "D11",
+    "severity": "major",
+    "problem": "Sentry's upload token was in the wrong place",
+    "resolution": "Stored at Expo; the preview uploads nothing"
+  },
+  {
+    "id": "D12",
+    "severity": "major",
+    "problem": "A mobile release also publishes changes to the live site, unannounced",
+    "resolution": "The release PR lists them (R3.7); existing files alone start no release (R5.9)"
+  },
+  {
+    "id": "D13",
+    "severity": "major",
+    "problem": "The browser route left the production environment unchecked",
+    "resolution": "Its own step (R6.4), and release.yml checks it before building (R3.5)"
+  },
+  {
+    "id": "D14",
+    "severity": "major",
+    "problem": "Build can't delete the old code's tests",
+    "resolution": "Removing old code is the owner's PR (R5.9)"
+  },
+  {
+    "id": "D15",
+    "severity": "major",
+    "problem": "R1.3 would have refused web,api",
+    "resolution": "The refused combinations are named"
+  },
+  {
+    "id": "D16",
+    "severity": "major",
+    "problem": "An empty repo has nothing to open a PR against",
+    "resolution": "The repo needs a README, and one with no commits is refused (R5.3, R6.2)"
+  },
+  {
+    "id": "D17",
+    "severity": "major",
+    "problem": "Creating labels from the cloud was unproved",
+    "resolution": "Tried: GitHub accepts the call. Only the factory's code refused it"
+  },
+  {
+    "id": "D18",
+    "severity": "major",
+    "problem": "'Accepted by the store' had no testable meaning",
+    "resolution": "It means the submission finished at Expo (R3.1); export compliance is answered (R3.8)"
+  },
+  {
+    "id": "D19",
+    "severity": "major",
+    "problem": "The factory's .gitattributes line would override existing rules",
+    "resolution": "It goes first"
+  },
+  {
+    "id": "D20",
+    "severity": "minor",
+    "problem": "The ship contract's schema and Verify's time limit didn't fit",
+    "resolution": "Every schema change is listed; one 110-minute limit"
+  },
+  {
+    "id": "D21",
+    "severity": "minor",
+    "problem": "The quality gate's memory doesn't read Jest",
+    "resolution": "Stated in R1.2. Not changed: it would loosen the gate"
+  },
+  {
+    "id": "D22",
+    "severity": "minor",
+    "problem": "The guard's new rules weren't testable",
+    "resolution": "File patterns named, and the fail-closed list extended (R4.1, R4.2)"
+  },
+  {
+    "id": "D23",
+    "severity": "minor",
+    "problem": "Checking kept files would fail after an ordinary site edit",
+    "resolution": "It compares the merge commit with the one before it"
+  },
+  {
+    "id": "D24",
+    "severity": "minor",
+    "problem": "Jekyll could trip over the factory's files",
+    "resolution": "They are excluded from the site (R5.10), and --finish reports a failed Pages build"
+  }
+]
