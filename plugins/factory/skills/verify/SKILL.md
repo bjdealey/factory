@@ -112,7 +112,8 @@ updates the open one) labelled `factory:release`, and records `gate gate2 pendin
 the stage to `gate2`. Exit 1 lists `problems`: `ledger block "release PR not opened: <first
 problem>"`, report them, and stop. Otherwise tell the user, in three lines: the PR link, the
 version, and **"Merging it is Gate 2: it deploys to production. Nothing else is needed from
-you."** Then step 5.
+you."** For a mobile product say instead that merging sends it to testers, and what the PR lists as still needed in
+the stores. Then step 5.
 
 ## 5. Wait for Gate 2
 

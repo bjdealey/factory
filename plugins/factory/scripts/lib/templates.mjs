@@ -174,7 +174,7 @@ const RELEASES = {
   mobile: {
     releaseMerging:
       "Merging sends it to your testers through\nrelease.yml. A store can't take a build back, so nothing is rolled back if it's bad.",
-    releaseFailed: "a release didn't reach every store",
+    releaseFailed: "a release failed, or didn't reach every store",
     releaseFailedShort: "a release didn't reach every store",
     releaseFollowUp: '`release.yml` opens a new issue if it fails',
     releaseReproduce:
@@ -185,7 +185,7 @@ const RELEASES = {
     releaseConfig:
       'A release that failed before any build, or that a store refused, is most often `config-or-env`.',
     releaseSeverity:
-      'A release issue is `high` when it\n   says that a build went to the wrong track, otherwise `medium`: testers keep the version\n   they have. Nothing was rolled back, so never say that it was.',
+      'A release issue is `high` when it\n   says that a build went to the wrong track, otherwise `medium`. The body says which\n   store has the new build: testers of the others keep the version they have. Nothing was rolled back, so never say that it was.',
   },
 };
 

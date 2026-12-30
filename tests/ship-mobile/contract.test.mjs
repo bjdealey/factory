@@ -95,6 +95,14 @@ describe("Operate's files in a mobile product", () => {
       );
     assert.match(mobile[0], /Merging sends it to your testers/);
     assert.match(mobile[1], /what each store has/);
-    assert.match(texts(product)[0], /rolls back automatically if the smoke check fails/);
+    const web = texts(product);
+    assert.match(web[0], /rolls back automatically if the smoke check fails/);
+    assert.match(web[0], /`release\.yml` smoke-tests it and opens a new issue/);
+    assert.match(web[1], /marker: a release failed its smoke check or never deployed\)/);
+    assert.match(web[1], /the body lists which smoke checks failed/);
+    assert.match(web[1], /never deployed \(no smoke check ran\) is most often/);
+    assert.match(web[1], /production is back on the previous/);
+    assert.match(web[2], /`\/healthz` reporting the wrong SHA or a page not\n {3}loading\)/);
+    assert.match(web[2], /\n {3}pnpm exec vitest run <test file>\n {3}```/);
   });
 });

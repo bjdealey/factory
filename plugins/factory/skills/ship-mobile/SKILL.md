@@ -30,7 +30,7 @@ Run it as a background command with the longest time limit: it waits up to 90 mi
 `mobile-preview.yml`, then prints `{"kind":"run","url":…,"sha":…,"ready":true|false,"detail":…,"flows":[…]}`.
 
 - Exit 0: ready. Every store in the settings has at least one flow, and all of them passed.
-- Exit 1: not ready. `detail` says what failed or that time ran out. The run at `url` has the screenshots.
+- Exit 1: not ready. `detail` says what failed or that time ran out. The run at `url`, if there is one, has the log and any screenshots.
 - Exit 4: GitHub couldn't be read.
 
 A push to `develop` starts the run. Never start a build at Expo yourself.
@@ -51,7 +51,8 @@ from half an hour to a few hours, most of it waiting for Expo.
   and people outside the App Store Connect team get it only after Apple's beta review. The user checks
   that testers see it.
 - Never run `eas build`, `eas submit`, `eas update` or any other command that changes something at Expo or in a
-  store, and never re-run `release.yml`. The guard blocks these; don't look for another way.
+  store, and never re-run `release.yml`. The guard blocks sending to a store, production updates and
+  `release.yml`. It doesn't block the rest, such as `eas build` or `eas credentials`: this rule does.
 - The version is `package.json`'s. `release.yml` refuses one that's already released, so Verify's
   `chore/version-<x>` PR must raise it, and so must a hotfix PR (patch). Expo counts the build numbers.
 - It writes the store settings itself. What `apps/mobile/eas.json` says is only for the user's own use of the EAS CLI.
@@ -60,7 +61,8 @@ from half an hour to a few hours, most of it waiting for Expo.
 ## When a release fails
 
 It publishes nothing and opens one issue for the version (label `bug`, with the `factory:release-rollback`
-marker), which says what each store has and what to do. Nothing was undone, so don't say that it was.
+marker), which says what each store has and what to do. Nothing was undone, so don't say that it was. A version
+that is already released, or older than the latest, stops earlier and opens no issue: the run says why.
 
 - The cause is a setting at GitHub, Expo or a store, or one of them was down: once that's right, **the user** opens
   the run and chooses "Re-run failed jobs". Any number of times is safe.
@@ -75,7 +77,7 @@ Only the user can, in the store:
 - **TestFlight:** in App Store Connect, open TestFlight, then the build, and choose Expire Build.
 - **Google Play:** in the Play Console, open Testing, Internal testing, and choose Pause track.
 
-Phones that have the build keep it. The way back is a newer version with the fix, which Operate or the next cycle brings.
+Don't count on either to take the build off phones that have it. The way back is a newer version with the fix, which Operate or the next cycle brings.
 
 ## What is where
 
