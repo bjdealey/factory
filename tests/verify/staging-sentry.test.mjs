@@ -8,7 +8,11 @@ import { after, afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GitHubUnavailableError } from '../../plugins/factory/scripts/lib/gh.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
-import { checkSentry, TIMEOUT_MS } from '../../plugins/factory/scripts/lib/staging-sentry.mjs';
+import {
+  checkMobileSentry,
+  checkSentry,
+  TIMEOUT_MS,
+} from '../../plugins/factory/scripts/lib/staging-sentry.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
 const FILE = '.github/workflows/staging-sentry.yml';
@@ -76,6 +80,23 @@ function check(state = {}, files = {}, timeoutMs = 20_000) {
     .map((text) => JSON.parse(text));
   return { ...result, calls, started: calls.filter((c) => c[0] === 'workflow') };
 }
+
+describe('checkMobileSentry', () => {
+  it('never blocks, and always warns that no test error was sent', () => {
+    for (const [config, says] of /** @type {const} */ ([
+      [DSN, /^sentry: it has a DSN, but no test error was sent/],
+      ['{"dsn":""}', /^sentry: there is no DSN.*no test error was sent.*sentry\.config\.json/],
+      ['not json', /^sentry: there is no DSN/],
+      [null, /^sentry: there is no DSN/],
+    ])) {
+      const git = (/** @type {string[]} */ args) =>
+        args[0] === 'show' ? (config ?? '') : config === null ? '' : 'sentry.config.json\n';
+      const { ok, warning } = checkMobileSentry({ git });
+      assert.equal(ok, true);
+      assert.match(warning, says);
+    }
+  });
+});
 
 describe('checkSentry', () => {
   it('blocks once with everything that is missing, and starts nothing', () => {
