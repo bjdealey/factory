@@ -16,11 +16,11 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
 ## Build mode
 
 1. Read the issue: `node "<plugin>/scripts/gh.mjs" issue view <n> --json title,body,labels`. Its Goal, Acceptance criteria,
-   Verify, Likely files, Spec and Risk sections are the whole job. `$STAGING_URL` in it is
+   Verify, Likely files, Spec and Risk sections are the whole job. A mobile product, which has
+   `apps/mobile/`, has no staging address: don't look for one. Otherwise `$STAGING_URL` in it is
    staging's address: `export STAGING_URL=$(node "<plugin>/scripts/preview-web.mjs" --print-url)`. If
    the variable is empty after that, leave out what needs staging and say so in the PR body. The
    repo is public, so never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
-   A mobile product, which has `apps/mobile/`, has no staging address: don't look for one.
 2. Start from the latest `develop` in this worktree:
    `git fetch origin && git switch -c feat/<n>-<short-slug> origin/develop`, then
    `pnpm install --frozen-lockfile`. On a retry, the prompt names the branch to use instead and

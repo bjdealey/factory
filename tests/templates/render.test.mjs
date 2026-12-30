@@ -85,18 +85,29 @@ describe("a web product, against 0.11.3's", () => {
     const before = JSON.parse(
       readFileSync(new URL('../fixtures/web-render-0.11.3.json', import.meta.url), 'utf8'),
     );
-    const now = Object.fromEntries(
-      [...plan].map(([f, c]) => [f, createHash('sha256').update(c).digest('hex')]),
-    );
-    const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])]
-      .filter((f) => before[f] !== now[f])
-      .sort();
-    assert.deepEqual(changed, ['.gitignore', 'labels.json']);
-    const ignored = String(plan.get('.gitignore')).split('\n');
-    assert.ok(ignored.includes('!.factory/product.json'));
-    const labels = JSON.parse(String(plan.get('labels.json')));
-    const added = labels.filter((/** @type {{ name: string }} */ l) => l.name === 'area:mobile');
-    assert.equal(added.length, 1);
+    // The lines that criterion 7 lets each of these files gain. Without them, it's the old file.
+    /** @type {Record<string, string[]>} */
+    const gained = {
+      '.gitignore': [
+        "# So are the product's settings, and what its protection is",
+        '!.factory/product.json',
+        '!.factory/protection/',
+      ],
+      'labels.json': [
+        '  { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },',
+      ],
+    };
+    /** @type {Record<string, string>} */
+    const now = {};
+    for (const [file, contents] of plan) {
+      let old = contents;
+      for (const line of gained[file] ?? []) {
+        assert.equal(String(old).split(`${line}\n`).length, 2, `${file} has it once: ${line}`);
+        old = String(old).replace(`${line}\n`, '');
+      }
+      now[file] = createHash('sha256').update(old).digest('hex');
+    }
+    assert.deepEqual(now, before);
   });
 });
 
@@ -133,15 +144,13 @@ describe('templates/common', () => {
     assert.match(text('CLAUDE.md'), /^# Screen Compiler/);
   });
 
-  it('commits the hooks and Operate files, and nothing else under .factory', () => {
+  it('commits the hooks, Operate files, settings and protection, and nothing else under .factory', () => {
     const ignore = text('.gitignore').split('\n');
-    for (const line of [
-      '.factory/*',
-      '!.factory/hooks/',
-      '!.factory/operate/',
-      '.env*',
-      '!.env.example',
-    ]) {
+    assert.deepEqual(
+      ignore.filter((line) => line.startsWith('!.factory')),
+      ['hooks/', 'operate/', 'product.json', 'protection/'].map((f) => `!.factory/${f}`),
+    );
+    for (const line of ['.factory/*', '.env*', '!.env.example']) {
       assert.ok(ignore.includes(line), line);
     }
   });

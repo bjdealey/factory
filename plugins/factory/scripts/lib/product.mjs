@@ -30,6 +30,16 @@ const STORES = ['ios', 'android'];
 /** What both stores take: no capitals, hyphens or underscores. */
 const APP_ID = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/;
 
+/** Java's own words. An identifier is also the name of the Android app's Java package. */
+const RESERVED = new Set(
+  (
+    'abstract assert boolean break byte case catch char class const continue default do double else ' +
+    'enum extends false final finally float for goto if implements import instanceof int interface ' +
+    'long native new null package private protected public return short static strictfp super switch ' +
+    'synchronized this throw throws transient true try void volatile while'
+  ).split(' '),
+);
+
 /** Settings that can't be used. The message says which and why. */
 export class ProductError extends Error {}
 
@@ -70,6 +80,9 @@ function mobileProblem(mobile) {
   const { id, stores, expoProject, ascApp } = mobile;
   if (typeof id !== 'string' || !APP_ID.test(id))
     return `the app's identifier${id ? ` "${id}"` : ' is missing: it'} must be two or more words of lower-case letters and digits, each starting with a letter, with dots between them, such as com.example.player`;
+  const reserved = id.split('.').find((word) => RESERVED.has(word));
+  if (reserved)
+    return `the app's identifier "${id}" can't have the word "${reserved}": Java keeps it`;
   if (
     !Array.isArray(stores) ||
     !stores.length ||
@@ -88,8 +101,11 @@ function mobileProblem(mobile) {
 const isRepoPath = (path) =>
   typeof path === 'string' &&
   path !== '' &&
-  !/^[/\\]|^[A-Za-z]:|\\|[\r\n]/.test(path) &&
-  !path.split('/').includes('..');
+  !/^!|^[A-Za-z]:|[\\*\r\n]/.test(path) &&
+  // Only a folder's last part is empty: "icons/".
+  !path
+    .split('/')
+    .some((part, i, all) => ['.', '..'].includes(part) || (!part && !(i && i === all.length - 1)));
 
 /**
  * What is wrong with a settings file's contents, or null.

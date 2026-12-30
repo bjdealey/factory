@@ -18,10 +18,10 @@ test-results/
 .claude/settings.local.json
 .claude/worktrees/
 
-# Factory: the ledger, logs and run records stay local; the hooks, the Operate files and the
-# product's settings are committed
+# Factory: the ledger, logs and run records stay local; the hooks and Operate files are committed
 .factory/*
 !.factory/hooks/
 !.factory/operate/
+# So are the product's settings, and what its protection is
 !.factory/product.json
 !.factory/protection/

@@ -66,6 +66,10 @@ describe('readProduct', () => {
     ['a path outside the repo', { ...APP, existing: ['a/../../b'] }, /existing must be/],
     ['an absolute path', { ...APP, existing: ['/etc'] }, /existing must be/],
     ['a Windows path', { ...APP, existing: ['C:/x'] }, /existing must be/],
+    ['a pattern for a path', { ...APP, existing: ['**'] }, /existing must be/],
+    ['a path taken back', { ...APP, existing: ['!a.js'] }, /existing must be/],
+    ['the whole repo', { ...APP, existing: ['./'] }, /existing must be/],
+    ['an empty folder name', { ...APP, existing: ['a//b'] }, /existing must be/],
     ['existing that is no list', { ...APP, existing: 'index.html' }, /existing must be/],
   ])) {
     it(`refuses ${name}`, () => {
@@ -101,6 +105,8 @@ describe('mobileSettings', () => {
       'com.Example.app',
       'com.example.app\n',
       "com.example.a'b",
+      'com.example.new',
+      'int.example',
     ])
       assert.throws(() => mobileSettings(id, ['ios']), ProductError, String(id));
   });

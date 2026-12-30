@@ -128,7 +128,7 @@ given. Both use one shared function for that least.
     "existing": ["index.html", "ipod.js", "docs/notes.md"]
 
 `mobile` is there only with that platform. `id` is two or more dot-separated words of lower-case letters and digits, each
-starting with a letter: both stores take that. `expoProject` is Expo's project id and `ascApp` is App Store Connect's app id (iOS only). Neither
+starting with a letter and none a Java keyword: both stores take that. `expoProject` is Expo's project id and `ascApp` is App Store Connect's app id (iOS only). Neither
 is secret, and both start empty. The owner gives them in setup, and Define writes them on the spec branch, so the owner approves
 them by merging. Later changes come as a PR that the owner merges, since `merge-pr.mjs` refuses the file.
 
