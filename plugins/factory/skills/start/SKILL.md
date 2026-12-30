@@ -17,8 +17,9 @@ Arguments: `$ARGUMENTS`
     [feature.md](references/feature.md), which says how each step below differs. The one exception is a repo that the factory
     was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
     its first cycle isn't over, so this is no feature: do what `--continue` does.
-  - **Another git repo, with its `origin` on GitHub**: do step 0, then go to [convert.md](references/convert.md), which offers
-    to add the factory to it.
+  - **Another git repo, with its `origin` on GitHub**: do step 0, then **open [convert.md](references/convert.md) with the Read tool
+    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo, and
+    nothing of step 1 is asked or mentioned until they've answered it.
   - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.

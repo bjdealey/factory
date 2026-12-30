@@ -29,6 +29,8 @@ Unless `.factory/adopt.intent.md` is here already, or they said yes to starting 
 
 In a cloud session, don't offer the second: a repo can't be made from there. Ask only whether to convert this one. If they don't want either, stop.
 
+Ask that alone, and end your turn. Don't say yet what you'll ask later, such as the stores or an identifier.
+
 ## The interview
 
 If `.factory/adopt.intent.md` is here, the interview was held: show it, ask only whether it still holds, and go on.
