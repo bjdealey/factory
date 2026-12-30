@@ -77,7 +77,6 @@ describe('the verify skill', () => {
     assert.match(SKILL, /Run this \*\*in the background\*\*/);
     assert.equal((SKILL.match(/as a \*\*background\*\* shell command/g) ?? []).length, 2);
     assert.match(SKILL, /never run or re-run `release\.yml`/);
-    assert.match(SKILL, /<!-- factory:reply -->/);
   });
 
   it('says what step 1 waits for, within its time limit, and what counts as a loop', () => {

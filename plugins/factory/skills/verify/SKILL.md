@@ -117,11 +117,12 @@ you."** Then step 5.
 Run this as a **background** shell command and wait for it to finish:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <release pr> --unanswered
+node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <release pr> --unanswered --timeout 110
 ```
 
-`--unanswered` reports every comment since your last reply on the PR. Once a wait has printed its
-JSON, use `--since <since from that JSON>` instead.
+`--unanswered` reports every comment you haven't answered yet. Once a wait has printed its JSON, use
+`--since <since from that JSON>` instead. Give the command the longest time limit
+(`timeout: 7200000`): the default stops it after 30 minutes. `--timeout 110` ends it just before that.
 
 **In a cloud session** the machine can be paused while it waits, so also subscribe to the PR if the
 session has a tool for it (`subscribe_pr_activity`; load it with ToolSearch if it's listed there), and
@@ -137,7 +138,8 @@ and act on its JSON alone. If two waits report the same comment, act on it once.
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `merged`  | Step 6.                                                                                                                                                                                                                          |
 | `closed`  | `ledger block "release PR #<n> was closed without merging"`; say that `/factory:verify` opens a new one. Stop.                                                                                                                   |
-| `comment` | For each comment: a question gets an answer, a change request becomes an issue (below). Reply on the PR with `gh.mjs pr comment <n> --body-file -`, starting the body with `<!-- factory:reply -->`. Then wait again with `--since`. |
+| `comment` | For each comment: a question gets an answer, a change request becomes an issue (below). Once all are dealt with, reply on the PR once, with `gh.mjs pr comment <n> --body-file -` and a body that ends with the JSON's `reply` text. Then wait again with `--since`. |
+| `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` carries on once it can be. Stop. |
 
 A change request: file it with `gh.mjs issue create` in the issue format Define uses (Goal,

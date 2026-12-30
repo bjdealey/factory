@@ -16,7 +16,7 @@ safe to run again.
 | 8 Doubt review | `.factory/doubt.json` exists |
 | 9 Plan | `.factory/plan.json` passes `create-issues.mjs --check` |
 | 10 Budget and issues | `tasks/plan.md` names issue numbers (`#12`), not keys |
-| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/bin/gh.mjs" pr view factory/spec --json state` finds an open PR |
+| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/bin/gh.mjs" pr list --head factory/spec --state open --json number` finds one |
 | 12 Gate 1 | the ledger's stage is `gate1`: start the wait |
 
 The interview can't be resumed half-way: if there's no intent file, ask from the beginning,

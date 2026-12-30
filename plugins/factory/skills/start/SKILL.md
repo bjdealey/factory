@@ -96,7 +96,8 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --product <owner>/<name> --plat
 
 In a cloud session the checklist only says that it needs the user's own computer. Carry on with
 step 4, and in step 11 put under the PR's "Known risks" that the setup checklist wasn't run, and
-that the user should run `/factory:setup` for this product on their computer before merging.
+that the user should run `/factory:start --continue` in the product folder on their computer before
+merging: it starts with that checklist. (`/factory:setup` checks only the computer.)
 
 ## 4. Spec → `spec/SPEC.md`
 
@@ -188,11 +189,12 @@ Start the wait as a **background** Bash command (`run_in_background: true`). It 
 while it waits, and you're woken when it exits:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <number> --unanswered
+node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <number> --unanswered --timeout 110
 ```
 
-`--unanswered` reports every comment since your last reply on the PR. Once a wait has printed its
-JSON, use `--since <since from that JSON>` instead.
+`--unanswered` reports every comment you haven't answered yet. Once a wait has printed its JSON, use
+`--since <since from that JSON>` instead. Give the command the longest time limit
+(`timeout: 7200000`): the default stops it after 30 minutes. `--timeout 110` ends it just before that.
 
 Then end your turn: give the PR link, and say that merging it approves the spec, the plan and the
 issues and starts the build; commenting on it changes anything first.
@@ -212,7 +214,8 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting, then hand off: invoke `factory:build` with the Skill tool. On exit 1, report its `error` and start the wait again. |
-| `comment` | Apply each comment in `comments` to `factory/spec`: this is still Define, so questions are allowed. If the plan changes, update `.factory/plan.json`, re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`), and update the PR body. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, ending the reply with `<!-- factory:reply -->`, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `factory/spec`: this is still Define, so questions are allowed. If the plan changes, update `.factory/plan.json`, re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`), and update the PR body. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |
 

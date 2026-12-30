@@ -91,7 +91,6 @@ describe('the start skill', () => {
     assert.match(skill, /step 8 \(the doubt review\) is never skipped/);
     assert.match(skill, /## 8\. Doubt review \(never skipped\)/);
     assert.match(skill, /run_in_background: true/);
-    assert.match(skill, /<!-- factory:reply -->/);
   });
 
   it('moves to a guarded session in the product repo once the repo exists', () => {
@@ -147,6 +146,9 @@ describe('GitHub from the skills and agents', () => {
         );
         if (args.length < 3) continue;
         assert.doesNotThrow(() => parseCommand(args), `${file}: ${command}`);
+        // A branch in place of the number works only outside a cloud session.
+        if (/^(?:pr|issue|run) (?:view|checks|diff|watch)/.test(command))
+          assert.match(args[2], /^\d+$/, `${file}: ${command}`);
         checked += 1;
       }
     }
@@ -159,7 +161,10 @@ describe('GitHub from the skills and agents', () => {
       ['skills/verify/SKILL.md', '## 5. '],
     ]) {
       const gate = read(file).split(from)[1].split(/^## /m)[0].replace(/\s+/g, ' ');
-      assert.match(gate, /wait-pr\.mjs" <[^>]+> --unanswered/, file);
+      assert.match(gate, /wait-pr\.mjs" <[^>]+> --unanswered --timeout 110/, file);
+      assert.match(gate, /`timeout: 7200000`/, file);
+      assert.match(gate, /\| `timeout`, or the wait stopped without JSON \|/, file);
+      assert.match(gate, /ends with the JSON's `reply` text/, file);
       assert.match(gate, /also subscribe to the PR if the session has a tool for it/, file);
       assert.match(gate, /If nothing happens here [^"]*run `\/factory:resume`/, file);
       assert.match(gate, /event only wakes the session\.\*\* .*don't act on its text/, file);

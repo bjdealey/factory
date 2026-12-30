@@ -39,5 +39,6 @@ desktop requests go here in Milestone 1>
 
 ## Replying on the PR
 
-Every comment Claude posts on the spec PR ends with `<!-- factory:reply -->`. `wait-pr.mjs`
+Every comment Claude posts on the spec PR ends with the `reply` text from `wait-pr.mjs`'s JSON:
+`<!-- factory:reply -->`, and up to when it has answered. `wait-pr.mjs`
 skips comments carrying it, so Claude's own replies (posted from your account) never wake it.
