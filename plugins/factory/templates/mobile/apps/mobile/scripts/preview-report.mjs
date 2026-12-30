@@ -8,7 +8,11 @@
 //
 // `sha` is the commit the app itself reported (src/factory/report.ts), never the workflow's. Flows
 // run one at a time, so that each one's errors are its own. It fails when a flow failed, when the
-// app didn't start or was gone at the end, and when there is no flow or no single commit.
+// app didn't start, crashed (even if the flow opened it again) or was gone at the end, when a flow
+// names a screen it doesn't check, and when there is no flow or no single commit.
+//
+// It runs on a machine that never ran the product's own code (mobile-preview.yml), so it uses
+// nothing but Node.
 //
 // The factory's own file: a pull request can't change it, because Verify rests on it.
 //
@@ -50,23 +54,40 @@ const FLOW_MINUTES = 10;
  * @property {Report} report
  * @property {string[]} problems
  */
+/**
+ * @typedef {object} MainOptions
+ * @property {Exec} [exec]
+ * @property {string} [folder]
+ * @property {(line: string) => void} [log]
+ * @property {number} [settle]
+ */
 /** @typedef {(command: string, args: string[], show?: boolean) => { ok: boolean, out: string }} Exec */
 
 /**
- * A flow file's screens and whether it's a smoke flow, from the part before its `---`.
+ * What a flow file says it does, from the part before its `---`, and what is wrong with it. A screen
+ * counts only if a step of the flow itself looks for it, by its testID, and can't be skipped.
  * @param {string} text
  */
-export function flowHeader(text) {
-  const [head] = text.replace(/\r\n/g, '\n').split(/^---\s*$/m);
-  const screens = /^# screens:(.*)/.exec(head)?.[1] ?? '';
-  const tags = /^tags:[ \t]*(\[.*\]|(?:\n[ \t]*-.*)*)/m.exec(head)?.[1] ?? '';
-  return {
-    screens: screens
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    smoke: tags.split(/[\s,[\]'"-]+/).includes('smoke'),
-  };
+export function readFlow(text) {
+  const [head, ...rest] = text.replace(/\r\n/g, '\n').split(/^---\s*$/m);
+  const steps = rest.join('---');
+  const screens = (/^# screens:(.*)/.exec(head)?.[1] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const tags = /^tags:[ \t]*(\S.*|(?:\n[ \t]*-.*)*)/m.exec(head)?.[1] ?? '';
+  const seen = [
+    ...steps.matchAll(
+      /^- (?:assertVisible:\s*\n|extendedWaitUntil:\s*\n(?: {4}(?!visible:).*\n)* {4}visible:\s*\n)(?: +(?!id:).*\n)*? +id: *(.+)$/gm,
+    ),
+  ].map((m) => m[1].trim().replace(/^(['"])(.*)\1$/, '$2'));
+  /** @type {string[]} */
+  const problems = [];
+  if (!screens.length) problems.push('its first line must name its screens, as "# screens: home"');
+  for (const screen of screens.filter((s) => !seen.includes(s)))
+    problems.push(`it names the screen "${screen}" but no assertVisible step looks for that id`);
+  if (/\boptional:\s*['"]?true/i.test(steps)) problems.push('a step is optional');
+  return { screens, smoke: tags.split(/[\s,[\]'"-]+/).includes('smoke'), problems };
 }
 
 /**
@@ -79,7 +100,7 @@ export function readLog(log) {
 }
 
 /**
- * How to read the app's log and see that it runs, on each platform.
+ * How to read the app's log, see that it runs and see that it crashed, on each platform.
  * @param {string} platform
  * @param {string} appId
  * @param {Exec} exec
@@ -87,34 +108,57 @@ export function readLog(log) {
 export function device(platform, appId, exec) {
   if (platform === 'android') {
     return {
-      clear: () => exec('adb', ['logcat', '-c']),
+      clear: () => exec('adb', ['logcat', '-b', 'main,crash', '-c']),
       log: () => exec('adb', ['logcat', '-d', '-v', 'raw', '-s', 'ReactNativeJS:V']),
       running: () => exec('adb', ['shell', 'pidof', appId]).out.trim() !== '',
+      // Holds the crashes of Java and native code alike, each with the process's name.
+      crashes: () => {
+        const { ok, out } = exec('adb', ['logcat', '-b', 'crash', '-d', '-v', 'raw']);
+        return { ok, crashed: out.includes(appId) };
+      },
     };
   }
   let since = 0;
   const inSimulator = (/** @type {string[]} */ ...args) =>
     exec('xcrun', ['simctl', 'spawn', 'booted', ...args]);
+  const show = (/** @type {string} */ predicate) =>
+    inSimulator(
+      'log',
+      'show',
+      '--style',
+      'compact',
+      '--start',
+      `@${since}`,
+      '--predicate',
+      predicate,
+    );
   return {
     clear: () => {
       since = Math.floor(Date.now() / 1000);
       return { ok: true, out: '' };
     },
-    log: () =>
-      inSimulator(
-        'log',
-        'show',
-        '--style',
-        'compact',
-        '--start',
-        `@${since}`,
-        '--predicate',
-        'subsystem == "com.facebook.react.log"',
-      ),
+    log: () => show('subsystem == "com.facebook.react.log" AND category == "javascript"'),
     running: () =>
       inSimulator('launchctl', 'list')
         .out.split('\n')
         .some((line) => /^\d+\s/.test(line) && line.includes(`UIKitApplication:${appId}[`)),
+    // React Native logs what it dies of, and macOS writes a report for each crash in a simulator
+    // that names the app. The report's age is in whole minutes, so a crash can count against the
+    // next flow too.
+    crashes: () => {
+      const fatal = show(
+        'subsystem == "com.facebook.react.log" AND category == "native" AND messageType == fault',
+      );
+      const minutes = Math.ceil((Date.now() / 1000 - since) / 60) + 1;
+      const reports = exec('find', [
+        `${process.env.HOME}/Library/Logs/DiagnosticReports`,
+        ...['-name', '*.ips', '-mmin', `-${minutes}`],
+        ...['-exec', 'grep', '-l', `"bundleID":"${appId}"`, '{}', '+'],
+      ]).out;
+      const crashed =
+        fatal.out.includes('[com.facebook.react.log:native]') || reports.trim() !== '';
+      return { ok: fatal.ok, crashed };
+    },
   };
 }
 
@@ -123,7 +167,7 @@ export function device(platform, appId, exec) {
  * @param {RunOptions} options
  * @returns {Promise<Outcome>}
  */
-export async function runFlows({ platform, appId, exec, files, note = () => {}, settle = 3000 }) {
+export async function runFlows({ platform, appId, exec, files, note = () => {}, settle = 5000 }) {
   /** @type {Flow[]} */
   const flows = [];
   /** @type {string[]} */
@@ -132,13 +176,13 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
   const shas = new Set();
   const app = device(platform, appId, exec);
   for (const [file, text] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const { screens, smoke } = flowHeader(text);
-    if (!smoke) continue;
+    const { screens, smoke, problems: wrong } = readFlow(text);
+    if (!smoke) {
+      note(`Flow ${file} is not tagged smoke, so it doesn't run here`);
+      continue;
+    }
     const name = file.replace(/\.ya?ml$/, '');
     note(`Flow ${name}`);
-    /** @type {string[]} */
-    const wrong = [];
-    if (!screens.length) wrong.push('its first line must name its screens, as "# screens: home"');
     if (!app.clear().ok) wrong.push("the device's log couldn't be cleared");
     const ran = exec(
       'maestro',
@@ -146,9 +190,12 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
       true,
     );
     if (!ran.ok) wrong.push('the flow failed');
-    // The log is written a moment after the app does.
+    // The log and a crash report are written a moment after the app does something.
     await sleep(settle);
     if (!app.running()) wrong.push('the app was not running at the end');
+    const { ok, crashed } = app.crashes();
+    if (!ok) wrong.push("the device's crash reports couldn't be read");
+    if (crashed) wrong.push('the app crashed');
     const log = app.log();
     if (!log.ok) wrong.push("the app's log couldn't be read");
     const said = readLog(log.out);
@@ -164,7 +211,7 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
 }
 
 /** @type {Exec} */
-function run(command, args, show = false) {
+export function run(command, args, show = false) {
   const r = spawnSync(command, args, {
     encoding: 'utf8',
     stdio: ['ignore', show ? 'inherit' : 'pipe', 'inherit'],
@@ -175,27 +222,36 @@ function run(command, args, show = false) {
   return { ok: r.status === 0, out: r.stdout ?? '' };
 }
 
-async function main() {
-  const [platform, appId] = process.argv.slice(2);
-  if (!['android', 'ios'].includes(platform) || !appId) {
-    console.error('Usage: node scripts/preview-report.mjs <android|ios> <app id>');
-    process.exit(2);
-  }
-  const files = new Map(
-    readdirSync(FLOWS)
-      .filter((f) => /\.ya?ml$/.test(f))
-      .map((f) => [f, readFileSync(join(FLOWS, f), 'utf8')]),
-  );
-  const { report, problems } = await runFlows({
-    platform,
-    appId,
-    exec: run,
-    files,
-    note: console.log,
-  });
-  console.log(`factory:preview ${JSON.stringify(report)}`);
-  for (const problem of problems) console.error(`preview: ${problem}`);
-  process.exit(problems.length ? 1 : 0);
+/**
+ * The flow files in a folder. One in a subfolder is an error: it would never run.
+ * @param {string} folder
+ */
+export function readFlows(folder) {
+  const found = readdirSync(folder, { recursive: true, encoding: 'utf8' })
+    .map((f) => f.replaceAll('\\', '/'))
+    .filter((f) => /\.ya?ml$/.test(f));
+  const nested = found.filter((f) => f.includes('/'));
+  if (nested.length) throw new Error(`flows must be directly in ${folder}: ${nested.join(', ')}`);
+  return new Map(found.map((f) => [f, readFileSync(join(folder, f), 'utf8')]));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+/**
+ * The whole command. Returns its exit code.
+ * @param {string[]} args
+ * @param {MainOptions} [options]
+ */
+export async function main(args, { exec = run, folder = FLOWS, log = console.log, settle } = {}) {
+  const [platform, appId] = args;
+  if (!['android', 'ios'].includes(platform) || !appId) {
+    log('Usage: node scripts/preview-report.mjs <android|ios> <app id>');
+    return 2;
+  }
+  const files = readFlows(folder);
+  const { report, problems } = await runFlows({ platform, appId, exec, files, note: log, settle });
+  log(`factory:preview ${JSON.stringify(report)}`);
+  for (const problem of problems) log(`preview: ${problem}`);
+  return problems.length ? 1 : 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exit(await main(process.argv.slice(2)));

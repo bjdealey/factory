@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import {
   TEMPLATES_DIR,
   TemplateError,
@@ -188,7 +189,8 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
           ...env,
         },
       });
-      return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
+      // CI's output is in colour.
+      return { status: r.status, out: stripVTControlCharacters(`${r.stdout}\n${r.stderr}`) };
     };
     /**
      * Changes a file, runs factory:check against the first commit, and puts the file back.

@@ -34,6 +34,23 @@ test('logs only the type of an uncaught error, and passes the error on', () => {
   expect(next).toHaveBeenCalledWith(error, true);
 });
 
+test('logs only the type of a rejection that nobody handled', () => {
+  const enablePromiseRejectionTracker = jest.fn();
+  Object.assign(globalThis, { HermesInternal: { enablePromiseRejectionTracker } });
+  try {
+    startReport(SHA);
+    const options = enablePromiseRejectionTracker.mock.calls[0]?.[0] as {
+      allRejections: boolean;
+      onUnhandled: (id: number, error: unknown) => void;
+    };
+    expect(options.allRejections).toBe(true);
+    options.onUnhandled(1, new RangeError('ada@example.com'));
+    expect(log.mock.calls.at(-1)).toEqual(['factory:error {"type":"RangeError"}']);
+  } finally {
+    Object.assign(globalThis, { HermesInternal: undefined });
+  }
+});
+
 test('never logs a name that could hold data', () => {
   const error = new Error('x');
   error.name = 'Failed for ada@example.com';

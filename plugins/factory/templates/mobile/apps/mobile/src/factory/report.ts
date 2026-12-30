@@ -16,7 +16,8 @@ function logError(error: unknown): void {
 
 /**
  * Starts reporting, in a preview build only: it is the one that has its commit built in. Call it
- * after initSentry, so that both see every error.
+ * after initSentry: it passes thrown errors on to Sentry, but takes its place for promises that
+ * nobody handled, which Sentry then doesn't see from a preview.
  */
 export function startReport(sha: string | undefined = process.env.EXPO_PUBLIC_FACTORY_SHA): void {
   if (!sha) return;

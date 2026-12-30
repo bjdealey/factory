@@ -22,12 +22,12 @@ const RUNS_EVERY_APP_TEST =
 function onlyAffected() {
   if (!base) return false;
   const git = (/** @type {string[]} */ ...args) => spawnSync('git', args, { encoding: 'utf8' });
-  const changed = git('diff', '--name-only', '--no-renames', `${base}...HEAD`);
-  const local = git('status', '--porcelain', '--no-renames', '--untracked-files=all');
+  const changed = git('diff', '-z', '--name-only', '--no-renames', `${base}...HEAD`);
+  const local = git('status', '-z', '--porcelain', '--no-renames', '--untracked-files=all');
   if (changed.status !== 0 || local.status !== 0) return false;
   const files = [
-    ...changed.stdout.split('\n'),
-    ...local.stdout.split('\n').map((line) => line.slice(3)),
+    ...changed.stdout.split('\0'),
+    ...local.stdout.split('\0').map((line) => line.slice(3)),
   ];
   return !files.some((file) => RUNS_EVERY_APP_TEST.test(file));
 }

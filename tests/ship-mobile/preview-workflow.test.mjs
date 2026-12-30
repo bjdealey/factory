@@ -62,23 +62,36 @@ describe('mobile-preview.yml', () => {
     assert.doesNotMatch(workflow, /paths/);
   });
 
-  it('has one job for each store, which runs only for a store the product chose', () => {
-    assert.match(
-      job(workflow, 'android'),
-      /if: contains\(fromJSON\('\["ios","android"\]'\), 'android'\)/,
-    );
-    assert.match(job(workflow, 'ios'), /if: contains\(fromJSON\('\["ios","android"\]'\), 'ios'\)/);
-    assert.match(
-      job(rendered(['android']), 'ios'),
-      /if: contains\(fromJSON\('\["android"\]'\), 'ios'\)/,
-    );
+  it('has a build and a run job for each store, only for a store the product chose', () => {
+    for (const store of ['android', 'ios']) {
+      assert.ok(
+        job(workflow, `build-${store}`).includes(
+          `if: contains(fromJSON('["ios","android"]'), '${store}')`,
+        ),
+      );
+      assert.match(job(workflow, store), new RegExp(`\\n    needs: build-${store}\\n`));
+      assert.doesNotMatch(job(workflow, store), /\n {4}if:/);
+    }
+    const one = job(rendered(['android']), 'build-ios');
+    assert.ok(one.includes(`if: contains(fromJSON('["android"]'), 'ios')`));
   });
 
   it('builds the commit it runs for into a release build, and uploads nothing to Sentry', () => {
     assert.match(workflow, /EXPO_PUBLIC_FACTORY_SHA: \$\{\{ github\.sha \}\}/);
     assert.match(workflow, /SENTRY_DISABLE_AUTO_UPLOAD: 'true'/);
-    assert.match(job(workflow, 'android'), /assembleRelease/);
-    assert.match(job(workflow, 'ios'), /-configuration Release/);
+    assert.match(job(workflow, 'build-android'), /assembleRelease/);
+    assert.match(job(workflow, 'build-ios'), /-configuration Release/);
+  });
+
+  it("never runs the product's own code on the machine that judges it", () => {
+    for (const store of ['android', 'ios']) {
+      const run = job(workflow, store);
+      assert.doesNotMatch(run, /pnpm|npm |npx|expo|gradlew|xcodebuild|pod |cache:/);
+      assert.match(run, /node scripts\/preview-report\.mjs/);
+      assert.doesNotMatch(job(workflow, `build-${store}`), /preview-report|maestro/i);
+    }
+    // The one action that isn't GitHub's, in the job that makes the evidence, is pinned to a commit.
+    assert.match(workflow, /uses: reactivecircus\/android-emulator-runner@[0-9a-f]{40} # v/);
   });
 
   it('checks what it downloads, and lets no step fail quietly', () => {
@@ -89,19 +102,18 @@ describe('mobile-preview.yml', () => {
 });
 
 describe("plugin-ci's copy", () => {
-  for (const name of ['android', 'ios']) {
+  for (const name of ['build-android', 'android', 'build-ios', 'ios']) {
     it(`runs the ${name} job's own steps, machine and environment`, () => {
       const real = job(workflow, name);
-      const copy = job(ci, `mobile-preview-${name}`);
-      const from = '      - uses: pnpm/action-setup';
-      assert.ok(real.includes(from) && copy.includes(from));
-      assert.equal(copy.slice(copy.indexOf(from)), real.slice(real.indexOf(from)));
+      const copy = job(ci, `mobile-${name}`);
+      const [, steps] = real.split('    steps:\n      - uses: actions/checkout@v7\n');
+      const [, copied] = copy.split("      # The rest is mobile-preview.yml's own job.\n");
+      assert.ok(steps && copied);
+      assert.equal(copied, steps);
       for (const line of [/runs-on: .*/, /timeout-minutes: .*/])
         assert.equal(line.exec(copy)?.[0], line.exec(real)?.[0]);
       assert.deepEqual(block(copy, 'env'), block(workflow, 'env'));
       assert.deepEqual(block(copy, 'defaults'), block(workflow, 'defaults'));
-      // Before those steps, the real job only checks the code out.
-      assert.match(real, /steps:\n {6}- uses: actions\/checkout@v7\n {6}- uses: pnpm/);
     });
   }
 });
