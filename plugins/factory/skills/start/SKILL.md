@@ -18,6 +18,12 @@ Arguments: `$ARGUMENTS`
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
 - `--wait`: the spec PR is open. Go straight to step 12.
 
+## The cycle
+
+Each spec PR is one cycle, with a slug and a branch of its own. Below, `<slug>` and `<branch>` stand
+for them: `v1` and `factory/spec` for a new product. What a new session needs to carry on is
+committed in `spec/cycles/<slug>/`: `doubt.json`, `plan.json` and `approval.json`.
+
 ## Rules for the whole stage
 
 - **Call each skill by its full name** with the Skill tool, in the order below. Never skip a
@@ -34,9 +40,10 @@ Arguments: `$ARGUMENTS`
   that your working directory, as your environment shows it, is the product repo or one of its
   worktrees. If it isn't, ask the user to open a new Claude Code session in the product folder
   and run `/factory:start --continue` there, and stop. Never carry on unguarded.
-- **Paths:** after step 3 every file lives in the product repo, on the `factory/spec` branch.
-- **Commit after each step** on `factory/spec` (`spec: <step>`), so `--continue` can tell what's
-  done. Push the branch whenever you commit.
+- **Paths:** after step 3 every file lives in the product repo, on `<branch>`.
+- **Commit and push after each step**, before the next begins (`spec: <step>`): a session that finds
+  only the branch can then carry on. First run `pnpm exec prettier --write spec docs tasks CONSTRAINTS.md`,
+  which the product's checks need (after `pnpm install --frozen-lockfile`, if `node_modules` is missing).
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
 - **GitHub:** for issues and PRs use `node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s
   arguments: plain `gh` fails in a cloud session.
@@ -132,28 +139,28 @@ the product folder: never your own summary or opinion of them.
 
 For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
 "Known risks" with the reason. Every `blocking` finding is fixed. Save the findings and what
-you did with each to `.factory/doubt.json` (`[{id, severity, problem, resolution}]`), then
-commit the fixes.
+you did with each to `spec/cycles/<slug>/doubt.json` (`[{id, severity, problem, resolution}]`),
+and commit it with the fixes. No findings is `[]`: the file says that the review was done.
 
-## 9. Plan → `.factory/plan.json` and `tasks/plan.md`
+## 9. Plan → `spec/cycles/<slug>/plan.json` and `tasks/plan.md`
 
 Use the Agent tool with `subagent_type: "factory:planner"`:
 
 > Plan the product in `<product dir>` from `spec/INTENT.md`, `spec/SPEC.md`,
-> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`. `<plugin>` is
-> `${CLAUDE_PLUGIN_ROOT}`.
+> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`. Write the plan JSON to
+> `spec/cycles/<slug>/plan.json`. `<plugin>` is `${CLAUDE_PLUGIN_ROOT}`.
 
 Then check its plan yourself; on exit 1, send the `problems` back to the planner (or fix the plan
 JSON) until it passes:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan .factory/plan.json --check
+node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
 ```
 
-## 10. Budget
+## 10. Budget, issues and approval
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan .factory/plan.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan spec/cycles/<slug>/plan.json
 ```
 
 If `over` is true, put the proposed `cuts` to the user now: leave them out (move them to the
@@ -163,17 +170,25 @@ runs before any issue exists, so a cut never leaves an orphan issue.
 Then create the issues. It's safe to run again if it stops part-way:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan .factory/plan.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>
 ```
 
-In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit.
+With every number it printed, write `spec/cycles/<slug>/approval.json`. Merging the spec PR approves
+exactly what this file holds: these issues, and the most agent calls Build may use for them.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues <n,n,...>
+```
+
+In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit it with the
+approval. Never write or change `approval.json` by hand.
 
 ## 11. Open the spec PR
 
 Re-run the product checklist from step 3: everything required must be ✅ (in a cloud
 session, see step 3). Then write the body
 from [pr-body.md](references/pr-body.md), using `table` from create-issues and `markdown` from
-budget, push, and open it:
+the last budget run, push, and open it:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
@@ -214,7 +229,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `factory/spec`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `.factory/plan.json`, re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`), and update the PR body. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

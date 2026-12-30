@@ -3,7 +3,8 @@
 - **Branch** `factory/spec`, base `main`, label `factory:spec`, title
   `Spec: <product title> V<n>`.
 - **Files:** `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`,
-  `docs/adr/*.md` and `tasks/plan.md`. Nothing else: the release workflow ignores these paths,
+  `docs/adr/*.md`, `tasks/plan.md` and `spec/cycles/<slug>/` (`doubt.json`, `plan.json`,
+  `approval.json`). Nothing else: the release workflow ignores these paths,
   so merging it deploys nothing.
 
 ## Body
@@ -12,8 +13,9 @@ Fill in every `<…>`. Keep the section order and headings: `/factory:resume` an
 them.
 
 ```markdown
-**Merging this PR is Gate 1.** It approves the spec, the plan and the issues below. The build
-then starts by itself and runs until the release PR (Gate 2).
+**Merging this PR is Gate 1.** It approves the spec, the plan and the issues below, and
+lets Build use at most <buildBudget> agent calls for them. The build then starts by itself and runs until the
+release PR (Gate 2).
 
 ## Intent
 <five lines from spec/INTENT.md: outcome, user, success, constraint, out of scope>
@@ -26,7 +28,8 @@ then starts by itself and runs until the release PR (Gate 2).
 "None." if every finding was fixed>
 
 ## Budget
-<the `markdown` that budget.mjs printed>
+<the `markdown` that budget.mjs printed when it wrote the approval: the number merging approves, and the
+week's share for the estimate and for that number>
 
 ## Deferred
 <what's left for later milestones, one line each, from SPEC.md's "Out of scope". Mobile and

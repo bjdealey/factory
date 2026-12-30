@@ -50,7 +50,7 @@ describe('Define agents', () => {
     assert.match(reference[2] ?? '', /^\| \*\*high\*\* /);
     assert.deepEqual(rubricTable(planner), reference);
     assert.match(planner, /`agent-skills:planning-and-task-breakdown`/);
-    assert.match(planner, /create-issues\.mjs" --plan \.factory\/plan\.json --check/);
+    assert.match(planner, /create-issues\.mjs" --plan <plan> --check/);
   });
 });
 
@@ -74,7 +74,8 @@ describe('the start skill', () => {
       'factory:doubter',
       'factory:planner',
       'budget.mjs',
-      'create-issues.mjs" --plan .factory/plan.json\n',
+      'create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>\n',
+      'budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues',
       'gh.mjs" pr create',
       'wait-pr.mjs',
       'gate1-passed.mjs',
@@ -106,6 +107,30 @@ describe('the start skill', () => {
     const step3 = skill.slice(skill.indexOf('## 3. '), skill.indexOf('## 4. '));
     assert.match(step3, /In a cloud session [\s\S]*Carry on with\s+step 4[\s\S]*Known risks/);
     assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't run/);
+  });
+
+  it('keeps what a new session needs on the branch, each step before the next', () => {
+    const sequence = read('skills/start/references/sequence.md');
+    const planner = read('agents/planner.md');
+    const prompt = read('evals/define-doubt-kept/prompt.md');
+    for (const text of [skill, sequence, planner, prompt])
+      assert.doesNotMatch(text, /\.factory\/(?:doubt|plan)\.json/);
+    for (const name of ['doubt', 'plan', 'approval']) {
+      assert.ok(skill.includes(`spec/cycles/<slug>/${name}.json`), name);
+      assert.match(sequence, new RegExp(`cycles/<slug>/${name}\\.json\` is listed`));
+    }
+    assert.match(skill, /\*\*Commit and push after each step\*\*, before the next begins/);
+    // A step isn't done because main has its file from an earlier cycle.
+    assert.match(sequence, /git diff --name-only origin\/main\.\.\.HEAD/);
+    assert.doesNotMatch(sequence, /is committed|is on `/);
+    const comment = /^\| `comment` \|.*$/m.exec(skill)?.[0] ?? '';
+    assert.match(comment, /issues, `approval\.json`, .* and the PR body .* before the wait starts/);
+  });
+
+  it('says in the PR what merging lets Build spend', () => {
+    const body = read('skills/start/references/pr-body.md').replace(/\s+/g, ' ');
+    assert.match(body, /lets Build use at most <buildBudget> agent calls/);
+    assert.match(body, /share for the estimate and for that number/);
   });
 
   it('has the references it links to', () => {
