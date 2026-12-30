@@ -260,9 +260,9 @@ describe('renderDossier for an app', () => {
     const text = app({ existing: ['js/', 'index.html', 'sw.js'] }, { changedFiles });
     assert.match(
       text,
-      /⚠ It changes 3 files that were here before .*to whatever site `main` serves/,
+      /⚠ It changes 4 files that were here before .*to whatever site `main` serves/,
     );
-    assert.ok(text.includes('\n- `js/app.js`\n- `index.html`\n- `package.json`\n'));
+    assert.ok(text.includes('\n- `js/app.js`\n- `js2/x.js`\n- `index.html`\n- `package.json`\n'));
     assert.match(
       app({ existing: [] }, { changedFiles: ['apps/mobile/src/a.ts'] }),
       /changes none of the files that were here before/,

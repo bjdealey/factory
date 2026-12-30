@@ -21,7 +21,7 @@ import { originRepo } from './gh-rest.mjs';
 import { GUARD_DIR } from './hooks.mjs';
 import { pluginVersion } from './plugin.mjs';
 import { pnpmInstall } from './pnpm.mjs';
-import { PRODUCT_FILE, platformProblem } from './product.mjs';
+import { FACTORY_FILES, FACTORY_FOLDERS, PRODUCT_FILE, platformProblem } from './product.mjs';
 import { TEMPLATES_DIR, planRender } from './templates.mjs';
 
 export const ADOPT_BRANCH = 'factory/adopt';
@@ -41,6 +41,9 @@ const LATER = [
   ...['spec/SPEC.md', 'spec/cycles/v1/plan.json', 'spec/features/x.md', 'tasks/plan.md'],
   ...['docs/adr/0001-stack.md', 'packages/shared/src/feature.ts'],
 ];
+
+/** Folders whose files start no release, by the template's own list. */
+const IDLE = ['spec/**', 'docs/**', 'tasks/**'];
 
 /** @typedef {{ problem: string, fix: string }} Problem */
 /** @typedef {{ kind: 'pages' | 'workflow', what: string }} Live */
@@ -439,8 +442,12 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
       `.gitattributes would give the factory's files other line endings, another encoding or a filter such as Git LFS: ${some(endings)}`,
       'limit that line to your own folders on main, then try again',
     );
+  // The owner's code: whatever is outside the factory's places, then what's theirs inside them.
+  const places = existing.length
+    ? `# Only the factory's own places are checked\n/*\n${[...FACTORY_FOLDERS.map((f) => `${f}/`), ...FACTORY_FILES].map((f) => `!/${f}\n`).join('')}`
+    : '';
   const own = alone.length
-    ? `# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
+    ? `${places}# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
     : '';
   if (tree.has('.prettierignore')) {
     const lines = template('.prettierignore') + own;
@@ -451,7 +458,7 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   // An .editorconfig of the owner's says nothing about the factory's files once these are set.
   const style = { ...JSON.parse(template('.prettierrc.json')), useTabs: false, tabWidth: 2 };
   files.set('.prettierrc.json', `${JSON.stringify({ ...style, endOfLine: 'lf' }, null, 2)}\n`);
-  leaveAlone({ files, alone, paths });
+  leaveAlone({ files, alone, existing, paths });
   files.set(PRODUCT_FILE, `${JSON.stringify({ ...settings, existing }, null, 2)}\n`);
   /** @type {Live[]} */
   const live = [
@@ -905,22 +912,32 @@ const escapeFilter = (path) => path.replace(/[?+[\]!]/g, '\\$&');
 /**
  * Has what the factory runs leave the owner's files alone: a change to them alone starts no release,
  * and their settings aren't type-checked. (ESLint reads the list from the settings itself.)
- * @param {{ files: Map<string, Buffer | string>, alone: string[], paths: string[] }} input
+ * @param {{ files: Map<string, Buffer | string>, alone: string[], existing: string[], paths: string[] }} input
  */
-function leaveAlone({ files, alone, paths }) {
+function leaveAlone({ files, alone, existing, paths }) {
   if (!alone.length) return;
   const file = '.github/workflows/release.yml';
   const text = files.get(file);
   if (text !== undefined) {
     const line = /^( *)paths-ignore: \[(.*)\]$/m.exec(String(text));
     if (!line) throw new Error(`${file} has no paths-ignore to add to`);
-    const items = line[2].split(',').map((item) => item.trim().slice(1, -1));
-    if (!items.includes(PRODUCT_FILE)) items.push(PRODUCT_FILE);
-    items.push(...alone.map((p) => escapeFilter(p) + (p.endsWith('/') ? '**' : '')));
+    const skipped = line[2].split(',').map((item) => item.trim().slice(1, -1));
+    if (!skipped.includes(PRODUCT_FILE)) skipped.push(PRODUCT_FILE);
+    skipped.push(...alone.map((p) => escapeFilter(p) + (p.endsWith('/') ? '**' : '')));
+    // With code of the owner's, new files of theirs mustn't start a release either. GitHub takes no exception
+    // from paths-ignore, so this says what does start one. The last match wins.
+    const starts = [
+      ...FACTORY_FOLDERS.map((folder) => `${folder}/**`),
+      ...FACTORY_FILES.filter((name) => !MERGED.includes(name) || name === 'package.json'),
+    ].filter((item) => !skipped.includes(item));
+    const inside = skipped.filter((item) => FACTORY_FOLDERS.includes(item.split('/')[0]));
+    const [key, items] = existing.length
+      ? ['paths', [...starts, ...inside.filter((i) => !IDLE.includes(i)).map((i) => `!${i}`)]]
+      : ['paths-ignore', skipped];
     const list = items.map((item) => `${line[1]}  - '${item.replace(/'/g, "''")}'`);
     files.set(
       file,
-      String(text).replace(line[0], () => [`${line[1]}paths-ignore:`, ...list].join('\n')),
+      String(text).replace(line[0], () => [`${line[1]}${key}:`, ...list].join('\n')),
     );
   }
   const configs = paths.filter((p) => /^[^/]+\.config\.ts$/.test(p));

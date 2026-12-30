@@ -27,6 +27,31 @@ import { join } from 'node:path';
 export const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 export const PRODUCT_FILE = '.factory/product.json';
 const STORES = ['ios', 'android'];
+/**
+ * Where the factory's files are. In an adopted repo with code of its own, everything else is the owner's, also
+ * what they add later: the factory's checks skip it, and it starts no release. eslint.config.mjs has the same list.
+ */
+export const FACTORY_FOLDERS = [
+  ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],
+  ...['.github', '.claude', '.factory', '.railway'],
+];
+/** The files at the root that are the factory's, or that it shares with the owner. */
+export const FACTORY_FILES = [
+  ...['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'CHANGELOG.md', 'CLAUDE.md'],
+  ...['CONSTRAINTS.md', '_config.yml', '.mcp.json', '.gitattributes', '.gitignore'],
+  ...['.prettierignore', '.prettierrc.json', 'eslint.config.mjs', 'labels.json', 'tsconfig.json'],
+  ...['tsconfig.base.json', 'vitest.config.ts', 'playwright.config.ts', 'sentry.config.json'],
+];
+
+/**
+ * Whether a file of an adopted repo is the owner's: listed in the settings, or outside the factory's places.
+ * @param {string} file @param {string[]} existing
+ */
+export const isOwners = (file, existing) =>
+  existing.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)) ||
+  (existing.length > 0 &&
+    !FACTORY_FILES.includes(file) &&
+    !(file.includes('/') && FACTORY_FOLDERS.includes(file.split('/')[0])));
 /** What both stores take: no capitals, hyphens or underscores. */
 const APP_ID = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/;
 

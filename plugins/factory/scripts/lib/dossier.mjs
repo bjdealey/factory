@@ -2,6 +2,7 @@
 // The release dossier (SPEC-verify): the release PR's body, which is everything you need to
 // decide Gate 2. An interface: Operate and the format check read it. Pure.
 import { PROTECTED } from './constraint-check.mjs';
+import { isOwners } from './product.mjs';
 
 export const SECTIONS = [
   'What ships',
@@ -136,11 +137,7 @@ export function sectionItems(body, heading) {
  * @param {string[]} existing
  */
 export const existingFiles = (files, existing) =>
-  files.filter(
-    (file) =>
-      SHARED.includes(file) ||
-      existing.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)),
-  );
+  files.filter((file) => SHARED.includes(file) || isOwners(file, existing));
 
 /**
  * What each store still needs from the owner, as far as it can be told from here.
