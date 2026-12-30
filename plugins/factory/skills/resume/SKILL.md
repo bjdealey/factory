@@ -15,7 +15,7 @@ conversation; it may be out of date.
 ## 1. Rebuild the ledger from GitHub
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 ```
 
 | Exit | Meaning                                                                    | Then                                                                    |
@@ -30,7 +30,7 @@ Never add `--new` or `--platforms` yourself. Starting a product is `/factory:sta
 ## 2. Read the next step
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/status.mjs" --json --offline
+node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs" --json --offline
 ```
 
 It's offline because step 1 has just read GitHub. If it prints an

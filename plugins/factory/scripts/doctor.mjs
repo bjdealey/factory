@@ -79,7 +79,7 @@ function main(argv) {
   });
   // A product repo's own copy of the guard (.factory/hooks): say if it's out of date.
   const hooks = hooksStatus(projectDir);
-  const updateHooks = `run in your own terminal: node "${join(PLUGIN_ROOT, 'bin', 'update-hooks.mjs')}" "${projectDir}"`;
+  const updateHooks = `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'update-hooks.mjs')}" "${projectDir}"`;
   if (hooks.state === 'behind') {
     warnings.push(`this repo's guard hooks are ${hooks.have}; the plugin has ${hooks.want}`);
     fixes.push(updateHooks);
@@ -106,7 +106,7 @@ function main(argv) {
       `this repo's Operate files differ from the plugin's: ${operate.behind.join(', ')}`,
     );
     fixes.push(
-      `run in your own terminal: node "${join(PLUGIN_ROOT, 'bin', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
+      `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
     );
   }
   const missing = results.filter((r) => r.status === 'missing' && r.needed === 'required');

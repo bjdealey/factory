@@ -10,15 +10,15 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
-import { networkBlocks } from '../../plugins/factory/bin/lib/staging-url.mjs';
-import { validate } from '../../plugins/factory/bin/lib/schema.mjs';
+import { networkBlocks } from '../../plugins/factory/scripts/lib/staging-url.mjs';
+import { validate } from '../../plugins/factory/scripts/lib/schema.mjs';
 
 after(removeClouds);
 
 const ROOT = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const schema = JSON.parse(readFileSync(join(ROOT, 'schemas', 'contract.schema.json'), 'utf8'));
 const contract = JSON.parse(readFileSync(join(ROOT, 'ship', 'web', 'contract.json'), 'utf8'));
-const PREVIEW = join(ROOT, 'bin', 'preview-web.mjs');
+const PREVIEW = join(ROOT, 'scripts', 'preview-web.mjs');
 const GH_STUB = fileURLToPath(new URL('./gh-variable-stub.mjs', import.meta.url));
 const SHA = '89abcdef0123456789abcdef0123456789abcdef';
 
@@ -42,7 +42,7 @@ describe('ship contract', () => {
 
   it('points at things that exist: the skill, the scripts and the release job', () => {
     assert.ok(existsSync(join(ROOT, 'skills', contract.skill, 'SKILL.md')));
-    assert.ok(contract.preview.run.includes('${CLAUDE_PLUGIN_ROOT}/bin/preview-web.mjs'));
+    assert.ok(contract.preview.run.includes('${CLAUDE_PLUGIN_ROOT}/scripts/preview-web.mjs'));
     assert.ok(existsSync(PREVIEW));
     const web = join(ROOT, 'templates', 'web');
     assert.ok(existsSync(join(web, contract.smoke.run[1])));

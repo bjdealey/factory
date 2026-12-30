@@ -38,7 +38,7 @@ planning:
 4. Check the plan, and fix it until the check passes:
 
    ```bash
-   node "<plugin>/bin/create-issues.mjs" --plan <plan> --check
+   node "<plugin>/scripts/create-issues.mjs" --plan <plan> --check
    ```
 
 5. Write `tasks/plan.md` with the planning skill's template: overview, architecture decisions,

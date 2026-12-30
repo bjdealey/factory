@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { outcomeOf } from '../../plugins/factory/bin/release-watch.mjs';
+import { outcomeOf } from '../../plugins/factory/scripts/release-watch.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const STUB = fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url));
 const MERGED = '2026-12-16T12:00:00Z';
 const SHA = 'feedface00000000000000000000000000000000';

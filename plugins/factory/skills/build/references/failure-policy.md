@@ -5,7 +5,7 @@ carries on, and the user gets one action per blocked issue.
 
 ## What blocking does
 
-`bin/block-issue.mjs` (run by the workflow, or by `/factory:build` if the workflow couldn't):
+`scripts/block-issue.mjs` (run by the workflow, or by `/factory:build` if the workflow couldn't):
 
 1. Labels the issue `factory:blocked` (removing `factory:ready` and `factory:in-progress`).
 2. Comments on it with the phase, the reason and the action that unblocks it.

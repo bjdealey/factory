@@ -14,9 +14,9 @@ import {
   hooksStatus,
   installHooks,
   readVersion,
-} from '../../plugins/factory/bin/lib/hooks.mjs';
+} from '../../plugins/factory/scripts/lib/hooks.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const stub = (/** @type {string} */ name) => fileURLToPath(new URL(name, import.meta.url));
 const LABELS = JSON.parse(
   readFileSync(

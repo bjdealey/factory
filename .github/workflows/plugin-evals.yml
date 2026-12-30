@@ -10,7 +10,7 @@ on:
   pull_request:
     paths:
       - 'plugins/factory/skills/**'
-      - 'plugins/factory/bin/**'
+      - 'plugins/factory/scripts/**'
       - 'plugins/factory/hooks/**'
       - 'plugins/factory/agents/**'
       - 'plugins/factory/workflows/**'

@@ -298,7 +298,7 @@ const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confir
  * @param {string} [options.pluginRoot]  the plugin's folder, so the confirm command runs as shown
  */
 export function formatResults(results, { product, pluginRoot } = {}) {
-  const script = pluginRoot ? `"${pluginRoot}/bin/setup-check.mjs"` : 'setup-check.mjs';
+  const script = pluginRoot ? `"${pluginRoot}/scripts/setup-check.mjs"` : 'setup-check.mjs';
   const lines = [];
   for (const { step, state, note } of results) {
     const optional = step.optional ? ' (optional)' : '';

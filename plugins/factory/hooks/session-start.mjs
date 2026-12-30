@@ -2,7 +2,7 @@
 // SessionStart hook (SPEC-foundation): puts a short ledger summary into Claude's context.
 // Prints nothing outside factory products, makes no network calls, and never fails the
 // session: the exit code is always 0.
-import { sessionLinesFor } from '../bin/lib/session.mjs';
+import { sessionLinesFor } from '../scripts/lib/session.mjs';
 
 try {
   const lines = sessionLinesFor(process.env.CLAUDE_PROJECT_DIR || process.cwd(), process.env);

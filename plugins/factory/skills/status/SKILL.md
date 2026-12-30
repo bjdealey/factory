@@ -9,7 +9,7 @@ allowed-tools: Bash(node:*)
 Run the status script and show its output to the user unchanged, in a code block:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/status.mjs"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs"
 ```
 
 - Always run it, even when a short factory summary is already in this conversation (the one the

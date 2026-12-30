@@ -12,8 +12,8 @@ import {
   parseRuns,
   runComment,
   usedByRuns,
-} from '../../plugins/factory/bin/lib/build-runs.mjs';
-import { newFeedback, wakeReason } from '../../plugins/factory/bin/wait-pr.mjs';
+} from '../../plugins/factory/scripts/lib/build-runs.mjs';
+import { newFeedback, wakeReason } from '../../plugins/factory/scripts/wait-pr.mjs';
 import {
   initLedger,
   ledger,
@@ -79,7 +79,7 @@ describe('recording a Build run', () => {
       const out = a === 'pr' ? '[{"number":3},{"number":20}]' : b.includes('/3/') ? ${JSON.stringify(old)} : '[]';
       process.stdout.write(out);`,
     );
-    const lib = new URL('../../plugins/factory/bin/lib/build-runs.mjs', import.meta.url).href;
+    const lib = new URL('../../plugins/factory/scripts/lib/build-runs.mjs', import.meta.url).href;
     const code = `import { lastBuildRun } from '${lib}'; console.log(lastBuildRun('octo/demo', 20));`;
     const out = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
       encoding: 'utf8',

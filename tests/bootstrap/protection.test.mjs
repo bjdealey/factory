@@ -4,19 +4,21 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { probe } from '../../plugins/factory/bin/build-plan.mjs';
+import { probe } from '../../plugins/factory/scripts/build-plan.mjs';
 import {
   RULESETS,
   protect,
   rulesetProblems,
   verify,
-} from '../../plugins/factory/bin/lib/protection.mjs';
+} from '../../plugins/factory/scripts/lib/protection.mjs';
 import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 
 after(removeClouds);
 
 const REPO = 'o/r';
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/protect-repo.mjs', import.meta.url));
+const CLI = fileURLToPath(
+  new URL('../../plugins/factory/scripts/protect-repo.mjs', import.meta.url),
+);
 
 /**
  * A small in-memory GitHub with the endpoints protect-repo uses. Like GitHub, it adds fields
@@ -36,7 +38,7 @@ function fakeGitHub() {
   /** @type {string[]} */
   const calls = [];
   const clone = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
-  /** @type {import('../../plugins/factory/bin/lib/protection.mjs').Api} */
+  /** @type {import('../../plugins/factory/scripts/lib/protection.mjs').Api} */
   const api = (method, endpoint, body) => {
     calls.push(`${method} ${endpoint.split('?')[0]}`);
     const path = endpoint.split('?')[0].replace(`repos/${REPO}`, '');

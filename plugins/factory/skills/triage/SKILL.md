@@ -1,7 +1,6 @@
 ---
 name: triage
 description: Runs the factory's Operate triage once, by hand, in a live product repo - the same .factory/operate/TRIAGE.md the daily and issue cloud tasks follow - labelling new sentry and bug issues, opening at most two draft hotfix PRs into main, and logging the run on the operate-log issue. Use to run triage now, or to try Operate before its cloud tasks exist.
-argument-hint: '[--no-fix] [#<issue>]'
 allowed-tools: Read, Write, Glob, Grep, Agent, Bash(gh api:*), Bash(node:*), Bash(git status:*), Bash(git fetch:*), Bash(curl:*), Bash(date:*), Bash(mkdir -p .factory/tmp/operate), Bash(rm -rf .factory/tmp/operate)
 ---
 

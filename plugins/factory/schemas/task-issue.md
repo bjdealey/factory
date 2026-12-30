@@ -1,8 +1,8 @@
 # Task issue format (v1)
 
 The interface between Define, which writes task issues, and Build and Verify, which read them
-(SPEC-define, "Issue format"). `bin/create-issues.mjs` writes it from the planner's plan JSON
-(`plan.schema.json`); `parseTaskIssue` in `bin/lib/task-issue.mjs` reads it back. Change both,
+(SPEC-define, "Issue format"). `scripts/create-issues.mjs` writes it from the planner's plan JSON
+(`plan.schema.json`); `parseTaskIssue` in `scripts/lib/task-issue.mjs` reads it back. Change both,
 and this file, together.
 
 ```markdown

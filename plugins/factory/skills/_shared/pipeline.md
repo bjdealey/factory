@@ -1,7 +1,7 @@
 # Factory pipeline
 
 The one place that says which stage comes next and which skills each stage calls, in order.
-Stage skills link here instead of copying it. `bin/doctor.mjs` reads the **Skills** table at the
+Stage skills link here instead of copying it. `scripts/doctor.mjs` reads the **Skills** table at the
 end, so keep its format: one skill per row, with its full name in backticks in the first column.
 
 ## Rules
@@ -13,7 +13,7 @@ end, so keep its format: one skill per row, with its full name in backticks in t
   Every other step runs without asking, except the Define interview and the machine setup
   checklist.
 - The ledger (`.factory/ledger.json`) records the stage. Change it only through
-  `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`, never by editing the file.
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs"`, never by editing the file.
 
 ## Stages
 
@@ -93,7 +93,7 @@ are in `skills/build/references/`.
    or the rollback (stage `blocked`, with release.yml's issue).
 
 The checks run in `workflows/verify.js`; what follows each run is decided by
-`bin/fix-loop.mjs`, and the release PR's body by `bin/dossier.mjs`. See the verify skill's
+`scripts/fix-loop.mjs`, and the release PR's body by `scripts/dossier.mjs`. See the verify skill's
 `references/` for each.
 
 ### Operate (scheduled cloud tasks)

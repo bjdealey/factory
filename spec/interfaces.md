@@ -1,9 +1,9 @@
 # Interfaces
 
-## `bin/lib/gh.mjs` in the cloud
+## `scripts/lib/gh.mjs` in the cloud
 
 `ghJson`, `ghRun`, `ghSucceeds` and `ghStatus` keep their signatures. When `CLAUDE_CODE_REMOTE` is
-`true`, they pass the arguments to `bin/lib/gh-rest.mjs`, which runs `gh api` calls and returns what
+`true`, they pass the arguments to `scripts/lib/gh-rest.mjs`, which runs `gh api` calls and returns what
 `gh` would have printed. `FACTORY_GH_REST` (`1` or `0`) overrides the choice, for tests. A test's stand-in for `gh`
 (`FACTORY_GH_BIN`) otherwise answers for itself.
 
@@ -20,7 +20,7 @@
 - `lib/checklist.mjs`, `protect-repo.mjs` and any other script that starts `gh` itself goes through this
   file. The guard doesn't: its copy in products is unchanged.
 
-## `bin/gh.mjs`
+## `scripts/gh.mjs`
 
 `node gh.mjs [--repo o/n] <command>`: the same arguments and output as `gh`, for
 
@@ -33,7 +33,7 @@ from `factory/spec*`. Anything else exits 2 and says the command isn't allowed. 
 `issue edit` and `issue close` refuse a PR's number. In a cloud session, `pr view` leaves out gh's
 `projects:` and `auto-merge:` lines.
 
-## `bin/merge-pr.mjs`
+## `scripts/merge-pr.mjs`
 
 `node merge-pr.mjs <pr> --repo <o/n> --subject <text>`
 

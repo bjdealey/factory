@@ -1,5 +1,5 @@
 // @ts-check
-// bin/gh.mjs, the one GitHub command agents get (R2.1, R2.5): what it lets through, what it
+// scripts/gh.mjs, the one GitHub command agents get (R2.1, R2.5): what it lets through, what it
 // refuses, and that nothing public names a Railway address.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +11,7 @@ import { cloud, dir, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mj
 
 after(removeClouds);
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/gh.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../../plugins/factory/scripts/gh.mjs', import.meta.url));
 const REPO = ['--repo', 'octo/todo-app'];
 const URL_TEXT = 'https://app-staging-1a2b.up.railway.app/x';
 

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { leastCalls } from '../../plugins/factory/bin/lib/waves.mjs';
+import { leastCalls } from '../../plugins/factory/scripts/lib/waves.mjs';
 import { BUILD_JS } from '../../scripts/gen-workflows.mjs';
 
 const SOURCE = readFileSync(BUILD_JS, 'utf8');
@@ -472,7 +472,7 @@ describe('build.js, a run', () => {
     assert.equal(record?.opts.model, 'haiku');
     assert.match(
       record?.prompt ?? '',
-      /node "\/plugins\/factory\/bin\/block-issue\.mjs" 1 --repo o\/r --phase ci --pr 101 --reason "CI was still red after 3 attempt\(s\): tests fail" --action "Fix PR #101's/,
+      /node "\/plugins\/factory\/scripts\/block-issue\.mjs" 1 --repo o\/r --phase ci --pr 101 --reason "CI was still red after 3 attempt\(s\): tests fail" --action "Fix PR #101's/,
     );
   });
 

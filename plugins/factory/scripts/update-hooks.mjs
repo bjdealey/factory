@@ -109,7 +109,7 @@ function main(argv) {
           '-m',
           `chore: factory guard hooks v${version}`,
           '-m',
-          `Replaces .factory/hooks (${before.have ?? 'not installed'}) with the factory plugin's guard ${version}, using bin/update-hooks.mjs.`,
+          `Replaces .factory/hooks (${before.have ?? 'not installed'}) with the factory plugin's guard ${version}, using scripts/update-hooks.mjs.`,
         ],
         root,
       );

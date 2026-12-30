@@ -11,7 +11,7 @@ import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 after(removeClouds);
 
 const SCRIPT = join(
-  fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url)),
+  fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url)),
   'merge-pr.mjs',
 );
 const SUBJECT = 'feat: due dates (#70)';

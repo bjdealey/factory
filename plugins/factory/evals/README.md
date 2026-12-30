@@ -48,5 +48,5 @@ pattern starts at an assistant text block, so the copy of the link in the status
 result) doesn't count.
 
 In CI, `.github/workflows/plugin-evals.yml` runs the same command on `ubuntu-latest` whenever a
-skill, `bin/`, `hooks/` or an eval changes. It needs the `CLAUDE_CODE_OAUTH_TOKEN` repository
+skill, `scripts/`, `hooks/` or an eval changes. It needs the `CLAUDE_CODE_OAUTH_TOKEN` repository
 secret and skips without it.

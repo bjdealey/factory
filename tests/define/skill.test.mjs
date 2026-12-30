@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { parseCommand } from '../../plugins/factory/bin/gh.mjs';
+import { parseCommand } from '../../plugins/factory/scripts/gh.mjs';
 
 const read = (/** @type {string} */ path) =>
   readFileSync(new URL(`../../plugins/factory/${path}`, import.meta.url), 'utf8');

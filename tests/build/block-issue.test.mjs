@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { MARKER } from '../../plugins/factory/bin/block-issue.mjs';
+import { MARKER } from '../../plugins/factory/scripts/block-issue.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const STUB = fileURLToPath(new URL('./gh-stub.mjs', import.meta.url));
 
 /** @type {string} */

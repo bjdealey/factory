@@ -13,9 +13,11 @@ import {
   renderTaskIssue,
   taskCycle,
   taskKey,
-} from '../../plugins/factory/bin/lib/task-issue.mjs';
+} from '../../plugins/factory/scripts/lib/task-issue.mjs';
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/create-issues.mjs', import.meta.url));
+const CLI = fileURLToPath(
+  new URL('../../plugins/factory/scripts/create-issues.mjs', import.meta.url),
+);
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
 
 /** @param {string} key @param {string[]} [dependsOn] */

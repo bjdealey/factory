@@ -41,7 +41,14 @@
     "who": "claude",
     "do": "Staging answers /healthz once its first deploy from develop finishes (a few minutes after the GitHub connection).",
     "verify": {
-      "run": ["node", "{{pluginRoot}}/bin/preview-web.mjs", "--repo", "{{repo}}", "--timeout", "0"]
+      "run": [
+        "node",
+        "{{pluginRoot}}/scripts/preview-web.mjs",
+        "--repo",
+        "{{repo}}",
+        "--timeout",
+        "0"
+      ]
     }
   },
   {

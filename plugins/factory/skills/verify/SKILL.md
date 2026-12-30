@@ -26,9 +26,9 @@ These steps are the whole skill: don't invoke it again or search for its files. 
   while a blocking finding stands. The only merge here is the version bump into `develop`, which
   you make in step 4 with `merge-bump.mjs`, never by hand or through an agent.
 - **No secrets or personal data** in issues, comments or the dossier: the repo is public.
-- **GitHub:** for issues, PRs and runs use `node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes
+- **GitHub:** for issues, PRs and runs use `node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs"`, which takes
   `gh`'s arguments: plain `gh` fails in a cloud session.
-- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"` and the
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs"` and the
   scripts below.
 
 ## 1. Decide what's next
@@ -40,7 +40,7 @@ minutes more). Give the command a time limit of 75 minutes (`timeout: 4500000`):
 stop it halfway.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/verify-plan.mjs"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/verify-plan.mjs"
 ```
 
 It prints JSON with `next`, `detail`, `checks` and, for a run, the workflow's `args`. When
@@ -59,8 +59,8 @@ unblock` first: the user has dealt with the block. Then:
 ## 2. Run the checks
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage verify
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start verify
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage verify
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" run-start verify
 ```
 
 The second prints the run id. Call the **Workflow** tool with `name: "factory:verify-workflow"`
@@ -74,7 +74,7 @@ your turn: you're woken when it finishes. Don't poll it.
 2. Record the run with `ledger.mjs run-end <runId> ok --agent-calls <agentCalls>` and a
    `--note` giving the status and the number of blocking findings. If the result has no
    `status`, record `failed` with 0 calls and run step 1 once more.
-3. Decide: `node "${CLAUDE_PLUGIN_ROOT}/bin/fix-loop.mjs" --result .factory/verify-result.json`
+3. Decide: `node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-loop.mjs" --result .factory/verify-result.json`
 
 | `next`    | What you do                                                                                                                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -89,7 +89,7 @@ already carries the version). Merge it by running this **in the background** (it
 minutes for the PR's checks) and wait for it to finish:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/merge-bump.mjs" --result .factory/verify-result.json
+node "${CLAUDE_PLUGIN_ROOT}/scripts/merge-bump.mjs" --result .factory/verify-result.json
 ```
 
 It merges only a PR that targets `develop` and changes nothing but `package.json` and
@@ -102,7 +102,7 @@ way.
 Then open the release PR:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/dossier.mjs" --result .factory/verify-result.json --out .factory/dossier.md --publish
+node "${CLAUDE_PLUGIN_ROOT}/scripts/dossier.mjs" --result .factory/verify-result.json --out .factory/dossier.md --publish
 ```
 
 It renders the dossier, checks its format, opens the release PR from `develop` to `main` (or
@@ -117,7 +117,7 @@ you."** Then step 5.
 Run this as a **background** shell command and wait for it to finish:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <release pr> --unanswered --timeout 110
+node "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.mjs" <release pr> --unanswered --timeout 110
 ```
 
 `--unanswered` reports every comment you haven't answered yet. Once a wait has printed its JSON, use
@@ -154,7 +154,7 @@ release PR.
 Run this as a **background** shell command (it waits for `release.yml`, read-only):
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/release-watch.mjs" <release pr>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/release-watch.mjs" <release pr>
 ```
 
 It records `gate gate2 passed` and the outcome in the ledger itself:

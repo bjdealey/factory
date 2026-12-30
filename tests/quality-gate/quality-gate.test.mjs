@@ -377,6 +377,19 @@ describe('quality gate: blocking', () => {
     assert.equal(state(dir)['s1:main'], undefined, 'the count starts again');
   });
 
+  it("finds the installed plugin's ledger CLI, in scripts/ or, before 0.11.1, in bin/", async () => {
+    for (const folder of ['scripts', 'bin']) {
+      const dir = makeRepo({ check: TYPE_ERROR });
+      const config = join(root, `config-${folder}`);
+      const at = join(config, 'plugins', 'cache', 'factory', 'factory', '0.11.1', folder);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, 'ledger.mjs'), readFileSync(FAKE_LEDGER, 'utf8'));
+      const env = { FACTORY_LEDGER_BIN: '', CLAUDE_PLUGIN_ROOT: '', CLAUDE_CONFIG_DIR: config };
+      for (let k = 0; k < 4; k++) await gate(dir, { stop_hook_active: k > 0 }, env);
+      assert.equal(ledgerCalls(dir).length, 1, folder);
+    }
+  });
+
   it('counts only consecutive blocks: a fresh stop starts again', async () => {
     const dir = makeRepo({ check: TYPE_ERROR });
     await gate(dir);

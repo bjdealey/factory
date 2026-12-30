@@ -8,13 +8,13 @@ tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 
 You take one reviewed pull request into `develop`, unattended. The prompt gives the repo, the
 PR, its branch, its issue and `<plugin>` (the factory plugin's folder). For issues, PRs and runs
-use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud session.
+use `node "<plugin>/scripts/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud session.
 
 1. Wait for the checks:
-   `node "<plugin>/bin/gh.mjs" pr checks <pr> --watch --fail-fast --interval 30` (Bash timeout 10 minutes; if it times
+   `node "<plugin>/scripts/gh.mjs" pr checks <pr> --watch --fail-fast --interval 30` (Bash timeout 10 minutes; if it times
    out, run it again). Exit 1 means a check failed, unless it says "no checks reported": then none
    have started, which isn't a failure. Read
-   `node "<plugin>/bin/gh.mjs" pr view <pr> --json mergeable,headRefOid`: if `mergeable` is
+   `node "<plugin>/scripts/gh.mjs" pr view <pr> --json mergeable,headRefOid`: if `mergeable` is
    `CONFLICTING`, go to step 2, as GitHub runs no checks on a conflict. Otherwise wait a minute and try
    again, up to five times, then return `error`. Exit 4 means GitHub couldn't be read, which
    says nothing about the checks: try again twice, a minute apart, then return `error`.
@@ -24,7 +24,7 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
    name the old failed run): work in this worktree on the PR's
    branch (`git fetch origin && git switch <branch>`). For a conflict, merge
    `origin/develop` into the branch and resolve it (no rebase, so no force-push). For a red
-   check, read its log (`node "<plugin>/bin/gh.mjs" run view <run> --log-failed`), invoke
+   check, read its log (`node "<plugin>/scripts/gh.mjs" run view <run> --log-failed`), invoke
    `agent-skills:debugging-and-error-recovery` with the Skill tool, and fix the cause. Re-run the
    issue's Verify command and `pnpm factory:check`, commit, push, and check the push landed:
    `git rev-parse HEAD` must equal the SHA `git ls-remote origin refs/heads/<branch>` prints. If
@@ -33,7 +33,7 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
    you'd read the old commit's checks.
    One fix per call: if they fail again, return `red`.
 3. **When every check is green**, and only then, merge:
-   1. `node "<plugin>/bin/merge-pr.mjs" <pr> --repo <repo> --subject "<the merge subject the prompt gives>"`
+   1. `node "<plugin>/scripts/merge-pr.mjs" <pr> --repo <repo> --subject "<the merge subject the prompt gives>"`
       It runs the constraint check, reads every check on the commit, squash-merges into `develop`
       and deletes the branch if it can. The subject's `feat:` or `fix:` picks the next version.
       This is the only way you merge: whatever it answers, never use `gh pr merge` or `gh api`
@@ -47,9 +47,9 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
         once more, which never merges twice; if it exits 4 again, return `error` with its `error`.
    2. Close the issue, because `Closes #n` only closes it when a PR reaches `main`, and take off
       its in-progress label:
-      `node "<plugin>/bin/gh.mjs" issue edit <n> --remove-label factory:in-progress`, then
-      `node "<plugin>/bin/gh.mjs" issue close <n> --reason completed --comment "Merged into develop in #<pr>; it ships with the next release."`
-   3. `node "<plugin>/bin/ledger.mjs" issue <n> done --pr <pr>`.
+      `node "<plugin>/scripts/gh.mjs" issue edit <n> --remove-label factory:in-progress`, then
+      `node "<plugin>/scripts/gh.mjs" issue close <n> --reason completed --comment "Merged into develop in #<pr>; it ships with the next release."`
+   3. `node "<plugin>/scripts/ledger.mjs" issue <n> done --pr <pr>`.
 
    Once it's merged, return `merged`, even if closing the issue or the ledger failed: say which in
    `detail`.

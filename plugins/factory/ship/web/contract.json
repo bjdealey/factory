@@ -4,7 +4,7 @@
   "skill": "ship-web",
   "preview": {
     "runner": "agent",
-    "run": ["node", "${CLAUDE_PLUGIN_ROOT}/bin/preview-web.mjs", "--sha", "<sha>"],
+    "run": ["node", "${CLAUDE_PLUGIN_ROOT}/scripts/preview-web.mjs", "--sha", "<sha>"],
     "waitMinutes": 15
   },
   "release": {

@@ -1,7 +1,6 @@
 ---
 name: build
 description: Runs the factory's Build stage on a product repo - every factory:ready issue implemented, reviewed, fixed and merged into develop by the Build workflow (factory:build-workflow), without asking anything - then hands off to Verify, or reports the one action that unblocks each stuck issue. Use after gate 1 (the spec PR merged), when /factory:resume says build, or to continue an interrupted build.
-argument-hint: '[--max-agent-calls <n>]'
 allowed-tools: Read, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git switch:*), Bash(git merge:*), Bash(git push:*), Bash(git status:*)
 ---
 
@@ -27,20 +26,20 @@ from before 0.11.0 and approved no number).
 - **No questions.** Decide, and record what you assumed. The only stop is a reported block.
 - **The budget is the owner's.** Pass `--max-agent-calls` only when the user typed it in this command,
   and never choose, raise or suggest having raised the number yourself.
-- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs"`.
 - **Never merge anything yourself**, and never into `main`: the workflow's fixer merges each PR
   into `develop` once CI is green.
 
 ## 1. Check the preconditions
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/build-plan.mjs" $ARGUMENTS
+node "${CLAUDE_PLUGIN_ROOT}/scripts/build-plan.mjs" $ARGUMENTS
 ```
 
 It reads the ledger, GitHub and this checkout and prints JSON: `checks`, the workflow's `args`,
 the `waves` preview, `blocked` issues, `fixups`, the `budget` and, when a cloud session couldn't read something,
 `warnings`. Tell the user each warning in one line, and carry on. For GitHub, use
-`node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud
 session. When every check passes (exit 0 or 3) and
 `ledger.mjs get --field stage` says `blocked`, run `ledger.mjs unblock` first: the user has
 dealt with the block. Then act on the exit code:
@@ -55,7 +54,7 @@ dealt with the block. Then act on the exit code:
 ## 2. Launch the workflow
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start build --issues <the numbers in step 1's args.issues, with commas> --limit <args.maxAgentCalls>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" run-start build --issues <the numbers in step 1's args.issues, with commas> --limit <args.maxAgentCalls>
 ```
 
 It records the run on the spec PR, so what Build spends survives a lost session, and prints the run
@@ -85,12 +84,12 @@ lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
    end (the next run counts it approximately), and run step 1 again, once. That launch carries on from
    GitHub. If it fails the same way, report that and stop. Otherwise:
 2. Record the run:
-   `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-end <runId> <ok|interrupted|failed> --agent-calls <agentCalls> --note "<n merged, n blocked, n left>"`.
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" run-end <runId> <ok|interrupted|failed> --agent-calls <agentCalls> --note "<n merged, n blocked, n left>"`.
    `ok` and `blocked` both record `ok`, because the run itself finished. On exit 4 GitHub didn't take
    it and nothing changed: run it once more after a minute. If it still fails, or exits 1, carry on, and
    pass its message on in your report: the next run counts this one's calls approximately.
 3. For each `blocked` entry with `recorded: false`, record it yourself:
-   `node "${CLAUDE_PLUGIN_ROOT}/bin/block-issue.mjs" <number> --phase <phase> [--pr <pr>] --reason "<reason>" --action "<action>"`.
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/block-issue.mjs" <number> --phase <phase> [--pr <pr>] --reason "<reason>" --action "<action>"`.
 
 ## 4. Hand off
 

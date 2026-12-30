@@ -26,7 +26,7 @@ git diff --name-only origin/main...HEAD
 | 8 Doubt review | `spec/cycles/<slug>/doubt.json` is listed |
 | 9 Plan | `spec/cycles/<slug>/plan.json` is listed, and passes `create-issues.mjs --check` |
 | 10 Budget, issues, approval | `spec/cycles/<slug>/approval.json` is listed, and `tasks/plan.md` names issue numbers (`#12`), not keys |
-| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/bin/gh.mjs" pr list --head <branch> --state open --json number` finds one |
+| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/scripts/gh.mjs" pr list --head <branch> --state open --json number` finds one |
 | 12 Gate 1 | the ledger's stage is `gate1`: start the wait |
 
 The interview can't be resumed half-way: if there's no intent file, ask from the beginning,

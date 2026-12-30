@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/browsers.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../../plugins/factory/scripts/browsers.mjs', import.meta.url));
 const PLAYWRIGHT = `const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 exports.chromium = { launch: async () => {

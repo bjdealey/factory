@@ -13,11 +13,11 @@ import {
   decide,
   findingIssue,
   MAX_LOOPS,
-} from '../../plugins/factory/bin/lib/fix-loop.mjs';
-import { parseTaskIssue, taskKey } from '../../plugins/factory/bin/lib/task-issue.mjs';
+} from '../../plugins/factory/scripts/lib/fix-loop.mjs';
+import { parseTaskIssue, taskKey } from '../../plugins/factory/scripts/lib/task-issue.mjs';
 import { finding, runVerify } from './harness.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const STUB = fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url));
 
 /** @param {Record<string, any>} extra @returns {any} */

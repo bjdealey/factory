@@ -184,6 +184,10 @@ function summary(/** @type {string} */ output) {
   return pick.length > 120 ? `${pick.slice(0, 117)}...` : pick;
 }
 
+/** A plugin folder's ledger CLI: in scripts/, or in bin/ before 0.11.1. @param {string} root */
+const ledgerIn = (root) =>
+  ['scripts', 'bin'].map((dir) => join(root, dir, 'ledger.mjs')).find((path) => existsSync(path));
+
 /**
  * The plugin's ledger CLI. Product repos hold only the hooks, so it's found in the installed
  * plugin: CLAUDE_PLUGIN_ROOT if set, else the newest factory version in the plugin cache.
@@ -193,8 +197,8 @@ function summary(/** @type {string} */ output) {
 function findLedgerBin(env = process.env) {
   if (env.FACTORY_LEDGER_BIN) return env.FACTORY_LEDGER_BIN;
   if (env.CLAUDE_PLUGIN_ROOT) {
-    const bin = join(env.CLAUDE_PLUGIN_ROOT, 'bin', 'ledger.mjs');
-    if (existsSync(bin)) return bin;
+    const bin = ledgerIn(env.CLAUDE_PLUGIN_ROOT);
+    if (bin) return bin;
   }
   const cache = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'cache');
   /** @type {{ version: number[], bin: string }[]} */
@@ -204,9 +208,8 @@ function findLedgerBin(env = process.env) {
       const dir = join(cache, marketplace, 'factory');
       if (!existsSync(dir)) continue;
       for (const version of readdirSync(dir)) {
-        const bin = join(dir, version, 'bin', 'ledger.mjs');
-        if (existsSync(bin))
-          found.push({ version: version.split(/[.-]/).map((n) => Number(n) || 0), bin });
+        const bin = ledgerIn(join(dir, version));
+        if (bin) found.push({ version: version.split(/[.-]/).map((n) => Number(n) || 0), bin });
       }
     }
   } catch {

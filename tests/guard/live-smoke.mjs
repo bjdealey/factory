@@ -18,8 +18,8 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ghJson, ghRun } from '../../plugins/factory/bin/lib/gh.mjs';
-import { pluginVersion } from '../../plugins/factory/bin/lib/plugin.mjs';
+import { ghJson, ghRun } from '../../plugins/factory/scripts/lib/gh.mjs';
+import { pluginVersion } from '../../plugins/factory/scripts/lib/plugin.mjs';
 
 const USAGE =
   'usage: node tests/guard/live-smoke.mjs --repo-dir <product checkout> [--model haiku] [--report <file.md>]';

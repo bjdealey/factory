@@ -1,7 +1,7 @@
 # What Operate costs
 
 Operate may use **5% of a week's allowance per live product**. The factory counts the allowance
-in agent calls: 630 a week (`ESTIMATES.weeklyAgentCalls` in `bin/budget.mjs`, a starting estimate
+in agent calls: 630 a week (`ESTIMATES.weeklyAgentCalls` in `scripts/budget.mjs`, a starting estimate
 until T52 calibrates it from real runs). So each product's Operate gets **31 agent calls a week**.
 
 | Run                                       | Agent calls                       |

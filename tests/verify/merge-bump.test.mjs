@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bumpProblems, checksState } from '../../plugins/factory/bin/merge-bump.mjs';
+import { bumpProblems, checksState } from '../../plugins/factory/scripts/merge-bump.mjs';
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/merge-bump.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../../plugins/factory/scripts/merge-bump.mjs', import.meta.url));
 const STUB = fileURLToPath(new URL('./gh-bump-stub.mjs', import.meta.url));
 
 const BUMP = {

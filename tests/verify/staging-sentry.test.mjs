@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GitHubUnavailableError } from '../../plugins/factory/bin/lib/gh.mjs';
+import { GitHubUnavailableError } from '../../plugins/factory/scripts/lib/gh.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
-import { checkSentry, TIMEOUT_MS } from '../../plugins/factory/bin/lib/staging-sentry.mjs';
+import { checkSentry, TIMEOUT_MS } from '../../plugins/factory/scripts/lib/staging-sentry.mjs';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
 const FILE = '.github/workflows/staging-sentry.yml';

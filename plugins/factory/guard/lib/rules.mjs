@@ -92,7 +92,7 @@ const MSG = {
     ".claude/settings*.json holds the factory's hooks and deny list — only the user changes it (Define may write it from the template).",
   /** @param {string} path */
   protectedFile: (path) =>
-    `${path} is part of the factory's guardrails — only the user changes it (with bin/update-hooks.mjs for .factory/hooks).`,
+    `${path} is part of the factory's guardrails — only the user changes it (with scripts/update-hooks.mjs for .factory/hooks).`,
   protectScript:
     'protect-repo.mjs changes repo protection, which is yours to do — print the command for the user to run in their own terminal.',
   hooksScript:

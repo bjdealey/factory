@@ -2,7 +2,7 @@
 // T37: the wave planner.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { dependentsOf, planWaves } from '../../plugins/factory/bin/lib/waves.mjs';
+import { dependentsOf, planWaves } from '../../plugins/factory/scripts/lib/waves.mjs';
 
 /** @param {number} number @param {number[]} [dependsOn] */
 const issue = (number, dependsOn = []) => ({ number, dependsOn });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parseCommand } from '../../plugins/factory/bin/gh.mjs';
+import { parseCommand } from '../../plugins/factory/scripts/gh.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const read = (/** @type {string} */ path) =>
@@ -50,7 +50,7 @@ describe('Build agents', () => {
     assert.match(fixer, /"no checks reported": then none\s+have started, which isn't a failure/);
     assert.match(fixer, /previous attempt says the merge was\s+refused because a check failed/);
     assert.match(fixer, /Once it's merged, return `merged`/);
-    const merge = read('bin/merge-pr.mjs');
+    const merge = read('scripts/merge-pr.mjs');
     assert.match(merge, /inspect: \(\) => constraints\(repo, pr\)/, 'it runs the constraint check');
     for (const other of ['implementer', 'reviewer']) {
       assert.doesNotMatch(read(`agents/${other}.md`), /pr merge|merge-pr/, `${other} merges`);
@@ -64,9 +64,9 @@ describe('Build agents', () => {
         // The one mention that isn't a use: what the fixer must never run.
         .replace('never use `gh pr merge` or `gh api`', '');
       assert.doesNotMatch(text, /\bgh (?:pr|issue|run|api|variable|workflow|release)\b/, path);
-      assert.match(text, /bin\/gh\.mjs"/, path);
+      assert.match(text, /scripts\/gh\.mjs"/, path);
       // What gh.mjs refuses would fail in every build.
-      for (const [, command] of text.matchAll(/bin\/gh\.mjs" ([^`]+)`/g)) {
+      for (const [, command] of text.matchAll(/scripts\/gh\.mjs" ([^`]+)`/g)) {
         const args = [...command.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
         const filled = args.map((a) => a.replace(/^<(?:n|pr|run)>$/, '5'));
         assert.doesNotThrow(() => parseCommand(filled), `${path}: ${command}`);
@@ -90,7 +90,7 @@ describe('Build agents', () => {
     const implementer = read('agents/implementer.md');
     assert.match(
       implementer,
-      /STAGING_URL=\$\(node "<plugin>\/bin\/preview-web\.mjs" --print-url\)/,
+      /STAGING_URL=\$\(node "<plugin>\/scripts\/preview-web\.mjs" --print-url\)/,
     );
     assert.match(implementer, /never write a Railway URL into a commit, PR or comment/);
   });
@@ -163,7 +163,7 @@ describe('/factory:build', () => {
     for (const tool of ['Workflow', 'Bash(node:*)'])
       assert.ok(fm['allowed-tools'].includes(tool), tool);
     assert.doesNotMatch(fm['allowed-tools'], /gh pr merge/, 'the skill never merges');
-    const plan = SKILL.indexOf('bin/build-plan.mjs');
+    const plan = SKILL.indexOf('scripts/build-plan.mjs');
     const launch = SKILL.indexOf('`name: "factory:build-workflow"`');
     assert.ok(plan > 0 && launch > plan);
     assert.match(SKILL, /JSON \*\*object\*\*, never as\na string/);
@@ -220,7 +220,7 @@ describe('/factory:build', () => {
   it('documents every constraint-check rule', () => {
     const panel = read('skills/build/references/review-panel.md');
     const rules = new Set(
-      [...read('bin/lib/constraint-check.mjs').matchAll(/rule: '([\w-]+)'/g)].map((m) => m[1]),
+      [...read('scripts/lib/constraint-check.mjs').matchAll(/rule: '([\w-]+)'/g)].map((m) => m[1]),
     );
     assert.equal(rules.size, 7);
     for (const rule of rules) assert.ok(panel.includes(`| \`${rule}\` |`), rule);

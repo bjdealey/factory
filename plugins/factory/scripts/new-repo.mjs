@@ -297,7 +297,7 @@ function main(argv) {
     execFileSync(
       process.execPath,
       [
-        join(PLUGIN_ROOT, 'bin', 'ledger.mjs'),
+        join(PLUGIN_ROOT, 'scripts', 'ledger.mjs'),
         'init',
         '--product',
         product.name,
@@ -321,7 +321,7 @@ function main(argv) {
     say(`✅ ${repo} is ready at ${dir}`);
     say('');
     say('Next, in your own terminal (Claude is not allowed to change protection):');
-    say(`  node "${root}/bin/protect-repo.mjs" ${repo}`);
+    say(`  node "${root}/scripts/protect-repo.mjs" ${repo}`);
     say('');
     say(`Setup checklist for ${repo}:`);
     say(
@@ -332,7 +332,7 @@ function main(argv) {
     );
     say('');
     say(
-      `Check it again any time: node "${root}/bin/setup-check.mjs" --product ${repo} --platforms ${platforms.join(',')}`,
+      `Check it again any time: node "${root}/scripts/setup-check.mjs" --product ${repo} --platforms ${platforms.join(',')}`,
     );
     return 0;
   } catch (err) {

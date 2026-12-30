@@ -16,7 +16,7 @@ From the product repo:
 
 ```bash
 git fetch origin develop
-node "${CLAUDE_PLUGIN_ROOT}/bin/preview-web.mjs" --sha "$(git rev-parse origin/develop)"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/preview-web.mjs" --sha "$(git rev-parse origin/develop)"
 ```
 
 It finds staging (`$STAGING_URL`, else the repo's variable) and polls staging's `/healthz` for up to 15 minutes,
@@ -87,7 +87,7 @@ still works against the new schema and a rollback is always safe.
 The Railway, GitHub-connection, token and Sentry steps are in the product checklist:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --product <owner/name> --platforms web
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner/name> --platforms web
 ```
 
 Run the `claude` steps yourself (the Railway staging commands, and the PR that adds the Sentry

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
+import { TEMPLATES_DIR } from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const SCRIPT = join(TEMPLATES_DIR, 'web', 'scripts', 'release-plan.mjs');
 const { PlanError, compareTags, plan } = await import(pathToFileURL(SCRIPT).href);

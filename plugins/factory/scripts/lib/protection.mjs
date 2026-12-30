@@ -1,6 +1,6 @@
 // @ts-check
 // The protection a product repo needs (SPEC-bootstrap): what it is, how to apply it, and how to
-// check it. Used by bin/protect-repo.mjs, which only the owner runs. Every call goes through
+// check it. Used by scripts/protect-repo.mjs, which only the owner runs. Every call goes through
 // an `api` function, so tests can run against a simulated GitHub.
 
 import { NotReadableHereError } from './gh.mjs';

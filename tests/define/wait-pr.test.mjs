@@ -11,7 +11,7 @@ import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 
 after(removeClouds);
 
-const WAIT = fileURLToPath(new URL('../../plugins/factory/bin/wait-pr.mjs', import.meta.url));
+const WAIT = fileURLToPath(new URL('../../plugins/factory/scripts/wait-pr.mjs', import.meta.url));
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
 const URL_ = 'https://github.com/tester/demo-app/pull/7';
 

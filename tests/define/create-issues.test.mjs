@@ -13,9 +13,9 @@ import {
   renderTaskIssue,
   taskKey,
   taskLabels,
-} from '../../plugins/factory/bin/lib/task-issue.mjs';
+} from '../../plugins/factory/scripts/lib/task-issue.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
 
 /**

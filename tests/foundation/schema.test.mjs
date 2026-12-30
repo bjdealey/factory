@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { validate } from '../../plugins/factory/bin/lib/schema.mjs';
+import { validate } from '../../plugins/factory/scripts/lib/schema.mjs';
 import { SCHEMA_PATH } from './ledger-helpers.mjs';
 
 describe('schema.mjs validator', () => {

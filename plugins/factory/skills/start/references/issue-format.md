@@ -1,6 +1,6 @@
 # The plan JSON
 
-The planner writes the task list as JSON, not as issues: `bin/create-issues.mjs` checks it and
+The planner writes the task list as JSON, not as issues: `scripts/create-issues.mjs` checks it and
 creates the issues. The schema is `schemas/plan.schema.json`; the issue body it becomes is
 described in `schemas/task-issue.md`.
 
@@ -53,7 +53,7 @@ template already runs, so start from it.
 ## Checking it
 
 ```bash
-node "<plugin>/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
+node "<plugin>/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
 ```
 
 `<plugin>` is the factory plugin's folder. Exit 0 prints the build order. Exit 1 prints `problems`: fix each one and check again.

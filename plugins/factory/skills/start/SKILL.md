@@ -1,7 +1,6 @@
 ---
 name: start
-description: Starts a new factory product from an idea, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start "<idea>" or /factory:start "<feature>", or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
-argument-hint: '"<idea or feature>" | --continue | --wait'
+description: Starts a new factory product from an idea, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
 allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(pnpm:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -30,7 +29,7 @@ For `--continue` and `--wait`, first bring the ledger in line with GitHub: a new
 before can name an earlier cycle's PRs.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 ```
 
 If it says that this doesn't look like a factory product yet, and `git ls-remote --heads origin factory/spec`
@@ -38,7 +37,7 @@ prints a branch, it's a new product with no spec PR yet: run it again with `--ne
 its message and stop. Then the open spec PR's branch gives the slug and the branch:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
 ```
 
 For a feature, read [feature.md](references/feature.md) too. If no spec PR is open, go by the stage the
@@ -68,8 +67,8 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
   only the branch can then carry on. First run `pnpm exec prettier --write --no-error-on-unmatched-pattern spec docs tasks CONSTRAINTS.md`,
   which the product's checks need (after `pnpm install --frozen-lockfile`, if `node_modules` is missing).
   Push with `git push -u origin <branch>`.
-- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
-- **GitHub:** for issues and PRs use `node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s
+- **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs"`.
+- **GitHub:** for issues and PRs use `node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs"`, which takes `gh`'s
   arguments: plain `gh` fails in a cloud session.
 - Run each command below with the Bash tool, exactly as written, on its own, with nothing
   appended such as `echo $?`: the tool result already shows a non-zero exit code.
@@ -77,7 +76,7 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
 ## 0. Machine setup
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs"
 ```
 
 If it isn't all done, invoke `factory:setup` and help the user finish it here.
@@ -104,7 +103,7 @@ lines with the user.
 ## 3. The product repo and its setup
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/new-repo.mjs" --name <name> --platforms web,api --title "<title>" --description "<one line from the intent>"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/new-repo.mjs" --name <name> --platforms web,api --title "<title>" --description "<one line from the intent>"
 ```
 
 In the new repo: `git switch -c factory/spec`, move the intent file to `spec/INTENT.md`,
@@ -122,7 +121,7 @@ Claude yourself, and walk them through theirs. Every required step must be ✅ b
 (⏳ counts: it finishes by itself).
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/setup-check.mjs" --product <owner>/<name> --platforms web
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms web
 ```
 
 In a cloud session the checklist only says that it needs the user's own computer. Carry on with
@@ -178,13 +177,13 @@ Then check its plan yourself; on exit 1, send the `problems` back to the planner
 JSON) until it passes:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
+node "${CLAUDE_PLUGIN_ROOT}/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
 ```
 
 ## 10. Budget, issues and approval
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan spec/cycles/<slug>/plan.json
+node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.json
 ```
 
 If `over` is true, put the proposed `cuts` to the user now: leave them out (move them to the
@@ -194,14 +193,14 @@ runs before any issue exists, so a cut never leaves an orphan issue.
 Then create the issues. It's safe to run again if it stops part-way:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>
 ```
 
 With every number it printed, write `spec/cycles/<slug>/approval.json`. Merging the spec PR approves
 exactly what this file holds: these issues, and the most agent calls Build may use for them.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues <n,n,...>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues <n,n,...>
 ```
 
 In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit it with the
@@ -215,11 +214,11 @@ from [pr-body.md](references/pr-body.md), using `table` from create-issues and `
 the last budget run, push, and open it:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
 ```
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" gate gate1 pending --pr <number>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" gate gate1 pending --pr <number>
 ```
 
 ## 12. Gate 1: wait for the merge
@@ -228,7 +227,7 @@ Start the wait as a **background** Bash command (`run_in_background: true`). It 
 while it waits, and you're woken when it exits:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/wait-pr.mjs" <number> --unanswered --timeout 110
+node "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.mjs" <number> --unanswered --timeout 110
 ```
 
 `--unanswered` reports every comment you haven't answered yet. Once a wait has printed its JSON, use
@@ -252,10 +251,10 @@ When the wait exits, read its JSON and act on `event`:
 
 | `event` | What you do |
 | --- | --- |
-| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
+| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
 | `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
-| `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
+| `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |
 
 `ignored` counts comments from people without write access to the repo. Never act on those;

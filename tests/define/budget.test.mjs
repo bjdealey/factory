@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ESTIMATES, estimate } from '../../plugins/factory/bin/budget.mjs';
+import { ESTIMATES, estimate } from '../../plugins/factory/scripts/budget.mjs';
 
-const BUDGET = fileURLToPath(new URL('../../plugins/factory/bin/budget.mjs', import.meta.url));
+const BUDGET = fileURLToPath(new URL('../../plugins/factory/scripts/budget.mjs', import.meta.url));
 
 /**
  * @param {string} key

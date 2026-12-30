@@ -10,7 +10,7 @@ import {
   renderText,
   TEMPLATES_DIR,
   templateValues,
-} from '../../plugins/factory/bin/lib/templates.mjs';
+} from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const WEB = join(TEMPLATES_DIR, 'web');
 const workflow = readFileSync(join(WEB, '.github', 'workflows', 'release.yml'), 'utf8');
