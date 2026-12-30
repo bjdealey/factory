@@ -1,13 +1,26 @@
 // @ts-check
 // Adding the factory to a repo that has code already (spec/interfaces.md, "scripts/adopt-repo.mjs"):
-// what stands in the way, and what would be added, merged and left alone. Reads the owner's repo and
-// never writes to it. Everything is worked out from `main` on GitHub, not from the checkout.
+// what stands in the way, what would be added, merged and left alone, and the commit that does it. The
+// checkout never changes: looking writes nothing, and the commit is made in a temporary worktree. Everything is worked out from `main` on GitHub, not from the checkout.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { GitHubUnavailableError, ghJson } from './gh.mjs';
+import { originRepo } from './gh-rest.mjs';
 import { GUARD_DIR } from './hooks.mjs';
+import { pluginVersion } from './plugin.mjs';
+import { pnpmInstall } from './pnpm.mjs';
 import { PRODUCT_FILE, platformProblem } from './product.mjs';
 import { TEMPLATES_DIR, planRender } from './templates.mjs';
 
@@ -15,10 +28,14 @@ export const ADOPT_BRANCH = 'factory/adopt';
 /** In the message of every commit the script makes: how it knows its own branch. */
 export const ADOPT_TRAILER = 'Factory-Adopt: v1';
 export const ADOPT_INTENT = '.factory/adopt.intent.md';
+/** Kept as they are, and no code: the settings don't list them, but nothing checks them either. */
+const KEPT = /^(?:readme|licen[cs]e)(?:\.\w+)?$/i;
 /** The only existing files that change. */
 export const MERGED = ['package.json', '.gitignore', '.gitattributes', '.prettierignore'];
 /** Folders that the factory's stages write in later, so they are never wholly the owner's. */
 const SHARED = ['spec', 'spec/cycles', 'spec/features', 'docs', 'docs/adr', 'tasks'];
+/** What Define writes later under a fixed name. */
+const DEFINE = ['spec/SPEC.md', 'spec/interfaces.md', 'tasks/plan.md', 'spec/cycles'];
 /** Files that Define and Build make later, to try the owner's ignore rules on. */
 const LATER = [
   ...['spec/SPEC.md', 'spec/cycles/v1/plan.json', 'spec/features/x.md', 'tasks/plan.md'],
@@ -43,6 +60,7 @@ const LATER = [
  * @property {boolean} pages  whether GitHub Pages serves it
  * @property {string} base  the commit of main on GitHub, or '' when there is none
  * @property {Map<string, string>} tree  its files: path to blob id
+ * @property {Set<string>} links  the paths in it that are symbolic links
  * @property {(path: string) => string} read  a file of `base`, as text
  * @property {boolean} started  whether this script's own branch is on GitHub
  */
@@ -81,8 +99,11 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
   const root = top.out.trim();
   const git = (/** @type {string[]} */ ...args) => gitIn(root, args, { env });
 
-  const changed = git('status', '--porcelain', '-z', '--untracked-files=all')
-    .out.split('\0')
+  const status = git('status', '--porcelain', '-z', '--untracked-files=all', '--no-renames');
+  if (!status.ok)
+    no(`git can't read this checkout: ${status.err}`, 'put that right, then try again');
+  const changed = status.out
+    .split('\0')
     .filter((line) => line && line.slice(3) !== intent && line.slice(3) !== ADOPT_INTENT);
   if (changed.length)
     no(
@@ -96,11 +117,9 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     return { repo: null, problems };
   }
 
-  // A path that `gh api` takes has the repo in it. `repo view` finds it from origin.
-  const { nameWithOwner: name } = ghJson(['repo', 'view', '--json', 'nameWithOwner'], {
-    ...{ cwd: root, env },
-  });
-  const onGitHub = ghJson(['api', `repos/${name}`], { cwd: root, env });
+  const origin = originRepo(root, env);
+  const onGitHub = ghJson(['api', `repos/${origin}`], { cwd: root, env });
+  const name = String(onGitHub.full_name);
   const refs = git('ls-remote', '--heads', 'origin');
   if (!refs.ok)
     throw new GitHubUnavailableError(`origin can't be read: ${refs.err.split('\n')[0]}`);
@@ -118,7 +137,10 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
   const get = (/** @type {string} */ branch) => {
     const sha = heads.get(branch) ?? '';
     if (!has(sha)) {
-      const options = ['--quiet', '--no-tags', '--no-write-fetch-head', '--refmap='];
+      const options = [
+        ...['--quiet', '--no-tags', '--no-write-fetch-head', '--refmap='],
+        ...['--no-recurse-submodules', '--no-auto-maintenance'],
+      ];
       const got = git('fetch', ...options, 'origin', `refs/heads/${branch}`);
       if (!got.ok || !has(sha))
         throw new GitHubUnavailableError(`${branch} can't be fetched: ${got.err.split('\n')[0]}`);
@@ -139,8 +161,18 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
       'rename it, on GitHub and here, once nothing needs it by that name (a host may deploy from it)',
     );
 
+  const names = git('for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads').out.split('\n');
+  const blocking = [...new Set([...heads.keys(), ...names])].filter((name) =>
+    /^(?:develop\/.*|factory|factory\/adopt\/.*)$/.test(name),
+  );
+  if (blocking.length)
+    no(
+      `git can't have the factory's branches beside these: ${blocking.join(', ')}`,
+      'rename them, on GitHub and here',
+    );
+
   const mine = (/** @type {string} */ sha) =>
-    git('log', '-1', '--format=%B', sha).out.split(/\r?\n/).includes(ADOPT_TRAILER);
+    git('log', '-50', '--format=%B', sha).out.split(/\r?\n/).includes(ADOPT_TRAILER);
   let started = false;
   const local = git('rev-parse', '--verify', '--quiet', `refs/heads/${ADOPT_BRANCH}`);
   if (heads.has(ADOPT_BRANCH)) {
@@ -149,6 +181,8 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
       [
         'pr',
         'list',
+        '--repo',
+        name,
         '--head',
         ADOPT_BRANCH,
         '--state',
@@ -175,6 +209,8 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
 
   /** @type {Map<string, string>} */
   const tree = new Map();
+  /** @type {Set<string>} */
+  const links = new Set();
   const base = main ? get('main') : '';
   if (base) {
     if (head.ok && !git('merge-base', '--is-ancestor', head.out.trim(), base).ok)
@@ -182,14 +218,22 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
         "the code here isn't what main on GitHub has: this checkout has commits of its own",
         'get them into main first, or switch to main',
       );
-    for (const line of git('ls-tree', '-r', '-z', '--full-tree', base).out.split('\0')) {
-      const [, sha, path] = /^\d+ \w+ (\w+)\t([\s\S]+)$/.exec(line) ?? [];
+    const listed = git('ls-tree', '-r', '-z', '--full-tree', base);
+    if (!listed.ok) throw new GitHubUnavailableError(`main's files can't be read: ${listed.err}`);
+    for (const line of listed.out.split('\0')) {
+      const [, mode, sha, path] = /^(\d+) \w+ (\w+)\t([\s\S]+)$/.exec(line) ?? [];
       if (path) tree.set(path, sha);
+      if (mode === '120000') links.add(path);
     }
   }
-  const read = (/** @type {string} */ path) => git('cat-file', 'blob', tree.get(path) ?? '').out;
+  const read = (/** @type {string} */ path) => {
+    // In a clone that leaves files out, this fetches one.
+    const blob = git('cat-file', 'blob', tree.get(path) ?? '');
+    if (!blob.ok) throw new GitHubUnavailableError(`${path} can't be read: ${blob.err}`);
+    return blob.out;
+  };
   const pages = Boolean(onGitHub.has_pages);
-  return { repo: { ...{ root, name, pages, base, tree, read, started } }, problems };
+  return { repo: { root, name, pages, base, tree, links, read, started }, problems };
 }
 
 /** The first few of a list, for a message. @param {string[]} items */
@@ -238,10 +282,16 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   // An existing README and licence stay as they are.
   const lower = new Map(paths.map((p) => [p.toLowerCase(), p]));
   for (const file of [...files.keys()])
-    if (/^(?:readme|license)(?:\.\w+)?$/i.test(file) && hasRoot(paths, file)) files.delete(file);
+    if (KEPT.test(file) && hasRoot(paths, file)) files.delete(file);
 
   collisions({ files, paths, lower, no });
-  sameJob({ paths, read, no });
+  const linked = MERGED.filter((file) => repo.links.has(file));
+  if (linked.length)
+    no(
+      `these are links to other files, and the factory has to add to them: ${linked.join(', ')}`,
+      'put the files themselves there on main, then try again',
+    );
+  sameJob({ paths, files: [...files.keys()], no });
 
   /** @type {Record<string, string[]>} */
   const merged = {};
@@ -255,15 +305,16 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     files.set('package.json', result.text);
   }
   const workflows = paths.filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p));
-  for (const file of workflows) {
-    const text = read(file).replace(/^\s*#.*$/gm, '');
+  const actions = paths.filter((p) => /(?:^|\/)action\.ya?ml$/.test(p));
+  for (const file of [...workflows, ...actions]) {
+    const text = rootSteps(read(file), tree);
     for (const name of renamed)
       if (calls(text, name))
         no(
           `${file} runs the script "${name}", which would become "original:${name}"`,
           `have it run the script's own command instead, on main, then try again`,
         );
-    if (bareNodeTest(text))
+    if (testCommands(text, paths).length)
       no(
         `${file} runs "node --test", which would also run the factory's tests`,
         'have it name the tests to run, on main, then try again',
@@ -271,7 +322,11 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   }
   otherModules({ tree, read, paths, no });
 
-  const existing = existingPaths(paths, [...files.keys()]);
+  const existing = existingPaths(
+    paths.filter((p) => !KEPT.test(p)),
+    [...files.keys()],
+  );
+  const alone = [...existing, ...paths.filter((p) => KEPT.test(p))].sort();
   const odd = paths.filter((p) => /[\\*\r\n]/.test(p) || p.startsWith('!') || p.trim() !== p);
   if (odd.length)
     no(
@@ -290,7 +345,7 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     const kept = keepTracked(paths, read, '', template('.gitignore'));
     if (kept) files.set('.gitignore', template('.gitignore') + kept);
   }
-  const hidden = ignored(ignoreFiles(paths, read, template('.gitignore')), [
+  const hidden = ignored(nestedFiles(paths, read, '.gitignore', template('.gitignore')), [
     ...[...files.keys()].filter((f) => !tree.has(f)),
     ...LATER,
   ]);
@@ -306,8 +361,20 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     files.set('.gitattributes', `${lines}${read('.gitattributes')}`);
     merged['.gitattributes'] = added(lines);
   }
-  const own = existing.length
-    ? `# From before the factory\n${existing.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
+  const attributes = nestedFiles(
+    paths,
+    read,
+    '.gitattributes',
+    String(files.get('.gitattributes')),
+  );
+  const endings = lineEndings(attributes, [...files.keys()]);
+  if (endings.length)
+    no(
+      `.gitattributes would give the factory's files other line endings or another encoding: ${some(endings)}`,
+      'limit that line to your own folders on main, then try again',
+    );
+  const own = alone.length
+    ? `# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
     : '';
   if (tree.has('.prettierignore')) {
     const lines = template('.prettierignore') + own;
@@ -315,7 +382,10 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     merged['.prettierignore'] = added(lines);
   } else files.set('.prettierignore', template('.prettierignore') + own);
 
-  leaveAlone({ files, existing, paths });
+  // An .editorconfig of the owner's says nothing about the factory's files once these are set.
+  const style = { ...JSON.parse(template('.prettierrc.json')), useTabs: false, tabWidth: 2 };
+  files.set('.prettierrc.json', `${JSON.stringify({ ...style, endOfLine: 'lf' }, null, 2)}\n`);
+  leaveAlone({ files, alone, paths });
   files.set(PRODUCT_FILE, `${JSON.stringify({ ...settings, existing }, null, 2)}\n`);
   /** @type {Live[]} */
   const live = [
@@ -355,7 +425,13 @@ const folders = (path) =>
  * @param {{ files: Map<string, unknown>, paths: string[], lower: Map<string, string>, no: No }} input
  */
 function collisions({ files, paths, lower, no }) {
-  const workspace = paths.filter((p) => /^(?:apps|packages)(?:\/|$)/i.test(p));
+  // Playwright runs whatever is in e2e/.
+  const e2e = [...files.keys()].some((f) => f.startsWith('e2e/'));
+  const workspace = paths.filter((p) =>
+    (e2e ? /^(?:apps|packages|e2e)(?:\/|$)/i : /^(?:apps|packages)(?:\/|$)/i).test(p),
+  );
+  if (paths.some((p) => p.startsWith('node_modules/')))
+    no('node_modules/ is in git, and pnpm puts its own files there', 'take it out of git on main');
   if (workspace.length)
     no(
       `the repo has ${[...new Set(workspace.map((p) => `${p.split('/')[0]}/`))].join(' and ')}, where the factory puts its own code`,
@@ -370,6 +446,7 @@ function collisions({ files, paths, lower, no }) {
     const same = ours.has(key) && !(MERGED.includes(path) && ours.get(key) === path);
     if (same || ourFolders.has(key)) taken.add(path);
     for (const folder of folders(key)) if (ours.has(folder)) taken.add(path);
+    if (DEFINE.some((name) => `${key}/`.startsWith(`${name.toLowerCase()}/`))) taken.add(path);
   }
   if (taken.size)
     no(
@@ -380,9 +457,9 @@ function collisions({ files, paths, lower, no }) {
 
 /**
  * Files that do the same job as one of the factory's, under another name.
- * @param {{ paths: string[], read: (p: string) => string, no: No }} input
+ * @param {{ paths: string[], files: string[], no: No }} input
  */
-function sameJob({ paths, read, no }) {
+function sameJob({ paths, files, no }) {
   const root = paths.filter((p) => !p.includes('/'));
   const locks = root.filter((p) =>
     /^(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?)$/.test(p),
@@ -392,42 +469,26 @@ function sameJob({ paths, read, no }) {
       `the repo uses another package manager (${locks.join(', ')}), and the factory uses pnpm`,
       'remove its lockfile on main, once whatever installs from it can use pnpm instead',
     );
-  const rivals = root.filter((p) =>
-    /^(?:eslint\.config\.(?:js|cjs|ts|mts|cts)|\.prettierrc(?!\.json$).*|prettier\.config\.\w+|vitest\.config\.(?!ts$)\w+|vitest\.workspace\.\w+)$/.test(
-      p,
+  const shared = new Set([...files, ...LATER].flatMap(folders));
+  const rivals = [
+    ...root.filter((p) =>
+      /^(?:eslint\.config\.(?!mjs$)\w+|(?:vitest|playwright)\.config\.(?!ts$)\w+|vitest\.workspace\.\w+)$/.test(
+        p,
+      ),
     ),
-  );
+    // Prettier takes the nearest one.
+    ...paths.filter(
+      (p) =>
+        /(?:^|\/)(?:\.prettierrc(?:\.\w+)?|prettier\.config\.\w+)$/.test(p) &&
+        p !== '.prettierrc.json' &&
+        (!p.includes('/') || shared.has(dirname(p))),
+    ),
+  ];
   if (rivals.length)
     no(
       `these settings would be used in place of the factory's: ${rivals.join(', ')}`,
       'remove them on main, or keep them under another name and point your own scripts at that',
     );
-  const editor = root.includes('.editorconfig') ? editorRules(read('.editorconfig')) : [];
-  if (editor.length)
-    no(
-      `.editorconfig would have the factory's files formatted another way (${editor.join(', ')})`,
-      'limit those lines to your own folders on main, such as [src/**], then try again',
-    );
-}
-
-/** What an .editorconfig sets for everything, or for the factory's kinds of file, that Prettier then uses. @param {string} text */
-function editorRules(text) {
-  /** @type {string[]} */
-  const found = [];
-  let ours = false;
-  for (const line of text.split(/\r?\n/)) {
-    const section = /^\s*\[(.+)\]\s*$/.exec(line)?.[1];
-    if (section) {
-      ours = !section.includes('/') && /^\*$|\*\.\*|js|ts|json|md|ya?ml/.test(section);
-      continue;
-    }
-    const [, key, value] = /^\s*(\w+)\s*[=:]\s*(\w+)/.exec(line.toLowerCase()) ?? [];
-    const fine = /** @type {Record<string, string>} */ ({
-      ...{ indent_style: 'space', indent_size: '2', tab_width: '2', end_of_line: 'lf' },
-    })[key];
-    if (ours && fine && value !== fine && value !== 'unset') found.push(`${key} = ${value}`);
-  }
-  return found;
 }
 
 /**
@@ -447,10 +508,52 @@ function calls(text, name) {
   ].some((pattern) => new RegExp(pattern).test(text));
 }
 
-const TEST_COMMAND = /\bnode((?:\s+--?[\w-]+(?:=\S+)?)*)(?=\s*(?:$|&&|\|\||[;|"'\r\n]))/gm;
-/** Whether a shell text runs every test Node can find. @param {string} text */
-const bareNodeTest = (text) =>
-  [...text.matchAll(TEST_COMMAND)].some(([, flags]) => /\s--test(?=\s|$)/.test(flags));
+const WORD = `(?:"[^"\n]*"|'[^'\n]*'|[^\\s;|&<>"']+)`;
+/** `node` or `tsx` and its words, up to an operator or a redirect. */
+const NODE = new RegExp(`\\b(?:node|tsx)((?:[ \\t]+(?!\\d*[<>])${WORD})*)`, 'g');
+/** Node's options whose value may be the next word. */
+const TAKES_VALUE =
+  /^(?:-r|-C|--(?:require|import|loader|experimental-loader|conditions|env-file(?:-if-exists)?|input-type|title|test-(?:reporter(?:-destination)?|name-pattern|skip-pattern|concurrency|timeout|shard|isolation|global-setup|rerun-failures|coverage-\w+)))$/;
+
+/**
+ * The commands in a shell text that have Node run every test it can find: where each one ends.
+ * @param {string} text
+ * @param {string[]} paths  the repo's files, to tell a file from an option's value
+ */
+function testCommands(text, paths) {
+  /** @type {number[]} */
+  const ends = [];
+  for (const { index, 0: command, 1: rest } of text.matchAll(NODE)) {
+    /** @type {string[]} */
+    const words = rest.match(new RegExp(WORD, 'g')) ?? [];
+    let named = false;
+    let after = '';
+    for (const word of words) {
+      const name = word.replace(/^["']|["']$/g, '').replace(/^\.\//, '');
+      const isFile = /[/*]|\.\w+$/.test(name) || paths.some((p) => `${p}/`.startsWith(`${name}/`));
+      // After an option that isn't known here, a word that is no file is taken for its value.
+      if (!word.startsWith('-') && !TAKES_VALUE.test(after) && (!after || isFile)) named = true;
+      after = word.startsWith('-') && !word.includes('=') ? word : '';
+    }
+    if (words.includes('--test') && !named) ends.push(index + command.length);
+  }
+  return ends;
+}
+
+/**
+ * A workflow's text without its comments, and without the steps that run in a folder with a package.json of its own.
+ * @param {string} text
+ * @param {Map<string, string>} tree
+ */
+const rootSteps = (text, tree) =>
+  text
+    .replace(/^\s*#.*$/gm, '')
+    .split(/^(?=\s*- )/m)
+    .filter((step) => {
+      const folder = /working-directory:\s*["']?(?:\.\/)?([^\s"']+?)\/?["']?\s*$/m.exec(step)?.[1];
+      return !folder || !tree.has(`${folder}/package.json`);
+    })
+    .join('');
 
 /** Node's own patterns for tests, without a path. @param {string} path */
 const isNodeTest = (path) =>
@@ -501,10 +604,19 @@ export function mergePackage(theirs, ours, paths) {
 
   /** @type {Record<string, string>} */
   const before = own.scripts ?? {};
+  if (typeof before !== 'object' || Object.values(before).some((c) => typeof c !== 'string')) {
+    const problem = 'package.json has a script that is not text';
+    problems.push({ problem, fix: 'correct it on main, then try again' });
+    return { text: ours, notes: [], problems, renamed: [] };
+  }
   const renamed = Object.keys(before).filter(
     (name) => name in template.scripts && before[name] !== template.scripts[name],
   );
-  const patterns = testPatterns(paths).map((p) => `"${p}"`);
+  const patterns = testPatterns(paths);
+  // Signs that the shell or Node's own patterns would read as something else.
+  const odd = patterns.filter((p) => /[[\]{}?$`"!%]|[+@]\(|\*.*\*/.test(p));
+  // With no tests yet, those that the owner adds at the root.
+  const limit = (patterns.length ? patterns : ['*.test.js']).map((p) => ` "${p}"`).join('');
   /** @type {Record<string, string>} */
   const scripts = {};
   const notes = [];
@@ -515,18 +627,23 @@ export function mergePackage(theirs, ours, paths) {
         problem: `the script "${name}" runs "${called}", which would become "original:${called}"`,
         fix: `have "${name}" run that script's own command instead, on main, then try again`,
       });
-    // npm runs a script's pre and post scripts by name, so they move with it.
+    // A script's pre and post scripts are run by name, so they move with it, and never hook the factory's.
     const hook = /^(pre|post)(.+)$/.exec(name);
+    const moves =
+      hook && hook[2] in template.scripts && before[hook[2]] !== template.scripts[hook[2]];
     const to = renamed.includes(name)
       ? `original:${name}`
-      : hook && renamed.includes(hook[2])
+      : hook && moves
         ? `${hook[1]}original:${hook[2]}`
         : name;
-    const limited = patterns.length
-      ? command.replace(TEST_COMMAND, (whole, flags) =>
-          /\s--test(?=\s|$)/.test(flags) ? `${whole} ${patterns.join(' ')}` : whole,
-        )
-      : command;
+    let limited = command;
+    for (const end of testCommands(command, paths).reverse())
+      limited = limited.slice(0, end) + limit + limited.slice(end);
+    if (limited !== command && odd.length)
+      problems.push({
+        problem: `the script "${name}" runs "node --test", and it can't be limited to your tests, because of the names of ${some(odd)}`,
+        fix: 'have the script name the tests to run, on main, then try again',
+      });
     if (to in before && to !== name)
       problems.push({
         problem: `there is a script "${to}" already, and "${name}" would become that`,
@@ -584,12 +701,29 @@ function otherModules({ tree, read, paths, no }) {
   }
   if (type === 'module') return;
   const nested = paths.filter((p) => p.endsWith('/package.json')).map((p) => dirname(p) + '/');
-  const scripts = paths.filter(
-    (p) => p.endsWith('.js') && !nested.some((folder) => p.startsWith(folder)),
-  );
-  // Without a package.json they're mostly a page's own scripts, which Node never loads.
-  const COMMON_JS = /\brequire\s*\(|\bmodule\.exports\b|\bexports\.\w|\b__(?:dirname|filename)\b/;
-  const changed = pkg ? scripts : scripts.filter((p) => COMMON_JS.test(read(p)));
+  const inRoot = paths.filter((p) => !nested.some((folder) => p.startsWith(folder)));
+  const COMMON_JS =
+    /\brequire\s*\(\s*["'`]|\bmodule\.exports\b|\bexports\.\w|\b__(?:dirname|filename)\b/;
+  const pages = pkg
+    ? ''
+    : inRoot
+        .filter((p) => /\.html?$/.test(p))
+        .map(read)
+        .join('\n');
+  const changed = inRoot.filter((p) => {
+    const name = p.slice(p.lastIndexOf('/') + 1);
+    if (pkg && name.endsWith('.js')) return true;
+    if (pkg && name.endsWith('.ts')) return COMMON_JS.test(read(p));
+    if (!name.includes('.')) {
+      const text = read(p);
+      return /^#!.*\bnode\b/.test(text) && COMMON_JS.test(text);
+    }
+    // Without a package.json they're mostly a page's own scripts, which Node never loads. A library
+    // for both asks which of the two it is in.
+    if (!name.endsWith('.js') || pages.includes(name)) return false;
+    const text = read(p);
+    return COMMON_JS.test(text) && !/\btypeof\s+(?:module|exports|require)\b/.test(text);
+  });
   if (changed.length)
     no(
       `Node would load these files in another way, because the factory's package.json has "type": "module": ${some(changed)}`,
@@ -622,10 +756,10 @@ const escapeFilter = (path) => path.replace(/[?+[\]!]/g, '\\$&');
 /**
  * Has what the factory runs leave the owner's files alone: a change to them alone starts no release,
  * and their settings aren't type-checked. (ESLint reads the list from the settings itself.)
- * @param {{ files: Map<string, Buffer | string>, existing: string[], paths: string[] }} input
+ * @param {{ files: Map<string, Buffer | string>, alone: string[], paths: string[] }} input
  */
-function leaveAlone({ files, existing, paths }) {
-  if (!existing.length) return;
+function leaveAlone({ files, alone, paths }) {
+  if (!alone.length) return;
   const file = '.github/workflows/release.yml';
   const text = files.get(file);
   if (text !== undefined) {
@@ -633,7 +767,7 @@ function leaveAlone({ files, existing, paths }) {
     if (!line) throw new Error(`${file} has no paths-ignore to add to`);
     const items = line[2].split(',').map((item) => item.trim().slice(1, -1));
     if (!items.includes(PRODUCT_FILE)) items.push(PRODUCT_FILE);
-    items.push(...existing.map((p) => escapeFilter(p) + (p.endsWith('/') ? '**' : '')));
+    items.push(...alone.map((p) => escapeFilter(p) + (p.endsWith('/') ? '**' : '')));
     const list = items.map((item) => `${line[1]}  - '${item.replace(/'/g, "''")}'`);
     files.set(
       file,
@@ -655,39 +789,64 @@ const joined = (theirs, ours) =>
 const added = (text) => text.split('\n').filter((line) => line && !line.startsWith('#'));
 
 /**
- * Each .gitignore of the repo, with the root's as given.
- * @param {string[]} paths @param {(p: string) => string} read @param {string} root
+ * Each file of this name in the repo, with the root's as given.
+ * @param {string[]} paths @param {(p: string) => string} read @param {string} name @param {string} root
  */
-const ignoreFiles = (paths, read, root) => {
-  const nested = paths.filter((p) => p.endsWith('/.gitignore'));
-  return new Map([['.gitignore', root], ...nested.map((p) => /** @type {const} */ ([p, read(p)]))]);
+const nestedFiles = (paths, read, name, root) => {
+  const nested = paths.filter((p) => p.endsWith(`/${name}`));
+  return new Map([[name, root], ...nested.map((p) => /** @type {const} */ ([p, read(p)]))]);
 };
 
 /**
- * Which of these paths git would ignore, and by which rule. git answers in a new repo in a temporary
- * folder, so the owner's repo and their own git settings play no part.
- * @param {Map<string, string>} rules
+ * Asks git about paths in a new repo in a temporary folder, so that the owner's repo and their own git
+ * settings play no part.
+ * @param {Map<string, string>} rules  the files that git reads for it
  * @param {string[]} paths
+ * @param {string[]} args
  */
-function ignored(rules, paths) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-ignore-'));
+function askGit(rules, paths, args) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-ask-'));
   try {
     gitIn(dir, ['init', '-q']);
     // Without them, git can't tell that a name is a folder.
     for (const folder of new Set([...paths, ...rules.keys()].flatMap(folders)))
       mkdirSync(join(dir, folder), { recursive: true });
     for (const [file, text] of rules) writeFileSync(join(dir, file), text);
-    const args = ['-c', 'core.excludesFile=', 'check-ignore', '--no-index', '-z', '-v', '--stdin'];
-    const { out } = gitIn(dir, args, { input: paths.map((p) => `${p}\0`).join('') });
-    const fields = out.split('\0');
-    const found = [];
-    for (let i = 0; i + 3 < fields.length; i += 4)
-      if (!fields[i + 2].startsWith('!'))
-        found.push({ file: fields[i], rule: fields[i + 2], path: fields[i + 3] });
-    return found;
+    const none = ['-c', 'core.excludesFile=', '-c', 'core.attributesFile='];
+    const input = paths.map((p) => `${p}\0`).join('');
+    const { out, err } = gitIn(dir, [...none, ...args], { input });
+    // check-ignore exits 1 when nothing is ignored, so its exit code doesn't tell.
+    if (/^(?:fatal|error):/m.test(err)) throw new Error(`git ${args[0]} failed: ${err}`);
+    return out.split('\0');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
+}
+
+/** The files that wouldn't keep their line endings. @param {Map<string, string>} rules @param {string[]} paths */
+function lineEndings(rules, paths) {
+  const args = ['check-attr', '-z', '--stdin', 'eol', 'working-tree-encoding'];
+  const fields = askGit(rules, paths, args);
+  const found = new Set();
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const [path, name, value] = fields.slice(i, i + 3);
+    if (name === 'eol' ? value === 'crlf' : value !== 'unspecified') found.add(path);
+  }
+  return [...found];
+}
+
+/**
+ * Which of these paths git would ignore, and by which rule.
+ * @param {Map<string, string>} rules
+ * @param {string[]} paths
+ */
+function ignored(rules, paths) {
+  const fields = askGit(rules, paths, ['check-ignore', '--no-index', '-z', '-v', '--stdin']);
+  const found = [];
+  for (let i = 0; i + 3 < fields.length; i += 4)
+    if (!fields[i + 2].startsWith('!'))
+      found.push({ file: fields[i], rule: fields[i + 2], path: fields[i + 3] });
+  return found;
 }
 
 /**
@@ -697,14 +856,16 @@ function ignored(rules, paths) {
  * @param {string} theirs @param {string} ours
  */
 function keepTracked(paths, read, theirs, ours) {
-  const before = new Set(ignored(ignoreFiles(paths, read, theirs), paths).map((h) => h.path));
+  const before = new Set(
+    ignored(nestedFiles(paths, read, '.gitignore', theirs), paths).map((h) => h.path),
+  );
   const secrets = ours.split('\n').filter((l) => /^(?:\.env|\*\.|credentials|\*service)/.test(l));
   /** @type {string[]} */
   const lines = [];
   // One folder may be inside another that is hidden too.
   for (let round = 0; round < 20; round += 1) {
     const text = joined(theirs, ours + lines.map((l) => `${l}\n`).join(''));
-    const now = ignored(ignoreFiles(paths, read, text), paths).filter(
+    const now = ignored(nestedFiles(paths, read, '.gitignore', text), paths).filter(
       (h) =>
         !before.has(h.path) &&
         !(secrets.includes(h.rule) && !/^\*\.(?:log|tsbuildinfo)$/.test(h.rule)),
@@ -722,4 +883,91 @@ function keepTracked(paths, read, theirs, ours) {
     lines.push(...next);
   }
   return lines.length ? `# From before the factory\n${lines.map((l) => `${l}\n`).join('')}` : '';
+}
+
+/**
+ * Makes the adoption's commit on factory/adopt, on top of main, in a temporary worktree. Nothing of the
+ * checkout changes, and nothing at all when it can't be made.
+ * @param {Repo} repo
+ * @param {Adoption} adoption
+ * @param {{ platforms: string[], env?: NodeJS.ProcessEnv }} options
+ * @returns {{ sha: string, problems: Problem[] }}
+ */
+export function commitAdoption(repo, adoption, { platforms, env = process.env }) {
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'factory-adopt-')));
+  const dir = join(temp, 'repo');
+  // The owner's own git hooks aren't for this commit, and large files aren't needed for it.
+  const quiet = ['-c', `core.hooksPath=${join(temp, 'no-hooks')}`];
+  const inside = { ...env, GIT_LFS_SKIP_SMUDGE: '1' };
+  const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => {
+    const r = gitIn(cwd, [...quiet, ...args], { env: inside });
+    if (!r.ok) throw new AdoptError(`git ${args[0]} failed: ${r.err || r.out.trim()}`);
+    return r.out.trim();
+  };
+  try {
+    git(repo.root, 'worktree', 'add', '-q', '--detach', dir, repo.base);
+    for (const [file, contents] of adoption.files) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), contents);
+    }
+    // A script of the owner's, such as one that sets up git hooks, isn't to run here.
+    const failed = pnpmInstall(dir, inside, ['--ignore-scripts', '--no-frozen-lockfile']);
+    if (failed) throw new AdoptError(failed);
+    tidy(dir, ['spec/INTENT.md', 'tsconfig.json', '.github/workflows/release.yml', ...MERGED]);
+
+    // By name, since adding everything could rewrite the line endings of the owner's files.
+    git(dir, 'add', '-f', '--', ...adoption.files.keys());
+    const touched = git(dir, 'diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean);
+    const allowed = new Set([...adoption.added, ...Object.keys(adoption.merged)]);
+    const other = touched.filter((file) => !allowed.has(file));
+    if (other.length) throw new Error(`it would have changed ${other.join(', ')}`);
+    git(
+      ...[dir, ...identity(repo, inside), 'commit', '-q', '-m', 'chore: add the factory'],
+      ...[
+        '-m',
+        `Existing files stay as they are, except ${Object.keys(adoption.merged).join(', ') || 'none'}.`,
+      ],
+      ...['-m', `factory plugin ${pluginVersion()}; platforms: ${platforms.join(', ')}`],
+      ...['-m', ADOPT_TRAILER],
+    );
+    const sha = git(dir, 'rev-parse', 'HEAD');
+    git(repo.root, 'branch', '--no-track', '-f', ADOPT_BRANCH, sha);
+    return { sha, problems: [] };
+  } catch (err) {
+    if (!(err instanceof AdoptError)) throw err;
+    return { sha: '', problems: [{ problem: err.message, fix: 'put that right, then try again' }] };
+  } finally {
+    gitIn(repo.root, ['worktree', 'remove', '--force', dir], { env });
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+class AdoptError extends Error {}
+
+/** Has git ignore the intent file, which waits in the checkout. @param {string} root @param {NodeJS.ProcessEnv} [env] */
+export function ignoreIntent(root, env = process.env) {
+  const path = gitIn(root, ['rev-parse', '--git-path', 'info/exclude'], { env }).out.trim();
+  const file = resolve(root, path);
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.split(/\r?\n/).includes(`/${ADOPT_INTENT}`)) return;
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}/${ADOPT_INTENT}\n`);
+}
+
+/** Who commits when git doesn't know: GitHub's no-reply address, which shows no one's own. @param {Repo} repo @param {NodeJS.ProcessEnv} env */
+function identity(repo, env) {
+  if (gitIn(repo.root, ['var', 'GIT_COMMITTER_IDENT'], { env }).ok) return [];
+  const me = ghJson(['api', 'user'], { cwd: repo.root, env });
+  const email = `${me.id}+${me.login}@users.noreply.github.com`;
+  return ['-c', `user.name=${me.login}`, '-c', `user.email=${email}`];
+}
+
+/** Formats what the product's own check would complain of. @param {string} dir @param {string[]} files */
+function tidy(dir, files) {
+  const prettier = join(dir, 'node_modules', 'prettier', 'bin', 'prettier.cjs');
+  if (!existsSync(prettier)) return;
+  const there = files.filter((file) => existsSync(join(dir, file)));
+  const args = [prettier, '--write', '--ignore-unknown', ...there];
+  const r = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  if (r.status !== 0) throw new AdoptError(`Prettier failed: ${(r.stderr ?? '').trim()}`);
 }

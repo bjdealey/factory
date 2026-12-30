@@ -15,6 +15,7 @@ import { allSteps, checkStep, defaultExec, formatResults, selectSteps } from './
 import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { installHooks } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, factoryRepo, pluginVersion } from './lib/plugin.mjs';
+import { pnpmInstall } from './lib/pnpm.mjs';
 import { PRODUCT_FILE, ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
 import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
 
@@ -69,33 +70,6 @@ function insideGitRepo(dir, env) {
     encoding: 'utf8',
   });
   return r.status === 0 && r.stdout.trim() === 'true';
-}
-
-/**
- * `pnpm install`, to create the lockfile CI installs from. FACTORY_PNPM_BIN replaces pnpm in
- * tests (a .mjs path runs with Node).
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} env
- */
-function pnpmInstall(cwd, env) {
-  const bin = env.FACTORY_PNPM_BIN;
-  const r = bin
-    ? spawnSync(
-        /\.(c|m)?js$/.test(bin) ? process.execPath : bin,
-        /\.(c|m)?js$/.test(bin) ? [bin, 'install'] : ['install'],
-        {
-          cwd,
-          env,
-          encoding: 'utf8',
-        },
-      )
-    : process.platform === 'win32'
-      ? spawnSync('pnpm install', { cwd, env, encoding: 'utf8', shell: true, timeout: 600_000 })
-      : spawnSync('pnpm', ['install'], { cwd, env, encoding: 'utf8', timeout: 600_000 });
-  if (r.status !== 0) {
-    const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-15).join('\n');
-    throw new Failure(`pnpm install failed:\n${tail || r.error?.message || 'no output'}`);
-  }
 }
 
 /**
@@ -228,7 +202,8 @@ function main(argv) {
 
     step = 'installing dependencies';
     say('→ pnpm install (creates the lockfile CI installs from)');
-    pnpmInstall(dir, env);
+    const failed = pnpmInstall(dir, env);
+    if (failed) throw new Failure(failed);
     done.push('installed dependencies');
 
     step = 'making the first commit';

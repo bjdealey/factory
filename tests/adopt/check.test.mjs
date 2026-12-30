@@ -1,6 +1,8 @@
 // @ts-check
 // adopt-repo.mjs --check (R5.3): every problem at once, each with its fix, and nothing changed.
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { recorded } from '../fixtures/gh-rest/cloud.mjs';
 import { PLAYER, adopt, git, removeAll, repoWith, snapshot, write } from './harness.mjs';
@@ -58,7 +60,7 @@ describe('adopt-repo --check', () => {
     assert.deepEqual(Object.keys(json.merged).sort(), ['.gitignore', 'package.json']);
     assert.ok(json.merged['package.json'].includes('your script "test" is now "original:test"'));
     assert.deepEqual(json.existing, [
-      ...['README.md', 'docs/img/', 'docs/notes.md', 'index.html', 'ipod.js', 'ipod.test.js'],
+      ...['docs/img/', 'docs/notes.md', 'index.html', 'ipod.js', 'ipod.test.js'],
       ...['serve.py', 'sounds/'],
     ]);
     assert.deepEqual(json.live, [{ kind: 'pages', what: 'GitHub Pages' }]);
@@ -68,7 +70,7 @@ describe('adopt-repo --check', () => {
     assert.equal(check(repoWith(), { platform: ['--platforms', 'web,api'] }).status, 0);
     const bare = check(repoWith({ 'README.md': '# Player\n' }));
     assert.equal(bare.status, 0, bare.stdout);
-    assert.deepEqual([bare.json.existing, bare.json.merged], [['README.md'], {}]);
+    assert.deepEqual([bare.json.existing, bare.json.merged], [[], {}]);
     const session = repoWith();
     git(session.dir, 'switch', '-q', '-c', 'claude/session');
     assert.equal(check(session).status, 0);
@@ -91,6 +93,32 @@ describe('adopt-repo --check', () => {
     const ahead = repoWith();
     git(ahead.dir, 'commit', '-q', '--allow-empty', '-m', 'Only here');
     says(refused(ahead), /has commits of its own/);
+  });
+
+  it('guesses nothing when git cannot read the checkout or the files of main', () => {
+    const unread = repoWith();
+    write(unread.dir, { '.git/index': 'broken' });
+    const problems = refused(unread);
+    assert.match(problems.join('\n'), /git can't read this checkout/);
+    const partial = repoWith();
+    const blob = git(partial.dir, 'rev-parse', 'HEAD:package.json');
+    rmSync(join(partial.dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+    assert.equal(check(partial).status, 4);
+  });
+
+  it('asks about the repo that origin is, and leaves submodules alone', () => {
+    const fork = repoWith();
+    git(fork.dir, 'remote', 'add', 'upstream', 'https://github.com/them/parent.git');
+    const { status, github } = check(fork);
+    assert.equal(status, 0);
+    assert.ok(!github.calls().some((/** @type {any} */ c) => JSON.stringify(c).includes('them')));
+  });
+
+  it('names branches that would block its own', () => {
+    const there = repoWith();
+    git(there.dir, 'push', '-q', 'origin', 'main:develop/old');
+    git(there.dir, 'branch', 'factory');
+    says(refused(there), /beside these: develop\/old, factory$/);
   });
 
   it('names a default branch that is not main, and a develop here or on GitHub', () => {
@@ -158,13 +186,20 @@ describe('adopt-repo --check', () => {
       [{ 'bun.lock': '' }, /another package manager/],
       [{ 'eslint.config.js': '' }, /in place of the factory's: eslint\.config\.js/],
       [{ '.prettierrc': '' }, /in place of the factory's: \.prettierrc/],
-      [{ '.editorconfig': '[*]\nindent_style = tab\n' }, /indent_style = tab/],
+      [{ '.github/.prettierrc': '' }, /in place of the factory's: \.github\/\.prettierrc/],
+      [{ '.gitattributes': '* text eol=crlf\n' }, /\.gitattributes would give .* line endings/],
+      [{ 'node_modules/a/index.js': '' }, /node_modules\/ is in git/],
+      [{ 'spec/SPEC.md': '' }, /has them already: spec\/SPEC\.md/],
+      [{ 'spec/cycles/one.json': '' }, /has them already: spec\/cycles\/one\.json/],
       [{ '.gitignore': 'tmp/\n*.json\n' }, /ignore rules .* \*\.json in \.gitignore/],
       [{ '.gitignore': 'docs\n' }, /docs in \.gitignore/],
     ]);
     for (const [files, pattern] of cases) says(refused(repoWith({ ...PLAYER, ...files })), pattern);
-    const fine = { '.editorconfig': '[*]\nindent_size = 2\n[src/**.js]\nindent_style = tab\n' };
+    const fine = { 'sounds/.prettierrc': '', 'sounds/.gitattributes': '* eol=crlf\n' };
     assert.equal(check(repoWith({ ...PLAYER, ...fine })).status, 0);
+    const e2e = repoWith({ ...PLAYER, 'e2e/login.spec.ts': '' });
+    says(refused(e2e, { platform: ['--platforms', 'web'] }), /the repo has e2e\//);
+    assert.equal(check(e2e).status, 0, 'an app has none');
   });
 
   it('names .js files that Node would load in another way', () => {
@@ -174,6 +209,21 @@ describe('adopt-repo --check', () => {
     const page = Object.fromEntries(Object.entries(PLAYER).filter(([f]) => f !== 'package.json'));
     assert.equal(check(repoWith(page)).status, 0);
     says(refused(repoWith({ ...page, 'tool.js': 'module.exports = 1' })), /: tool\.js$/);
+    const both = 'typeof module == "object" ? (module.exports = f()) : (window.f = f());';
+    const site = {
+      'vendor/f.min.js': both,
+      'old.js': 'require("x")',
+      'index.html': '<script src="old.js">',
+    };
+    assert.equal(check(repoWith({ ...page, ...site })).status, 0);
+    const more = {
+      'package.json': '{ "bin": "bin/cli" }',
+      'bin/cli': '#!/usr/bin/env node\nrequire("fs")\n',
+      'tool.ts': 'require("fs")\n',
+      'types.ts': 'export type A = 1\n',
+      Makefile: 'all:\n',
+    };
+    says(refused(repoWith(more)), /: bin\/cli, tool\.ts$/);
     const nested = { 'old/package.json': '{}', 'old/tool.js': 'module.exports = 1' };
     assert.equal(check(repoWith({ ...page, ...nested })).status, 0);
   });
@@ -185,7 +235,18 @@ describe('adopt-repo --check', () => {
     });
     for (const run of ['npm test', 'npm t', 'npm run test', 'node --run test', 'pnpm -s test'])
       says(refused(repoWith(flow(run))), /mine\.yml runs the script "test"/);
-    says(refused(repoWith(flow('node --test'))), /mine\.yml runs "node --test"/);
+    for (const run of [
+      'node --test',
+      'node --test --test-reporter spec',
+      'node --import tsx --test 2>&1 | tee x',
+      'npx tsx --test',
+    ])
+      says(refused(repoWith(flow(run))), /mine\.yml runs "node --test"/);
+    const nested = flow('npm test\n        working-directory: server');
+    assert.equal(check(repoWith({ ...nested, 'server/package.json': '{}' })).status, 0);
+    says(refused(repoWith(nested)), /runs the script "test"/);
+    const action = { '.github/actions/t/action.yml': 'runs:\n  steps:\n    - run: npm test\n' };
+    says(refused(repoWith({ ...PLAYER, ...action })), /action\.yml runs the script "test"/);
     const fine = check(repoWith(flow('npm run test:all && npm start # npm test')));
     assert.equal(fine.status, 1, 'a comment after a command is still read');
     const live = check(repoWith(flow('npm start && node --test ipod.test.js')));
@@ -208,6 +269,7 @@ describe('adopt-repo --check', () => {
     says(refused(repoWith(pkg({ dependencies: { prettier: '2' } }))), /prettier 2, and/);
     says(refused(repoWith(pkg({ workspaces: ['libs/*'] }))), /"workspaces"/);
     says(refused(repoWith(pkg({ prettier: {} }))), /"prettier"/);
+    says(refused(repoWith(pkg({ scripts: { test: 1 } }))), /a script that is not text/);
     says(refused(repoWith({ ...PLAYER, 'package.json': '{ nope' })), /package\.json can't be read/);
   });
 

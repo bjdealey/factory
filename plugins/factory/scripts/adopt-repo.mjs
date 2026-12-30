@@ -5,7 +5,14 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { gitIn, lookAt, planAdoption } from './lib/adopt.mjs';
+import {
+  ADOPT_BRANCH,
+  commitAdoption,
+  gitIn,
+  ignoreIntent,
+  lookAt,
+  planAdoption,
+} from './lib/adopt.mjs';
 import { GitHubUnavailableError } from './lib/gh.mjs';
 import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
 import { ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
@@ -54,7 +61,6 @@ function main(argv) {
   }
   const platforms = list(values.platforms);
   if (!platforms.length || !values.title || !values.description || !values.intent) return usage('');
-  if (!values.check) return usage('--check is all it does so far');
   const isMobile = platforms.includes('mobile');
   if (!isMobile && (values['app-id'] !== undefined || values.stores !== undefined))
     return usage('--app-id and --stores are only for mobile');
@@ -102,7 +108,18 @@ function main(argv) {
       return 1;
     }
     const { added, merged, existing, live } = adoption;
-    print({ ok: true, added, merged, existing, live });
+    const plan = { added, merged, existing, live };
+    if (values.check) {
+      print({ ok: true, ...plan });
+      return 0;
+    }
+    const made = commitAdoption(repo, adoption, { platforms, env });
+    if (made.problems.length) {
+      print({ ok: false, problems: made.problems });
+      return 1;
+    }
+    ignoreIntent(repo.root, env);
+    print({ ok: true, branch: ADOPT_BRANCH, ...plan });
     return 0;
   } catch (err) {
     if (err instanceof ProductError || err instanceof TemplateError) return usage(err.message);

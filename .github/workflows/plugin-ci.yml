@@ -74,10 +74,10 @@ jobs:
         run: |
           pm=$(node -p 'require("./plugins/factory/templates/common/package.json").packageManager')
           npm install -g "${pm}"
-      - name: Render, install and check (render.test.mjs, mobile.test.mjs)
+      - name: Render, install and check (render.test.mjs, mobile.test.mjs, add.test.mjs)
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
-        run: node --test tests/templates/render.test.mjs tests/templates/mobile.test.mjs
+        run: node --test tests/templates/render.test.mjs tests/templates/mobile.test.mjs tests/adopt/add.test.mjs
       - name: Render a web product, with Operate
         run: node scripts/render-product.mjs web "$RUNNER_TEMP/rendered"
       - name: Render a mobile product, with Operate

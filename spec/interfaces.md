@@ -134,6 +134,7 @@ them by merging. Later changes come as a PR that the owner merges, since `merge-
 
 `existing` is there only for an adopted repo: paths from the root, a folder (with `/`) only when the factory adds nothing inside it.
 `eslint.config.mjs` reads it, and the same paths are in `.prettierignore` and in `release.yml`'s `paths-ignore`, which also has `.factory/product.json`.
+An existing README and licence aren't in the list, since they aren't code, but Prettier and `release.yml` skip them too.
 
 `ledger rebuild` reads `platforms` from this file first, then from `apps/`.
 

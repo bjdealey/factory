@@ -200,6 +200,15 @@ function repoOf(options, words, { cwd, env }) {
     if (repo) return repo;
     throw new GitHubUnavailableError(`"${given}" isn't a GitHub repo: expected owner/name`);
   }
+  return originRepo(cwd, env);
+}
+
+/**
+ * The GitHub repo (owner/name) that `origin` is. gh itself may take another remote, such as `upstream`.
+ * @param {string | undefined} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function originRepo(cwd, env) {
   let url;
   try {
     url = execFileSync('git', ['remote', 'get-url', 'origin'], {

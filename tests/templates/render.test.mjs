@@ -93,6 +93,21 @@ describe("a web product, against 0.11.3's", () => {
         '!.factory/product.json',
         '!.factory/protection/',
       ],
+      'eslint.config.mjs': [
+        "import { existsSync, readFileSync } from 'node:fs';",
+        [
+          '// Code from before the factory was added, which .factory/product.json lists. A path there is a name, not a pattern.',
+          "const settings = new URL('.factory/product.json', import.meta.url);",
+          '/** @type {string[]} */',
+          'const existing =',
+          "  (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];",
+          'const before = existing.map(',
+          "  (path) => path.replace(/[\\\\?*[\\]{}()!+@#]/g, '\\\\$&') + (path.endsWith('/') ? '**' : ''),",
+          ');',
+          '',
+        ].join('\n'),
+        '      ...before,',
+      ],
       'labels.json': [
         '  { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },',
       ],

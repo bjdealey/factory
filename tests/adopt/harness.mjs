@@ -11,6 +11,7 @@ import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 const SCRIPT = fileURLToPath(
   new URL('../../plugins/factory/scripts/adopt-repo.mjs', import.meta.url),
 );
+const PNPM = fileURLToPath(new URL('../bootstrap/pnpm-stub.mjs', import.meta.url));
 const base = mkdtempSync(join(tmpdir(), 'factory-adopt-'));
 export const removeAll = () => {
   rmSync(base, { recursive: true, force: true });
@@ -104,7 +105,7 @@ export function adopt(repo, args = [], { answers = {}, platform = MOBILE, env = 
   const about = ['--title', 'Player', '--description', 'A music player.', '--intent', repo.intent];
   const r = spawnSync(process.execPath, [SCRIPT, ...platform, ...about, ...args], {
     ...{ cwd: repo.dir, encoding: 'utf8' },
-    env: { ...github.env, FACTORY_NOW: '2026-12-30T12:00:00.000Z', ...env },
+    env: { ...github.env, FACTORY_PNPM_BIN: PNPM, FACTORY_NOW: '2026-12-30T12:00:00.000Z', ...env },
   });
   let json = /** @type {any} */ (null);
   try {
