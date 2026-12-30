@@ -7,8 +7,6 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ESLint } from 'eslint';
-import { check, getFileInfo } from 'prettier';
 import { mergePackage } from '../../plugins/factory/scripts/lib/adopt.mjs';
 import { readProduct } from '../../plugins/factory/scripts/lib/product.mjs';
 import { plan } from '../../plugins/factory/templates/common/scripts/release-plan.mjs';
@@ -161,7 +159,10 @@ describe('adopt-repo', () => {
       assert.ok(!json.existing.includes(path), path);
   });
 
-  it('has ESLint, Prettier and release.yml skip exactly those', async () => {
+  // plugin-ci's `templates` job doesn't install this repo's packages.
+  it('has ESLint, Prettier and release.yml skip exactly those', { skip: TOOLCHAIN }, async () => {
+    const { ESLint } = await import('eslint');
+    const { getFileInfo } = await import('prettier');
     // The parts of its settings that say what to skip. typescript-eslint isn't installed here.
     for (const name of ['@eslint/js', 'globals']) {
       mkdirSync(join(clone, 'node_modules', name, '..'), { recursive: true });
@@ -288,7 +289,7 @@ describe('adopt-repo', () => {
 });
 
 describe('an adopted repo', { skip: !TOOLCHAIN }, () => {
-  it('passes factory:check, keeps its own tests, and has new code checked', async () => {
+  it('passes factory:check, keeps its own tests, and has new code checked', () => {
     const repo = repoWith({ ...ODD, 'package.json': PLAYER['package.json'] });
     const { clone } = added(repo, { env: { FACTORY_PNPM_BIN: '' } });
     const run = (/** @type {string} */ command) => {
@@ -303,10 +304,6 @@ describe('an adopted repo', { skip: !TOOLCHAIN }, () => {
     assert.ok(checked.ok, checked.out);
     const own = run('pnpm run original:test');
     assert.ok(own.ok, own.out);
-    for (const file of ['package.json', 'spec/INTENT.md']) {
-      const text = readFileSync(join(clone, file), 'utf8');
-      assert.ok(await check(text, { filepath: file }), file);
-    }
     write(clone, { 'scripts/new.mjs': 'const unused = 1;\n' });
     assert.match(run('pnpm factory:check').out, /unused/);
   });

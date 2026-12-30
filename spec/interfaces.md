@@ -164,7 +164,9 @@ ignore through `.git/info/exclude`. `merged` names each merged file and what was
 
 `node adopt-repo.mjs --finish`, after the merge, fetches the adoption PR's merge commit and its first parent (a shallow clone lacks them), and checks that every
 file of the parent is the same in the merge except the merged four. Then it pushes `develop` at `main`, and creates the labels
-and the ledger. It warns if the "pages build and deployment" run for that commit failed. Safe to run again. It exits as above.
+and the ledger. It warns if the "pages build and deployment" run for that commit failed. Safe to run again. It exits as above, and prints
+`{ok, sha, develop, labels, ledger, warnings}`: `develop` and `ledger` are `made` or `there`, and `labels` names the ones it made. A file that the merge
+changed is refused until `main` has it back as it was.
 
 ### Where an adoption is
 

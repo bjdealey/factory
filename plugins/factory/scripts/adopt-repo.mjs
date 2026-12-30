@@ -13,6 +13,7 @@ import {
   lookAt,
   planAdoption,
 } from './lib/adopt.mjs';
+import { finishAdoption } from './lib/adopt-finish.mjs';
 import { openAdoption } from './lib/adopt-pr.mjs';
 import { GitHubUnavailableError } from './lib/gh.mjs';
 import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
@@ -22,8 +23,10 @@ import { TemplateError, templateValues } from './lib/templates.mjs';
 const USAGE = `usage: node adopt-repo.mjs --platforms <web|web,api|mobile> --title "<title>" --description "<text>"
                            --intent <file> [--check]
                            mobile also needs: --app-id <com.example.name> --stores <ios,android>
+       node adopt-repo.mjs --finish
 Run it in the repo to convert.
   --check  only say what stands in the way, or what would change
+  --finish after you merged the PR: check that nothing was lost, then make develop, the labels and the ledger
 exit codes: 0 done, 1 refused and nothing changed (each problem has its fix), 2 bad usage,
             4 GitHub couldn't be read, or refused the push or the PR: run it again to go on from there`;
 
@@ -55,11 +58,14 @@ function main(argv) {
         ...{ platforms: { type: 'string' }, title: { type: 'string' } },
         ...{ description: { type: 'string' }, intent: { type: 'string' } },
         ...{ 'app-id': { type: 'string' }, stores: { type: 'string' }, check: { type: 'boolean' } },
+        finish: { type: 'boolean' },
       },
     }));
   } catch (err) {
     return usage(err instanceof Error ? err.message : String(err));
   }
+  if (values.finish)
+    return Object.keys(values).length > 1 ? usage('--finish goes alone') : finish();
   const platforms = list(values.platforms);
   if (!platforms.length || !values.title || !values.description || !values.intent) return usage('');
   const isMobile = platforms.includes('mobile');
@@ -133,6 +139,19 @@ function main(argv) {
     if (err instanceof ProductError || err instanceof TemplateError) return usage(err.message);
     if (!(err instanceof GitHubUnavailableError)) throw err;
     print({ ok: false, error: err.message, branch });
+    return 4;
+  }
+}
+
+/** @returns {number} */
+function finish() {
+  try {
+    const { problems, done } = finishAdoption(process.cwd());
+    print(done ? { ok: true, ...done } : { ok: false, problems });
+    return done ? 0 : 1;
+  } catch (err) {
+    if (!(err instanceof GitHubUnavailableError)) throw err;
+    print({ ok: false, error: err.message });
     return 4;
   }
 }
