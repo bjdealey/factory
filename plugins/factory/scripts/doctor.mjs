@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { operateStatus } from './add-operate.mjs';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
-import { ghJson, ghSucceeds } from './lib/gh.mjs';
+import { ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
-import { hooksStatus } from './lib/hooks.mjs';
+import { compareVersions, hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
 import { networkBlocks, stagingUrl } from './lib/staging-url.mjs';
 
@@ -37,6 +37,23 @@ async function stagingAccess(cwd, env) {
     return (await networkBlocks(url, env)) ? { blocked: new URL(url).host } : {};
   } catch (err) {
     return { unknown: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * The version of the guard hooks on the repo's develop, or '' if GitHub can't say.
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
+function hooksOnDevelop(cwd, env) {
+  try {
+    const { nameWithOwner } = ghJson(['repo', 'view', '--json', 'nameWithOwner'], { cwd, env });
+    const path = `repos/${nameWithOwner}/contents/.factory/hooks/VERSION?ref=develop`;
+    const { content } = JSON.parse(ghRun(['api', path], { cwd, env }));
+    const version = Buffer.from(String(content), 'base64').toString('utf8').trim();
+    return /^\d+(\.\d+)+$/.test(version) ? version : '';
+  } catch {
+    return '';
   }
 }
 
@@ -102,7 +119,15 @@ async function main(argv) {
   const updateHooks = cloud
     ? 'tell Claude here: "open the PR that updates the guard hooks". Then merge that PR into develop yourself'
     : `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'update-hooks.mjs')}" "${projectDir}"`;
-  if (hooks.state === 'behind') {
+  const merged =
+    hooks.state === 'behind' && gh.ok && hasOrigin(projectDir)
+      ? hooksOnDevelop(projectDir, env)
+      : '';
+  if (merged && hooks.want && compareVersions(merged, hooks.want) >= 0) {
+    notes.push(
+      `this checkout's guard hooks are ${hooks.have}. develop on GitHub has ${merged} already, which reaches main with your next release: there's nothing to do`,
+    );
+  } else if (hooks.state === 'behind') {
     warnings.push(`this repo's guard hooks are ${hooks.have}; the plugin has ${hooks.want}`);
     fixes.push(updateHooks);
   } else if (hooks.state === 'changed') {

@@ -13,7 +13,7 @@ import {
   checkSkills,
   parsePipelineSkills,
 } from '../../plugins/factory/scripts/lib/doctor-core.mjs';
-import { installHooks } from '../../plugins/factory/scripts/lib/hooks.mjs';
+import { GUARD_DIR, installHooks, readVersion } from '../../plugins/factory/scripts/lib/hooks.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
 import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
 import { COMMANDS } from '../../plugins/factory/scripts/lib/summary.mjs';
@@ -435,6 +435,19 @@ describe('doctor: the command', () => {
       assert.doesNotMatch(refused.out, /in your own terminal/);
       allowed = true;
       assert.match((await run()).out, /ok +this session's network allows staging/);
+
+      // The update is merged into develop, and main gets it with the next release.
+      const version = (/** @type {string} */ text) => ({
+        '/user': { login: 'octo' },
+        '/contents/.factory/hooks/VERSION': { content: Buffer.from(text).toString('base64') },
+      });
+      const want = String(readVersion(GUARD_DIR));
+      env.FACTORY_GH_ANSWERS = cloud(version(`${want}\n`)).env.FACTORY_GH_ANSWERS;
+      const waiting = (await run()).out;
+      assert.match(waiting, /hooks are 0\.1\.0\. develop on GitHub has .* with your next release/);
+      assert.doesNotMatch(waiting, /To fix|Warnings/);
+      env.FACTORY_GH_ANSWERS = cloud(version('0.2.0\n')).env.FACTORY_GH_ANSWERS;
+      assert.match((await run()).out, /open the PR that updates the guard hooks/);
     } finally {
       proxy.close();
     }

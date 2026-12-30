@@ -14,6 +14,7 @@ import { guardProbe, probe } from './build-plan.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
+import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
@@ -451,6 +452,7 @@ function main(argv) {
     return 1;
   }
   try {
+    trackAllBranches();
     git(['fetch', '--quiet', '--tags', 'origin', 'main', 'develop']);
     const developSha = git(['rev-parse', 'origin/develop']).trim();
     const mainAhead = Number(git(['rev-list', '--count', 'origin/develop..origin/main']).trim());

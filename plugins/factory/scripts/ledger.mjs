@@ -13,6 +13,7 @@ import { writeFileAtomic } from './lib/fs-atomic.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
+import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
 import { nextAction } from './lib/summary.mjs';
@@ -301,6 +302,7 @@ function main(argv) {
           `GitHub shows no factory PRs or issues in ${github.repo.nameWithOwner}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
         );
       }
+      trackAllBranches(checkout);
       mkdirSync(paths.dir, { recursive: true });
       const ledger = withLock(paths.lock, () => {
         const previous = readLedgerOrNull(paths.ledger);

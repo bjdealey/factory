@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ghRun } from './lib/gh.mjs';
 import { hooksStatus, installHooks } from './lib/hooks.mjs';
+import { trackAllBranches } from './lib/origin.mjs';
 
 const USAGE = `usage: node update-hooks.mjs [<repo folder>] [--no-pr]   (default: the current folder)
   --no-pr  only copy the files into this checkout; commit them yourself
@@ -85,6 +86,7 @@ function main(argv) {
       throw new Failure('the working tree has changes: commit or stash them first, or use --no-pr');
     }
     const from = git(['rev-parse', '--abbrev-ref', 'HEAD'], root);
+    trackAllBranches(root);
     git(['fetch', '-q', 'origin', 'develop'], root);
     const want = hooksStatus(root).want;
     const branch = `chore/factory-hooks-v${want}`;

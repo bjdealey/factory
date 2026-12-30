@@ -20,6 +20,7 @@ import {
 } from './lib/dossier.mjs';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
+import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
@@ -179,6 +180,7 @@ function gather(result, repo, filesPath) {
   if (filesPath) {
     changedFiles = readFileSync(filesPath, 'utf8').split(/\r?\n/).filter(Boolean);
   } else {
+    trackAllBranches();
     git(['fetch', '--quiet', 'origin', 'main', 'develop']);
     changedFiles = git(['diff', '--name-only', 'origin/main...origin/develop'])
       .split('\n')
