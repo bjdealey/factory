@@ -34,6 +34,9 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 
 ### Define (`/factory:start`)
 
+For a feature on a released product, steps 1, 3 and 4 don't run, steps 5 to 8 run only for what it
+changes, and the spec PR opens as a draft first (`skills/start/references/feature.md`).
+
 1. `factory:setup`, quick check of the machine setup.
 2. `agent-skills:interview-me` writes `spec/INTENT.md`. This is the step that waits for your
    answers.

@@ -137,9 +137,51 @@ describe('the start skill', () => {
     const refs = readdirSync(
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),
     ).sort();
-    assert.deepEqual(refs, ['issue-format.md', 'pr-body.md', 'risk-rubric.md', 'sequence.md']);
-    for (const ref of ['references/sequence.md', 'references/pr-body.md'])
+    assert.deepEqual(refs, [
+      'feature.md',
+      'issue-format.md',
+      'pr-body.md',
+      'risk-rubric.md',
+      'sequence.md',
+    ]);
+    for (const ref of ['references/feature.md', 'references/sequence.md', 'references/pr-body.md'])
       assert.ok(skill.includes(ref), ref);
+  });
+});
+
+describe('a feature on a released product', () => {
+  const feature = read('skills/start/references/feature.md');
+  const text = feature.replace(/\s+/g, ' ');
+
+  it('starts a cycle first, and changes nothing if that is refused', () => {
+    const order = [
+      'ledger.mjs" rebuild',
+      'ledger.mjs" new-cycle',
+      'nothing changed. Say what',
+      '--label factory:blocked',
+      '**at most 3 questions**',
+      "get the user's explicit yes",
+      'git switch -c <branch> origin/main',
+      'Write `spec/features/<slug>.md`',
+      'gh.mjs" pr create --draft --base main --head factory/spec-<slug>',
+      'is never skipped here either',
+      'gh.mjs" pr ready <number>',
+      'press "Ready for review"',
+      'record the gate as in step 11',
+    ];
+    let from = 0;
+    for (const part of order) {
+      const at = text.indexOf(part, from);
+      assert.ok(at >= 0, `${part} after position ${from}`);
+      from = at;
+    }
+  });
+
+  it('never goes to the stage in which Claude may edit Claude settings', () => {
+    assert.match(text, /Never set it to `define`/);
+    assert.match(text, /`ledger\.mjs rebuild`, .* instead of `set-stage define`/);
+    assert.doesNotMatch(feature, /ledger\.mjs" (?:set-stage|init)/);
+    assert.match(read('skills/start/SKILL.md'), /\.factory\/hooks\/guard\.mjs/);
   });
 });
 

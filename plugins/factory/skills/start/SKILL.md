@@ -1,11 +1,11 @@
 ---
 name: start
-description: Starts a new factory product from an idea and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start "<idea>", or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
-argument-hint: '"<idea>" | --continue | --wait'
+description: Starts a new factory product from an idea, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start "<idea>" or /factory:start "<feature>", or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
+argument-hint: '"<idea or feature>" | --continue | --wait'
 allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(pnpm:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
-# Define: from an idea to the spec PR
+# Define: from an idea or a feature to the spec PR
 
 `/factory:start` is the factory's **only interactive stage**. Every question the product will
 ever need is asked here; after the spec PR merges, nothing asks the user anything until the
@@ -13,16 +13,30 @@ release PR. The stage order and skill names are in [pipeline.md](../_shared/pipe
 
 Arguments: `$ARGUMENTS`
 
-- `"<idea>"`: a new product. Start at step 0.
-- `--continue`: Define was interrupted. In the product repo, work out the first step whose
+- `"<idea>"`: if this folder is a product repo (`.factory/hooks/guard.mjs` is in it), it's **a feature
+  for that product**: go to [feature.md](references/feature.md), which says how each step below differs.
+  Anywhere else it's a new product. Start at step 0.
+- `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
-- `--wait`: the spec PR is open. Go straight to step 12.
+- `--wait`: the spec PR is open, or has just merged. Go straight to step 12.
 
 ## The cycle
 
 Each spec PR is one cycle, with a slug and a branch of its own. Below, `<slug>` and `<branch>` stand
-for them: `v1` and `factory/spec` for a new product. What a new session needs to carry on is
+for them: `v1` and `factory/spec` for a new product, `<slug>` and `factory/spec-<slug>` for a feature. What a new session needs to carry on is
 committed in `spec/cycles/<slug>/`: `doubt.json`, `plan.json` and `approval.json`.
+
+For `--continue` and `--wait`, the open spec PR's branch gives both:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
+```
+
+For a feature, read [feature.md](references/feature.md) too. If no spec PR is open, run
+`ledger.mjs rebuild` and read its stage. `define` is a new product that has no spec PR yet. `gate1` is one that
+merged: go to step 12, or, if its approval file is what's missing, to the end of feature.md. At any other stage
+Define isn't what's next: say so, and that `/factory:resume` carries on (or, when released, that
+`/factory:start "<feature>"` adds a feature). Then stop.
 
 ## Rules for the whole stage
 
@@ -231,7 +245,7 @@ When the wait exits, read its JSON and act on `event`:
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
 | `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
-| `closed` | `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. |
+| `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |
 
 `ignored` counts comments from people without write access to the repo. Never act on those;

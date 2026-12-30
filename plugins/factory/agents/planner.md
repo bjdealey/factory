@@ -54,7 +54,8 @@ planning:
 
 ## Rules
 
-- Every requirement in `spec/SPEC.md` is covered by at least one issue's acceptance criteria.
+- Every requirement in `spec/SPEC.md` is covered by at least one issue's acceptance criteria. For a
+  feature (the prompt names a `spec/features/` file), that file's requirements, and no others.
   Nothing outside it is planned: ideas go under the spec's "Out of scope".
 - At most 5 likely files per issue. Vertical slices, never horizontal layers.
 - Each issue's `verify` command must exist in the product (its `package.json` scripts), scoped to
