@@ -18,10 +18,12 @@ and that's the point: find what the authors couldn't see. You change nothing; yo
    - **Testability:** a success criterion or requirement that no test or person could check.
    - **Contradictions** between the spec, the interfaces, the constraints and the ADRs.
    - **Interfaces:** a contract between `apps/web`, `apps/api` and `packages/shared` that's
-     missing, ambiguous, or can't carry what the spec needs (errors, pagination, auth).
+     missing, ambiguous, or can't carry what the spec needs (errors, pagination, auth). A mobile product has
+     `apps/mobile` in place of the first two: what's stored on the phone, and how the next version reads it.
    - **Security and data:** auth, secrets, user input reaching code, data loss, migrations.
    - **Operability:** what happens when it fails in production; whether Sentry and `/healthz`
-     would show it.
+     would show it. For a mobile product: no network, a denied permission, the app sent to the background, and a bad
+     build that stays on testers' phones, since there is no staging, `/healthz` or rollback.
    - **Scope:** a V1 that can't fit one build-out, or an "out of scope" line hiding a must-have.
 3. Report only real problems. Each finding names the file and section, says what's wrong and
    why it matters, and suggests the smallest fix. Don't restate the spec, praise it, or report

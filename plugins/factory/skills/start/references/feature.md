@@ -27,6 +27,7 @@ its message, and that `/factory:resume` carries on with it. Then stop: ask nothi
 The ledger is now at stage `gate1`. Never set it to `define`: in that stage the guard lets Claude edit
 the product's Claude settings.
 
+Skip this for a mobile product (`mobile` in the platforms of `.factory/product.json`): it has no staging.
 In a cloud session (`CLAUDE_CODE_REMOTE` is `true`), check now that Verify will be able to reach staging, so
 that it doesn't stop later while the user is away:
 

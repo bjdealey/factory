@@ -18,7 +18,9 @@ planning:
 
 - `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/*.md`
 - the product's existing code: it was rendered from the factory's templates and already builds,
-  tests and deploys a hello-world (`apps/web`, `apps/api`, `packages/shared`).
+  tests and deploys a hello-world (`apps/web`, `apps/api`, `packages/shared`). A mobile product (`mobile` in the
+  platforms of `.factory/product.json`) has one Expo app in `apps/mobile`, and `packages/shared`. Its issues are in
+  the area `mobile`, and it has no staging: GitHub runs its flows (`apps/mobile/.maestro/`) in a preview.
 
 ## Steps
 
@@ -62,6 +64,12 @@ planning:
   that issue's tests.
 - Never plan changes to `.claude/`, `.factory/hooks/` or `.github/workflows/release*.yml`: Build's
   review blocks them. Release and CI changes the product needs are their own high-risk issue.
+- For a mobile product, also never plan changes to `mobile-preview.yml`, `.factory/product.json` or `apps/mobile/eas.json`:
+  the owner's setup and the plugin change those. An issue that adds or changes a key screen also adds or changes its
+  flow in `apps/mobile/.maestro/`.
+- When `.factory/product.json` has `existing`, those are the owner's files from before the factory. Never plan to remove
+  or rewrite them: Build may not delete their tests, so removing them is the owner's own PR. Plan new code beside
+  them, copying what it needs, and say under "Assumptions" which of them it replaces.
 
 ## Output
 

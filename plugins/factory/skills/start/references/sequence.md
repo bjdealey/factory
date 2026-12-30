@@ -18,7 +18,7 @@ git diff --name-only origin/main...HEAD
 | --- | --- |
 | 1 Interview | `spec/INTENT.md` is listed, or `./<name>.intent.md` exists next to the repo folder |
 | 3 Repo | `spec/INTENT.md` is listed and `.factory/ledger.json` exists. In a new clone it doesn't: `ledger.mjs rebuild --new` makes it |
-| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ or ⏳ (protection included). In a cloud session it can't run: step 3 says what to do instead, and this row counts as done |
+| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` (for a mobile product, as step 3 says) reports every required step ✅ or ⏳ (protection included). In a cloud session it can't check anything: step 3 says what to do instead, and this row counts as done |
 | 4 Spec | `spec/SPEC.md` is listed |
 | 5 Constraints | `CONSTRAINTS.md` is listed |
 | 6 Interfaces | `spec/interfaces.md` is listed |

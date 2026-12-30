@@ -3,7 +3,7 @@
 // missing or planned, with where it comes from.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -435,6 +435,22 @@ describe('doctor: the command', () => {
       assert.doesNotMatch(refused.out, /in your own terminal/);
       allowed = true;
       assert.match((await run()).out, /ok +this session's network allows staging/);
+
+      // An app has no staging to reach.
+      allowed = false;
+      const settings = join(where.projectDir, '.factory', 'product.json');
+      const values = { name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' };
+      const app = { id: 'com.acme.demo', stores: ['ios'], expoProject: '', ascApp: '' };
+      const save = (/** @type {object} */ more) =>
+        writeFileSync(settings, JSON.stringify({ ...values, ...more }));
+      save({ platforms: ['mobile'], mobile: app });
+      const phone = await run();
+      assert.equal(phone.code, 0, phone.out);
+      assert.doesNotMatch(phone.out, /staging/);
+      save({ platforms: ['web'] });
+      assert.match((await run()).out, /network doesn't allow staging/);
+      rmSync(settings);
+      allowed = true;
 
       // The update is merged into develop, and main gets it with the next release.
       const version = (/** @type {string} */ text) => ({
