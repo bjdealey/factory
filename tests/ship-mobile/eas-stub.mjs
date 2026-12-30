@@ -2,9 +2,14 @@
 // Stands in for the EAS CLI (28.5.0) in release-mobile.test.mjs: the commands release.yml uses, with
 // the JSON fields it reads, as that version's source prints them. $RUNNER_TEMP/eas.json is Expo:
 // {who, project, builds, submissions, calls, next, fail: {'<command> <store>': text}, failOnce,
-//  build: {<store>: <status>}, submit: {<store>: <status or {message}>}, slow, lose}.
+//  build: {<store>: <status>}, submit: {<store>: <status or {message}>}, slow, lose, twice, stuck,
+//  track}.
+// Like the CLI, it asks the product's "expo" for the app's config before anything else, and runs
+// app.config itself when there is none.
 // Every item needs one more look before it has its final status.
-import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const file = join(String(process.env.RUNNER_TEMP), 'eas.json');
@@ -50,12 +55,35 @@ if (expo.failOnce?.[command] > 0) {
   fail('Error: request to Expo failed');
 }
 
+// The product's own packages, which it would run.
+const own = createRequire(join(process.cwd(), 'x.js'));
+/** @param {string} name */
+const installed = (name) => {
+  try {
+    return own.resolve(name);
+  } catch {
+    return '';
+  }
+};
+if (command !== 'whoami') {
+  const cli = installed('./node_modules/expo/bin/cli');
+  if (cli) {
+    for (const type of [[], ['--type', 'public'], ['--type', 'introspect']])
+      JSON.parse(
+        execFileSync(process.execPath, [cli, 'config', '--json', ...type], { encoding: 'utf8' }),
+      );
+  } else if (existsSync('app.config.cjs')) own('./app.config.cjs');
+  const metro = installed('metro-config');
+  if (metro) own(metro);
+}
+
 /** What the CLI reads before it does anything. */
 const settings = () => JSON.parse(readFileSync('eas.json', 'utf8'));
 /** @param {any} item @param {any} final */
 function progress(item, final) {
   item.looks += 1;
-  if (expo.slow || item.looks < 2) return { ...item, status: 'IN_PROGRESS' };
+  if (expo.slow || expo.stuck === item.id[0] || item.looks < 2)
+    return { ...item, status: 'IN_PROGRESS' };
   const status = typeof final === 'object' ? 'ERRORED' : (final ?? 'FINISHED');
   const error = typeof final === 'object' ? { errorCode: 'SUBMISSION', ...final } : undefined;
   return { ...item, status, ...(error && { error }) };
@@ -87,7 +115,7 @@ if (command === 'whoami') {
     ...{ id, platform: store.toUpperCase(), app, looks: 0 },
     submittedBuild: { id: option('--id') },
     ...(store === 'android'
-      ? { androidConfig: { track: profile.android.track.toUpperCase() } }
+      ? { androidConfig: { track: expo.track ?? profile.android.track.toUpperCase() } }
       : {}),
     ...(store === 'ios' ? { iosConfig: { ascAppIdentifier: profile.ios.ascAppId } } : {}),
   });
@@ -97,5 +125,14 @@ if (command === 'whoami') {
   const mine = expo.submissions.filter(
     (/** @type {any} */ s) => s.platform === store.toUpperCase(),
   );
-  end(mine.map((/** @type {any} */ s) => progress(s, expo.submit?.[store])));
+  const seen = mine.map((/** @type {any} */ s) => progress(s, expo.submit?.[store]));
+  // The same build once more, newest first, which the store refuses.
+  if (expo.twice && seen[0])
+    seen.unshift({
+      ...seen[0],
+      id: 'twice',
+      status: 'ERRORED',
+      error: { message: 'used already' },
+    });
+  end(seen);
 } else fail(`not expected: ${args.join(' ')}`);

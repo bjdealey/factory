@@ -28,18 +28,21 @@ describe("the mobile product's release.yml", () => {
 
   it('releases in production, and only a version that has no tag yet', () => {
     assert.match(release, /\n {4}environment:\n {6}name: production\n/);
+    assert.match(release, /needs: \[plan, read-app\]\n/);
     assert.match(
-      release,
+      job('read-app'),
       /needs: plan\n[^]*?if: needs\.plan\.outputs\.deploy == 'true' && needs\.plan\.outputs\.tagged != 'true'\n/,
     );
     assert.match(job('plan'), /run: node scripts\/release-plan\.mjs/);
     // It builds the merge commit, not what a script in the repo says.
-    assert.match(release, /\n {6}SHA: \$\{\{ github\.sha \}\}\n/);
-    assert.doesNotMatch(release, / ref: /);
+    assert.doesNotMatch(workflow, / ref: /);
   });
 
   it('holds one key, in the one step that needs it', () => {
-    assert.doesNotMatch(job('plan'), /secrets\.|environment:/);
+    for (const name of ['plan', 'read-app', 'publish', 'report'])
+      assert.doesNotMatch(job(name), /secrets\.|environment:/, name);
+    // Beside it, nothing of the product's is installed or run.
+    assert.doesNotMatch(release, /pnpm\/|pnpm install|node scripts|npm (run|ci)|contents: write/);
     const uses = [...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]);
     assert.deepEqual(uses, ['EXPO_TOKEN', 'EXPO_TOKEN']);
     const withToken = scripts().filter((s) => 'EXPO_TOKEN' in s.env);
@@ -53,9 +56,13 @@ describe("the mobile product's release.yml", () => {
   });
 
   it('puts no expression into a script, and pins what it runs', () => {
-    for (const { name, script } of scripts()) assert.ok(!script.includes('${{'), name);
+    for (const name of ['read-app', 'release-mobile', 'publish', 'report'])
+      for (const step of scripts(name)) assert.ok(!step.script.includes('${{'), step.name);
     for (const [, uses] of workflow.matchAll(/uses: (\S+)/g)) assert.match(uses, /@v\d+$/);
-    assert.match(workflow, /--ignore-scripts [^\n]*eas-cli@\d+\.\d+\.\d+\n/);
+    assert.match(
+      workflow,
+      /--ignore-scripts [^\n]*--before=\d{4}-\d\d-\d\d eas-cli@\d+\.\d+\.\d+\n/,
+    );
     assert.match(workflow, /pnpm install --frozen-lockfile\n/);
     assert.doesNotMatch(workflow, /@latest|npx|cache:/);
   });

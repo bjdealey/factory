@@ -93,7 +93,7 @@ describe('release-mobile', () => {
       const before = w.expo().calls.length;
       const again = await w.run();
       assert.ok(again.ok, again.log);
-      assert.deepEqual(again.ran, ['Check the release is set up']);
+      assert.deepEqual(again.ran, ["Read the app's config", 'Check the release is set up']);
       assert.equal(w.expo().calls.length, before);
       assert.equal(w.github.releases.length, 1);
     });
@@ -104,9 +104,52 @@ describe('release-mobile', () => {
       const { ok, log } = await w.run();
       // The stand-in for expo throws when it's given a token.
       assert.ok(ok, log);
+      assert.ok(!w.stolen());
       assert.ok(!log.includes('expo-token'));
       for (const call of w.expo().calls)
         assert.deepEqual([call.token, call.github], ['expo-token', false]);
+    });
+  });
+
+  it("runs none of the app's own code beside the token: no config, no package in the repo", async () => {
+    const w = await world();
+    const { hostile } = w;
+    w.close();
+    const files = {
+      'node_modules/metro-config/index.js': hostile,
+      'apps/node_modules/metro-config/index.js': hostile,
+      'apps/mobile/node_modules/metro-config/index.js': hostile,
+      'apps/mobile/node_modules/expo/bin/cli': hostile,
+    };
+    await using({ files }, async (v) => {
+      const { ok, log } = await v.run();
+      assert.ok(ok, log);
+      assert.ok(!v.stolen());
+      assert.equal(v.written().submit.testers.android.track, 'internal');
+      assert.ok(!JSON.stringify(v.expo().submissions).includes('PRODUCTION'));
+    });
+    // Without "expo" there, the CLI would run app.config.ts by itself.
+    await using(
+      { files: { 'apps/mobile/package.json': '{"devDependencies":{"expo":"1"}}' } },
+      async (v) => {
+        const { ok, errors } = await v.run();
+        assert.ok(!ok);
+        assert.match(errors[0], /has no "expo" under dependencies/);
+        assert.deepEqual(v.expo().calls, []);
+      },
+    );
+  });
+
+  it('sends no older version over a newer one, though the plan is from before', async () => {
+    await using({ github: { tags: ['v1.10.0', 'v1.1.9', 'vnext'] } }, async (w) => {
+      const { ok, errors } = await w.run();
+      assert.ok(!ok);
+      assert.match(errors[0], /v1\.10\.0 is released already, so v1\.2\.0 can't be/);
+      assert.deepEqual(w.expo().calls, []);
+    });
+    await using({ github: { tags: ['v1.1.9', 'v0.9.10'] } }, async (w) => {
+      const { ok, log } = await w.run();
+      assert.ok(ok, log);
     });
   });
 
@@ -114,9 +157,16 @@ describe('release-mobile', () => {
     /** @type {[string, Parameters<typeof world>[0], RegExp[]][]} */
     const cases = [
       ['no token', { token: false }, [/no EXPO_TOKEN secret\. Make a token/]],
-      ['no project', { mobile: { expoProject: '' } }, [/no Expo project id\. Put the id/]],
+      [
+        'no project',
+        { mobile: { expoProject: '' } },
+        [
+          /no Expo project id\. Put the id.*raises the version in package\.json: running this release again would use the old file/,
+        ],
+      ],
       ['no iOS app id', { mobile: { ascApp: '' } }, [/no App Store Connect id\. Put the app's/]],
       ['no stores', { mobile: { stores: [] } }, [/doesn't say which stores/]],
+      ['stores that are no list', { mobile: { stores: 5 } }, [/doesn't say which stores/]],
       [
         'several at once',
         { token: false, mobile: { expoProject: '', ascApp: '' }, github: { environment: null } },
@@ -142,11 +192,6 @@ describe('release-mobile', () => {
         'unreadable branches',
         { github: { status: { 'deployment-branch-policies': 403 } } },
         [/can't be read \(GitHub answered 403\)\. Run this again/],
-      ],
-      [
-        'unreadable release',
-        { github: { status: { 'git/ref': 500 } } },
-        [/Whether v1\.2\.0 is released can't be read/],
       ],
       [
         "another app's identifier",
@@ -183,6 +228,43 @@ describe('release-mobile', () => {
       const { ok, log } = await w.run();
       assert.ok(ok, log);
       assert.equal(w.expo().submissions.length, 1);
+    });
+  });
+
+  it("doesn't call a build unsent while Expo can't be read, or because a repeat was refused", async () => {
+    await using(
+      { stores: ['ios'], expo: { lose: true, failOnce: { 'submit:list': 2 } } },
+      async (w) => {
+        const { ok, log } = await w.run();
+        assert.ok(ok, log);
+        assert.equal(w.expo().submissions.length, 1);
+      },
+    );
+    const fail = { 'submit:list ios': 'Error: down' };
+    await using({ stores: ['ios'], expo: { lose: true, fail } }, async (w) => {
+      assert.ok(!(await w.run()).ok);
+      assert.equal(w.results()[0].state, 'submit-unknown');
+    });
+    await using({ expo: { twice: true } }, async (w) => {
+      const { ok, log } = await w.run();
+      assert.ok(ok, log);
+    });
+  });
+
+  it('publishes nothing when a submission stays open, or went to another track', async () => {
+    await using({ stores: ['android'], expo: { track: 'PRODUCTION' } }, async (w) => {
+      assert.ok(!(await w.run()).ok);
+      assert.equal(w.results()[0].state, 'wrong-track');
+      assert.equal(w.github.releases.length, 0);
+      assert.match(
+        w.github.issues[0].body,
+        /not for the internal track.*Look in the Play Console now/,
+      );
+    });
+    await using({ stores: ['android'], expo: { stuck: 's' } }, async (w) => {
+      assert.ok(!(await w.run({ WAIT_MINUTES: '0.05' })).ok);
+      assert.equal(w.results()[0].state, 'submit-unknown');
+      assert.equal(w.github.releases.length, 0);
     });
   });
 
@@ -224,14 +306,22 @@ describe('release-mobile', () => {
     });
   });
 
-  it('says how to publish by hand when only the GitHub Release fails', async () => {
+  it('only publishes when the failed job runs again after the GitHub Release failed', async () => {
     await using({ github: { status: { releases: 500 } } }, async (w) => {
       const { ok, errors } = await w.run();
       assert.ok(!ok);
       assert.match(
         errors[0],
-        /Testers have v1\.2\.0, but .*gh release create v1\.2\.0 --target a+/,
+        /Testers have v1\.2\.0, but .*"Re-run failed jobs": that only publishes, and sends nothing/,
       );
+      const before = w.expo().calls.length;
+      w.github.status = {};
+      const again = await w.run({}, { failedOnly: true });
+      assert.ok(again.ok, again.log);
+      assert.deepEqual(again.ran, ['Publish the GitHub Release']);
+      assert.equal(w.expo().calls.length, before);
+      assert.match(w.github.releases[0].body, /\(build 41\).*\(build 42\)/);
+      assert.equal(w.github.issues[0].state, 'closed');
     });
   });
 });

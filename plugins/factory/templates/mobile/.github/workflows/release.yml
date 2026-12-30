@@ -53,10 +53,65 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
         run: node scripts/release-plan.mjs
 
-  release-mobile:
+  # The product's own code (app.config.ts, its plugins, its packages) runs in this job alone. What it
+  # says about the app goes on as JSON to the next job, which has Expo's token and runs none of it.
+  read-app:
     needs: plan
     # A version that has its tag has reached testers: running the workflow again sends nothing.
     if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.tagged != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      problems: ${{ steps.read.outputs.problems }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Read the app's config
+        id: read
+        shell: node {0}
+        run: |
+          const { execFileSync } = require('node:child_process');
+          const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
+          const { dirname, join } = require('node:path');
+          const { GITHUB_OUTPUT, RUNNER_TEMP } = process.env;
+          const cwd = join(process.cwd(), 'apps', 'mobile');
+          const folder = join(RUNNER_TEMP, 'app-config');
+          const expo = dirname(require.resolve('expo/package.json', { paths: [cwd] }));
+          mkdirSync(folder, { recursive: true });
+          // The three ways in which the EAS CLI asks for it.
+          for (const type of ['private', 'public', 'introspect']) {
+            const args = ['config', '--json', ...(type === 'private' ? [] : ['--type', type])];
+            try {
+              const out = execFileSync(process.execPath, [join(expo, 'bin', 'cli'), ...args], {
+                ...{ cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+                env: { ...process.env, EXPO_NO_DOTENV: '1' },
+              });
+              writeFileSync(join(folder, `${type}.json`), JSON.stringify(JSON.parse(out)));
+            } catch {
+              const problem = `The app's config can't be read: "expo config --type ${type}" failed. The run's log says why.`;
+              console.log(`::error title=Not released::${problem}`);
+              appendFileSync(GITHUB_OUTPUT, `problems=${JSON.stringify([problem])}\n`);
+              process.exitCode = 1;
+              break;
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-config
+          path: ${{ runner.temp }}/app-config
+          if-no-files-found: error
+          overwrite: true
+
+  release-mobile:
+    needs: [plan, read-app]
     runs-on: ubuntu-latest
     # Expo's queue can be long. WAIT_MINUTES below ends the wait before this does.
     timeout-minutes: 355
@@ -66,16 +121,17 @@ jobs:
       name: production
     permissions:
       actions: read # which branches the production environment allows
-      contents: write # the tag and the GitHub Release
-      issues: write # the issue when a release fails
-      pull-requests: read # release notes from the merged PR
+      contents: read
+    outputs:
+      # What each store has. Empty when nothing was sent.
+      results: ${{ steps.send.outputs.results }}
+      problems: ${{ steps.setup.outputs.problems || steps.app.outputs.problems || steps.send.outputs.problems }}
     env:
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      SHA: ${{ github.sha }}
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # the release tags, as they are now
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -88,11 +144,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: node {0}
         run: |
-          const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
-          const { join } = require('node:path');
-          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, HAS_TOKEN, RUNNER_TEMP, VERSION } =
+          const { execFileSync } = require('node:child_process');
+          const { appendFileSync, readFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, HAS_TOKEN, VERSION } =
             process.env;
           const problems = [];
+          // This run keeps the files of its own commit, however often it's tried.
+          const CORRECT =
+            'Correct it in a PR into main that also raises the version in package.json: running this release again would use the old file.';
 
           /** GitHub's answer: null when there is no such thing. Throws when it can't be read. */
           async function github(path) {
@@ -107,29 +166,30 @@ jobs:
           function checkSettings() {
             if (HAS_TOKEN !== 'true')
               problems.push(
-                "The production environment has no EXPO_TOKEN secret. Make a token at expo.dev, and add it to that environment in the repo's settings.",
+                "The production environment has no EXPO_TOKEN secret. Make a token at expo.dev, and add it to that environment, not to the whole repo, in the repo's settings.",
               );
             const file = '.factory/product.json';
             let mobile;
             try {
               mobile = JSON.parse(readFileSync(file, 'utf8')).mobile;
             } catch (err) {
-              problems.push(`${file} can't be read (${err.message}). Correct it in a PR.`);
+              problems.push(`${file} can't be read (${err.message}). ${CORRECT}`);
               return;
             }
             const stores = mobile?.stores;
             const known = (store) => store === 'ios' || store === 'android';
-            if (!Array.isArray(stores) || !stores.length || !stores.every(known))
-              problems.push(`${file} doesn't say which stores: ios, android or both, in mobile.stores.`);
+            const good = Array.isArray(stores) && stores.length > 0 && stores.every(known);
+            if (!good)
+              problems.push(`${file} doesn't say which stores: ios, android or both, in mobile.stores. ${CORRECT}`);
             if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(mobile?.expoProject ?? ''))
               problems.push(
-                `${file} has no Expo project id. Put the id from the project's page at expo.dev in mobile.expoProject.`,
+                `${file} has no Expo project id. Put the id from the project's page at expo.dev in mobile.expoProject. ${CORRECT}`,
               );
-            if (stores?.includes?.('ios') && !/^\d+$/.test(mobile.ascApp ?? ''))
+            if (good && stores.includes('ios') && !/^\d+$/.test(mobile.ascApp ?? ''))
               problems.push(
-                `${file} has no App Store Connect id. Put the app's Apple ID, a number under App Information, in mobile.ascApp.`,
+                `${file} has no App Store Connect id. Put the app's Apple ID, a number under App Information, in mobile.ascApp. ${CORRECT}`,
               );
-            appendFileSync(GITHUB_OUTPUT, `stores=${[...new Set(stores ?? [])].join(' ')}\n`);
+            if (good) appendFileSync(GITHUB_OUTPUT, `stores=${[...new Set(stores)].join(' ')}\n`);
           }
 
           /** The environment holds Expo's token, so a branch other than main must not get at it. */
@@ -154,54 +214,90 @@ jobs:
             }
           }
 
-          /** Only this job can have been run again, with the plan from before the release. */
-          async function checkReleased() {
-            try {
-              const tag = await github(`git/ref/tags/v${VERSION}`);
-              appendFileSync(GITHUB_OUTPUT, `released=${Boolean(tag)}\n`);
-              if (tag) console.log(`::notice::v${VERSION} has reached testers, so nothing is sent.`);
-            } catch (err) {
-              problems.push(`Whether v${VERSION} is released can't be read (${err.message}). Run this again.`);
-            }
+          /**
+           * The plan can be from an earlier try of this run, so look at the tags again. An older version
+           * mustn't go over a newer one: it would get the higher build number.
+           */
+          function checkReleased() {
+            const tags = execFileSync('git', ['tag', '--list', 'v*'], { encoding: 'utf8' }).split('\n');
+            const parts = (tag) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag)?.slice(1).map(Number);
+            const [major, minor, patch] = parts(`v${VERSION}`);
+            const newer = tags.find((tag) => {
+              const it = parts(tag);
+              return it && (it[0] - major || it[1] - minor || it[2] - patch) > 0;
+            });
+            const released = tags.includes(`v${VERSION}`);
+            appendFileSync(GITHUB_OUTPUT, `released=${released}\n`);
+            if (released) console.log(`::notice::v${VERSION} has reached testers, so nothing is sent.`);
+            else if (newer)
+              problems.push(
+                `${newer} is released already, so v${VERSION} can't be: testers would get the older app. Nothing needs doing.`,
+              );
           }
 
           (async () => {
             checkSettings();
             await checkEnvironment();
-            await checkReleased();
+            checkReleased();
             for (const problem of problems) console.log(`::error title=Not released::${problem}`);
-            // For the issue, if this fails.
-            writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify(problems));
-            if (problems.length) process.exitCode = 1;
+            if (!problems.length) return;
+            // For the issue.
+            appendFileSync(GITHUB_OUTPUT, `problems=${JSON.stringify(problems)}\n`);
+            process.exitCode = 1;
           })();
 
-      - uses: pnpm/action-setup@v6
+      # Away from the product's files, whose .npmrc could name another registry. The date keeps the
+      # CLI's own packages at the versions it was tried with.
+      - name: Install the EAS CLI
         if: steps.setup.outputs.released != 'true'
-      - name: Install the app's packages and the EAS CLI
-        if: steps.setup.outputs.released != 'true'
+        working-directory: ${{ runner.temp }}
         run: |
-          pnpm install --frozen-lockfile
-          npm install --prefix "$RUNNER_TEMP/eas" --ignore-scripts --no-audit --no-fund eas-cli@28.5.0
+          mkdir eas
+          npm install --prefix eas --ignore-scripts --no-audit --no-fund --before=2026-12-17 eas-cli@28.5.0
+      - uses: actions/download-artifact@v8
+        if: steps.setup.outputs.released != 'true'
+        with:
+          name: app-config
+          path: ${{ runner.temp }}/app-config
 
-      # The product's own code, app.config.ts, runs here, and gets no token.
+      # The EAS CLI runs the product's app.config.ts whenever it's asked for anything, unless the
+      # product has an "expo" that answers. This one answers with what read-app read.
       - name: Check it's the right app
+        id: app
         if: steps.setup.outputs.released != 'true'
         env:
           STORES: ${{ steps.setup.outputs.stores }}
         shell: node {0}
         run: |
-          const { execFileSync } = require('node:child_process');
-          const { readFileSync, writeFileSync } = require('node:fs');
+          const { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
           const { dirname, join } = require('node:path');
-          const { RUNNER_TEMP, STORES, VERSION } = process.env;
-          const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
-          const expo = dirname(require.resolve('expo/package.json', { paths: [join(process.cwd(), 'apps/mobile')] }));
-          const out = execFileSync(
-            process.execPath,
-            [join(expo, 'bin', 'cli'), 'config', '--json', '--type', 'public'],
-            { cwd: 'apps/mobile', encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+          const { GITHUB_OUTPUT, RUNNER_TEMP, STORES, VERSION } = process.env;
+          const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+          // Packages in the repo itself would be run by the CLI.
+          for (const folder of ['node_modules', 'apps/node_modules', 'apps/mobile/node_modules'])
+            rmSync(folder, { recursive: true, force: true });
+          const answers = Object.fromEntries(
+            ['private', 'public', 'introspect'].map((type) => [
+              type,
+              read(join(RUNNER_TEMP, 'app-config', `${type}.json`)),
+            ]),
           );
-          const app = JSON.parse(out);
+          const cli = 'apps/mobile/node_modules/expo/bin/cli';
+          mkdirSync(dirname(cli), { recursive: true });
+          writeFileSync('apps/mobile/node_modules/expo/package.json', '{"name":"expo"}\n');
+          writeFileSync(
+            cli,
+            `#!/usr/bin/env node
+          const [command, ...args] = process.argv.slice(2);
+          const type = args.includes('--type') ? args[args.indexOf('--type') + 1] : 'private';
+          const answer = command === 'config' && ${JSON.stringify(answers)}[type];
+          if (!answer) throw new Error('not expected here: expo ' + process.argv.slice(2).join(' '));
+          process.stdout.write(JSON.stringify(answer));
+          `,
+            { mode: 0o755 },
+          );
+          const app = answers.public;
+          const { mobile } = read('.factory/product.json');
           const expected = [
             ['version', app.version, VERSION, "package.json's version"],
             ['extra.eas.projectId', app.extra?.eas?.projectId, mobile.expoProject, 'mobile.expoProject in .factory/product.json'],
@@ -217,11 +313,16 @@ jobs:
             .filter(([, is, should]) => is !== should)
             .map(
               ([name, is, should, source]) =>
-                `${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR.`,
+                `${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR into main that also raises the version in package.json: running this release again would use the old file.`,
             );
+          // Without it the CLI doesn't ask "expo", and runs app.config.ts itself.
+          if (!read('apps/mobile/package.json').dependencies?.expo)
+            problems.push('apps/mobile/package.json has no "expo" under dependencies. Add it in a PR into main that also raises the version in package.json.');
           for (const problem of problems) console.log(`::error title=Not released::${problem}`);
-          writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify(problems));
-          if (problems.length) process.exitCode = 1;
+          if (problems.length) {
+            appendFileSync(GITHUB_OUTPUT, `problems=${JSON.stringify(problems)}\n`);
+            process.exitCode = 1;
+          }
 
       # Builds for every store first, and submits only when all of them are built, so that a build
       # that fails doesn't leave the stores with different versions.
@@ -236,9 +337,9 @@ jobs:
         shell: node {0}
         run: |
           const { spawn } = require('node:child_process');
-          const { readFileSync, writeFileSync } = require('node:fs');
+          const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
           const { join } = require('node:path');
-          const { POLL_SECONDS, RUNNER_TEMP, STORES, WAIT_MINUTES } = process.env;
+          const { GITHUB_OUTPUT, POLL_SECONDS, RUNNER_TEMP, STORES, WAIT_MINUTES } = process.env;
           const CLI = join(RUNNER_TEMP, 'eas', 'node_modules', 'eas-cli', 'bin', 'run');
           const deadline = Date.now() + Number(WAIT_MINUTES) * 60_000;
           const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
@@ -268,12 +369,13 @@ jobs:
           };
           writeFileSync('apps/mobile/eas.json', `${JSON.stringify(settings, null, 2)}\n`);
 
-          /** What happened in each store, kept as it happens: the later steps read it. */
+          /** What happened in each store, kept as it happens: the later jobs read it. */
           const results = STORES.split(' ').map((store) => ({ store, state: 'waiting' }));
           function note(result, change) {
             Object.assign(result, change);
             if (change.problem) result.problem = String(change.problem).replace(/\s+/g, ' ').slice(0, 300);
-            writeFileSync(join(RUNNER_TEMP, 'release.json'), JSON.stringify(results));
+            // The last one counts.
+            appendFileSync(GITHUB_OUTPUT, `results=${JSON.stringify(results)}\n`);
             const { store, state, build, submission, problem } = result;
             console.log([store, state, submission ?? build, problem].filter(Boolean).join(': '));
           }
@@ -340,7 +442,7 @@ jobs:
           /** Stops before any build. */
           function refuse(problem) {
             console.log(`::error title=Not released::${problem}`);
-            writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify([problem]));
+            appendFileSync(GITHUB_OUTPUT, `problems=${JSON.stringify([problem])}\n`);
             process.exitCode = 1;
           }
 
@@ -373,16 +475,33 @@ jobs:
               'submit', '--platform', store, '--id', id, '--profile', 'testers',
               '--non-interactive', '--no-wait',
             );
+            /** The build's submissions, newest first. Null when Expo couldn't be read. */
             const mine = async () => {
-              const { json } = await eas('submit:list', '--platform', store, '--limit', '20', '--json');
-              return Array.isArray(json) ? json.find((s) => s.submittedBuild?.id === id) : null;
+              const { ok, json } = await eas('submit:list', '--platform', store, '--limit', '20', '--json');
+              return ok && Array.isArray(json) ? json.filter((s) => s.submittedBuild?.id === id) : null;
             };
-            // It may have reached Expo even if the CLI says that it failed, so look.
-            if (!sent.ok && !(await mine())) {
-              note(result, { state: 'submit-failed', problem: sent.said });
-              return;
+            // It may have reached Expo even if the CLI says that it failed. Only a list that was read, and
+            // still doesn't have it a while later, says that it didn't.
+            if (!sent.ok) {
+              let empty = 0;
+              for (let tries = 0; empty < 2 && tries < 10; tries += 1) {
+                if (tries) await sleep();
+                const found = await mine();
+                if (found?.length) break;
+                if (found) empty += 1;
+              }
+              if (empty >= 2) {
+                note(result, { state: 'submit-failed', problem: sent.said });
+                return;
+              }
             }
-            const submission = await finished(mine);
+            // The CLI repeats a request whose answer got lost, so one build can have two submissions, and
+            // the store refuses the second. The store has the build if it took either.
+            const over = (s) => ['FINISHED', 'ERRORED', 'CANCELED'].includes(s.status);
+            const submission = await finished(async () => {
+              const all = (await mine()) ?? [];
+              return all.find((s) => s.status === 'FINISHED') ?? all.find((s) => !over(s)) ?? all[0];
+            });
             if (!submission) {
               note(result, { state: 'submit-unknown', problem: 'the wait for the store ended first' });
               return;
@@ -427,17 +546,31 @@ jobs:
             }
           })();
 
-      # The tag means that every store took the upload. Nothing after it can fail the release.
+  # The tag means that every store took the upload. A job of its own, so that running a failed one
+  # again publishes, and sends nothing.
+  publish:
+    needs: [plan, release-mobile]
+    if: needs.release-mobile.outputs.results != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and the GitHub Release
+      issues: write # closes the issue about an earlier failure
+      pull-requests: read # release notes from the merged PR
+    env:
+      SHA: ${{ github.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
       - name: Publish the GitHub Release
-        if: steps.setup.outputs.released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          POLL_SECONDS: '20'
+          RESULTS: ${{ needs.release-mobile.outputs.results }}
         shell: node {0}
         run: |
-          const { readFileSync } = require('node:fs');
-          const { join } = require('node:path');
-          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, SHA, VERSION } = process.env;
-          const results = JSON.parse(readFileSync(join(RUNNER_TEMP, 'release.json'), 'utf8'));
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, POLL_SECONDS, RESULTS, SHA, VERSION } =
+            process.env;
+          const results = JSON.parse(RESULTS);
           const github = (path, body, method = body ? 'POST' : 'GET') =>
             fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
               method,
@@ -477,7 +610,8 @@ jobs:
               ...(!merged?.body && { generate_release_notes: true }),
             };
             let status;
-            for (let attempt = 1; attempt <= 3; attempt += 1) {
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+              await new Promise((resolve) => setTimeout(resolve, attempt * Number(POLL_SECONDS) * 1000));
               try {
                 status = (await github('releases', release)).status;
                 const there =
@@ -493,29 +627,37 @@ jobs:
               }
             }
             console.log(
-              `::error::Testers have v${VERSION}, but its GitHub Release couldn't be published (GitHub's answer: ${status}). Publish it by hand: gh release create v${VERSION} --target ${SHA}`,
+              `::error::Testers have v${VERSION}, but its GitHub Release couldn't be published (GitHub's answer: ${status}). Open this run and choose "Re-run failed jobs": that only publishes, and sends nothing.`,
             );
             process.exitCode = 1;
           })();
 
-      # One issue for a version, however often it's tried. Operate reads it by its marker.
+  # One issue for a version, however often it's tried. Operate reads it by its marker.
+  report:
+    needs: [plan, read-app, release-mobile, publish]
+    # A job that runs out of time counts as cancelled.
+    if: always() && needs.plan.result == 'success' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SHA: ${{ github.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
       - name: Open an issue about the failed release
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          PROBLEMS: ${{ needs.read-app.outputs.problems || needs.release-mobile.outputs.problems }}
+          RESULTS: ${{ needs.release-mobile.outputs.results }}
         shell: node {0}
         run: |
-          const { existsSync, readFileSync } = require('node:fs');
-          const { join } = require('node:path');
-          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, RUN_URL, SHA, VERSION } =
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PROBLEMS, RESULTS, RUN_URL, SHA, VERSION } =
             process.env;
           const tag = `v${VERSION}`;
-          const read = (name) => {
-            const file = join(RUNNER_TEMP, name);
-            return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
-          };
-          const results = read('release.json');
-          const problems = read('problems.json');
+          const results = JSON.parse(RESULTS || '[]');
+          const problems = JSON.parse(PROBLEMS || '[]');
           const STORE = { ios: 'TestFlight', android: "Google Play's internal track" };
           /** Text from outside, as code: it can't then mention anyone or add a marker. */
           const quote = (text) => `\`${String(text).replace(/[`\r\n]+/g, ' ').trim()}\``;
@@ -557,7 +699,7 @@ jobs:
           const [title, status] = all
             ? [
                 `Release ${tag} reached testers, but isn't published on GitHub`,
-                `Every store took ${tag}. Only its GitHub Release is missing. Don't run the release again: publish it with \`gh release create ${tag} --target ${SHA}\`.`,
+                `Every store took ${tag}. Only its GitHub Release is missing. Open the run below and choose "Re-run failed jobs": that only publishes, and sends nothing.`,
               ]
             : some
               ? [`Release ${tag} didn't reach every store`, `${tag} isn't released: not every store took it.`]
@@ -581,8 +723,8 @@ jobs:
                   '## What to do',
                   '',
                   ...(first ? [`1. ${first}`] : []),
-                  `${first ? 2 : 1}. If the cause is a setting, or Expo or a store was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: each build gets a higher number, and ${tag} is published only when every store took it.`,
-                  `${first ? 3 : 2}. If the cause is in the app, fix it in a new version.`,
+                  `${first ? 2 : 1}. If the cause is a setting at GitHub, Expo or a store, or one of them was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: each build gets a higher number, and ${tag} is published only when every store took it.`,
+                  `${first ? 3 : 2}. If the cause is in the repo's files, the app's or .factory/product.json, fix it in a new version: this run keeps the old files.`,
                 ]),
             ...(some || all
               ? [

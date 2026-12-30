@@ -103,6 +103,8 @@ describe('a mobile release that fails', () => {
     assert.match(body, /- ❌ `The production environment has no EXPO_TOKEN secret\./);
     const refused = await failing({ expo: { who: 'token-rejected' } });
     assert.match(refused.body, /- ❌ `Expo doesn't accept EXPO_TOKEN\./);
+    const broken = await failing({ app: /** @type {any} */ ({ toJSON: () => undefined }) });
+    assert.match(broken.body, /- ❌ `The app's config can't be read/);
     const wrong = await failing({ app: { version: '1.0.0' } });
     assert.match(wrong.body, /- ❌ `version in apps\/mobile\/app\.config\.ts is 1\.0\.0/);
   });
@@ -116,14 +118,14 @@ describe('a mobile release that fails', () => {
     for (const expo of [{ submit: { ios: NO } }, { build: { android: 'ERRORED' } }]) {
       await failing({ expo }, {}, async (w) => {
         // Again, and it fails again: still one issue.
-        assert.ok(!(await w.run()).ok);
+        assert.ok(!(await w.run({}, { failedOnly: true })).ok);
         assert.equal(w.github.issues.length, 1);
         assert.match(
           w.github.issues[0].comments[0],
           /^It was tried again: v1\.2\.0 isn't released/,
         );
         w.change({ submit: {}, build: {} });
-        const { ok, log } = await w.run();
+        const { ok, log } = await w.run({}, { failedOnly: true });
         assert.ok(ok, log);
         const numbers = w.expo().builds.map((/** @type {any} */ b) => Number(b.appBuildVersion));
         assert.deepEqual(numbers, [41, 42, 43, 44, 45, 46]);
@@ -159,7 +161,7 @@ describe('a mobile release that fails', () => {
   it('asks only for the GitHub Release when every store has the build', async () => {
     const { title, body } = await failing({ github: { status: { releases: 500 } } });
     assert.match(title, /reached testers, but isn't published on GitHub/);
-    assert.match(body, /Don't run the release again: publish it with `gh release create v1\.2\.0/);
+    assert.match(body, /choose "Re-run failed jobs": that only publishes, and sends nothing/);
     assert.doesNotMatch(body, /What to do/);
   });
 });
