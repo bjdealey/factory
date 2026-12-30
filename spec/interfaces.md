@@ -111,5 +111,5 @@ Its JSON gains
     budget: { approved: 360 | null, used: 200, usedIsExact: true, expected: 96, limit: 160, enough: true }
 
 `expected` is the estimate for the issues left, times 1.5. The check `budget` fails when `limit` is below
-the least that `workflows/build.js` needs for the cheapest issue left, unless `--max-agent-calls` was
+the least that `workflows/build.js` needs for the cheapest issue it could start now, unless `--max-agent-calls` was
 given. Both use one shared function for that least.

@@ -355,6 +355,99 @@ describe('build-plan assess', () => {
     );
   });
 
+  describe('the budget', () => {
+    /** @param {number} n @param {number[]} issues @param {number | null} used */
+    const recorded = (n, issues, used) => ({
+      ...{ id: `build-${n}`, issues, limit: 160, used, comment: n },
+      ...{ startedAt: `2026-12-1${n}T00:00:00Z`, endedAt: null },
+    });
+    /** @param {object} spending @param {number | null} [given] @param {object} [more] */
+    const plan = (spending, given = null, more = {}) => {
+      const result = assess(
+        facts({ spending: { approved: null, runs: [], ...spending }, ...more }),
+        { ...OPTIONS, maxAgentCalls: given },
+      );
+      const budget = result.checks.find((c) => c.id === 'budget');
+      return { ...result, check: /** @type {NonNullable<typeof budget>} */ (budget) };
+    };
+
+    it("is the approved number less what this cycle's runs used", () => {
+      const all = plan({ approved: 360 });
+      assert.equal(all.args.maxAgentCalls, 360);
+      const after = plan({ approved: 360, runs: [recorded(1, [2, 3], 200)] });
+      assert.equal(after.args.maxAgentCalls, 160);
+      // #2 is high (8) and #3 is low (3): 1.5 times 11, rounded up.
+      assert.deepEqual(after.budget, {
+        ...{ approved: 360, used: 200, usedIsExact: true },
+        ...{ expected: 17, limit: 160, enough: true },
+      });
+      assert.equal(plan({ approved: 40, runs: [recorded(1, [2], 30)] }).budget.enough, false);
+    });
+
+    it("doesn't charge a run cut off early for what the next one built", () => {
+      const issues = [2, 3].map((n) => task(n, ['risk:high'], { state: 'CLOSED' }));
+      const left = task(4, ['factory:ready', 'risk:low']);
+      const prs = [2, 3].map((n) => ({
+        ...{ number: 40 + n, state: 'MERGED', headRefName: `feat/${n}`, body: `Closes #${n}` },
+        createdAt: '2026-12-12T09:00:00Z',
+      }));
+      const runs = [recorded(1, [2, 3, 4], null), recorded(2, [2, 3, 4], 50)];
+      const { budget, check } = plan({ approved: 100, runs }, null, {
+        issues: [...issues, left],
+        prs,
+      });
+      assert.deepEqual([budget.used, budget.usedIsExact, budget.limit], [50, false, 50]);
+      assert.match(check.detail, /100 approved, about 50 used/);
+      // Alone, it's charged for what it finished.
+      const alone = plan({ approved: 100, runs: runs.slice(0, 1) }, null, { issues, prs });
+      assert.equal(alone.budget.used, 24);
+    });
+
+    it('stops when the cheapest issue it could start costs more than what is left', () => {
+      // #2 is high and on the web: 1 to implement, 4 reviewers, the merge and a block record.
+      const spent = (/** @type {number} */ used) =>
+        plan({ approved: 100, runs: [recorded(1, [2], used)] });
+      assert.equal(spent(93).check.ok, true);
+      const { check, ok } = spent(94);
+      assert.deepEqual([check.ok, ok], [false, false]);
+      assert.match(
+        check.detail,
+        /Build may use 6 more agent calls: 100 approved, 94 used\. .*at least 7/,
+      );
+      assert.match(check.fix, /run \/factory:build --max-agent-calls 17 yourself/);
+      assert.equal(spent(250).budget.limit, 0);
+      // With nothing left to build, there's nothing to pay for.
+      const done = { issues: [task(2, [], { state: 'CLOSED' })] };
+      const { nothingToBuild } = plan({ approved: 40, runs: [recorded(1, [2], 40)] }, null, done);
+      assert.equal(nothingToBuild, true);
+    });
+
+    it('takes the number the owner gives for one run, whatever is left', () => {
+      const runs = [recorded(1, [2], 100)];
+      const given = plan({ approved: 100, runs }, 30);
+      assert.deepEqual([given.ok, given.args.maxAgentCalls, given.budget.used], [true, 30, 100]);
+      const unusable = plan({ error: 'two comments record Build run build-1' }, 30);
+      assert.equal(unusable.ok, true);
+    });
+
+    it('keeps 160 a run without an approved number, and says if the plan needs more', () => {
+      const old = plan({ runs: [recorded(1, [2], 150)] });
+      assert.deepEqual([old.args.maxAgentCalls, old.budget.enough], [160, true]);
+      assert.match(old.check.detail, /at most 160 agent calls a run/);
+      const many = Array.from({ length: 14 }, (_, n) =>
+        task(n + 2, ['factory:ready', 'risk:high']),
+      );
+      const { budget, ok } = plan({}, null, { issues: many });
+      assert.deepEqual([budget.expected, budget.enough, ok], [168, false, true]);
+    });
+
+    it('stops when the approval or the runs cannot be used', () => {
+      const { ok, check } = plan({ error: 'two comments record Build run build-1' });
+      assert.deepEqual([ok, check.ok], [false, false]);
+      assert.equal(check.detail, 'two comments record Build run build-1');
+    });
+  });
+
   it('says when nothing is left to build', () => {
     const result = assess(facts({ issues: [task(2, [], { state: 'CLOSED' })] }), OPTIONS);
     assert.equal(result.ok, false);

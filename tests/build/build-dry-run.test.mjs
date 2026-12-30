@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { leastCalls } from '../../plugins/factory/bin/lib/waves.mjs';
 import { BUILD_JS } from '../../scripts/gen-workflows.mjs';
 
 const SOURCE = readFileSync(BUILD_JS, 'utf8');
@@ -715,6 +716,21 @@ describe('build.js, limits', () => {
     assert.deepEqual(result.unfinished, [
       { number: 1, pr: 101, reason: 'the run reached maxAgentCalls while fixing CI' },
     ]);
+  });
+
+  it('builds an issue with the least build-plan.mjs asks for it, and starts none with less', async () => {
+    for (const risk of ['low', 'medium', 'high']) {
+      for (const areas of [['web'], ['api']]) {
+        const one = issue(1, { risk, areas });
+        const least = leastCalls({ risk, areas });
+        const { result, calls } = await run({ issues: [one], maxAgentCalls: least });
+        assert.equal(result.status, 'ok', `${risk} ${areas}`);
+        // All but the block record.
+        assert.equal(calls.length, least - 1);
+        const less = await run({ issues: [one], maxAgentCalls: least - 1 });
+        assert.deepEqual([less.calls.length, less.result.status], [0, 'interrupted']);
+      }
+    }
   });
 
   it('never exceeds the cap however the agents answer', async () => {

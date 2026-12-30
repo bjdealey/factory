@@ -13,8 +13,9 @@ blocked issue with the one action that unblocks it. The stage order is in
 [per-issue.md](references/per-issue.md), [review-panel.md](references/review-panel.md) and
 [failure-policy.md](references/failure-policy.md).
 
-Arguments: `$ARGUMENTS` (`--max-agent-calls <n>` lowers or raises this run's budget; the
-default is the factory's estimate, 160).
+Arguments: `$ARGUMENTS` (`--max-agent-calls <n>` sets this run's limit. Without it, Build may use
+what's left of the agent calls the owner approved by merging the spec PR, or 160 a run if that PR is
+from before 0.11.0 and approved no number).
 
 ## Rules
 
@@ -24,6 +25,8 @@ default is the factory's estimate, 160).
   isn't, tell the user to open a new Claude Code session in the product folder and run
   `/factory:build` there, and stop. Never build unguarded.
 - **No questions.** Decide, and record what you assumed. The only stop is a reported block.
+- **The budget is the owner's.** Pass `--max-agent-calls` only when the user typed it in this command,
+  and never choose, raise or suggest having raised the number yourself.
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
 - **Never merge anything yourself**, and never into `main`: the workflow's fixer merges each PR
   into `develop` once CI is green.
@@ -35,7 +38,7 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/build-plan.mjs" $ARGUMENTS
 ```
 
 It reads the ledger, GitHub and this checkout and prints JSON: `checks`, the workflow's `args`,
-the `waves` preview, `blocked` issues, `fixups` and, when a cloud session couldn't read something,
+the `waves` preview, `blocked` issues, `fixups`, the `budget` and, when a cloud session couldn't read something,
 `warnings`. Tell the user each warning in one line, and carry on. For GitHub, use
 `node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud
 session. When every check passes (exit 0 or 3) and
@@ -59,8 +62,16 @@ It records the run on the spec PR, so what Build spends survives a lost session,
 id. If it fails, no run started: tell the user its message and that `/factory:resume` tries again, and
 stop. Never launch the workflow without a run id. Then call the **Workflow** tool with `name: "factory:build-workflow"` and
 `args` set to step 1's `args` object with `runId` added. Pass it as a JSON **object**, never as
-a string. Tell the user in two lines: how many issues in how many waves, the agent-call budget,
-and that `/workflows` shows progress. Then end your turn: the workflow runs in the background
+a string. Tell the user in three lines:
+
+- how many issues in how many waves, and that `/workflows` shows progress;
+- from `budget`: that Build expects to use about `expected` agent calls and may use at most `limit`
+  (of `approved`, with `used` spent before; "about" when `usedIsExact` is false; when `approved` is
+  `null`, that the spec PR approved no number, so it's 160 a run);
+- whether that should finish (`enough`). If not, that what's left is reported, with the command that
+  allows more.
+
+ Then end your turn: the workflow runs in the background
 and you're woken when it finishes. Don't poll it.
 
 ## 3. When the workflow finishes
@@ -84,7 +95,7 @@ lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
 | --- | --- |
 | `ok` | Every issue is merged into `develop`. `ledger set-stage verify`, say so in one line, then invoke `factory:verify` with the Skill tool. |
 | `blocked` | `ledger block "<n> issue(s) blocked; first: #<n>: <action>"`, then report a table of the blocked and skipped issues: number, phase, reason, and the action that unblocks it ([failure-policy.md](references/failure-policy.md)). Merged issues stay merged. Stop: this is a reported failure, not a question. |
-| `interrupted` | The budget ran out (or an agent hit a usage limit). Report what merged and what's left, and that `/factory:build` (or `/factory:resume`) carries on from GitHub. Stop. Don't relaunch in the same session. |
+| `interrupted` | The budget ran out (or an agent hit a usage limit). Report what merged and what's left, and run `build-plan.mjs` once more, without arguments, to read `budget`: say how many calls are left ("about" when `usedIsExact` is false). If its `budget` check fails, give its `fix`, the one command that allows more. Otherwise say that `/factory:build` (or `/factory:resume`) carries on from GitHub. Stop. Don't relaunch in the same session. |
 | `failed` | `ledger block "<error>"` and report it: usually a dependency cycle, fixed by editing the issues' Depends on sections. Stop. |
 
 Always list `newIssues`, the needs the agents found and filed as `factory:planned` instead of

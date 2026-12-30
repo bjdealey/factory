@@ -183,6 +183,13 @@ describe('/factory:build', () => {
     );
     assert.match(
       SKILL,
+      /The budget is the owner's\.\*\* Pass `--max-agent-calls` only when the user typed/,
+    );
+    const launch = SKILL.split('## 2. ')[1].split('## 3. ')[0];
+    for (const field of ['expected', 'limit', 'approved', 'used', 'usedIsExact', 'enough'])
+      assert.ok(launch.includes(`\`${field}\``), field);
+    assert.match(
+      SKILL,
       /If it fails, no run started[\s\S]*Never launch the workflow without a run id/,
     );
     assert.match(SKILL, /ledger\.mjs" run-end <runId>/);

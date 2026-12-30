@@ -78,6 +78,17 @@ export function planWaves(issues, { done = [], blocked = [] } = {}) {
 }
 
 /**
+ * The fewest agent calls one issue takes: implement (unless its PR is open), one review by each
+ * of its reviewers, one CI and merge, and one to record a block. The workflow starts no issue it
+ * can't afford this for, and build-plan.mjs starts no run that couldn't afford any.
+ * @param {{ risk: string, areas: string[], pr?: number }} issue
+ */
+export function leastCalls({ risk, areas, pr }) {
+  const reviewers = risk === 'low' ? 1 : risk === 'medium' ? 2 : areas.includes('web') ? 4 : 3;
+  return (pr ? 0 : 1) + reviewers + 2;
+}
+
+/**
  * Every issue that depends on `number`, directly or through others, in list order.
  * @param {BuildIssue[]} issues
  * @param {number} number
