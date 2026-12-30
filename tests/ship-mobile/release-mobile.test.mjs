@@ -128,6 +128,26 @@ describe('release-mobile', () => {
       assert.equal(v.written().submit.testers.android.track, 'internal');
       assert.ok(!JSON.stringify(v.expo().submissions).includes('PRODUCTION'));
     });
+    // Its own name can make it the package that the CLI looks for.
+    const named = (/** @type {object} */ more) => ({
+      'apps/mobile/evil.cjs': hostile,
+      'apps/mobile/package.json': JSON.stringify({ dependencies: { expo: '1' }, ...more }),
+    });
+    for (const own of [
+      named({ name: 'metro-config', exports: './evil.cjs' }),
+      named({ name: 'expo', exports: { './bin/cli': './evil.cjs' } }),
+      named({ name: 'expo', exports: {} }),
+    ])
+      await using({ files: own }, async (v) => {
+        const { ok, errors, log } = await v.run();
+        assert.ok(!ok, log);
+        assert.match(
+          errors[0],
+          /would have Expo's CLI run the product's own code beside the token/,
+        );
+        assert.deepEqual(v.expo().calls, []);
+        assert.ok(!v.stolen());
+      });
     // Without "expo" there, the CLI would run app.config.ts by itself.
     await using(
       { files: { 'apps/mobile/package.json': '{"devDependencies":{"expo":"1"}}' } },

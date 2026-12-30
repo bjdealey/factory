@@ -219,6 +219,8 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
     };
     if (text.startsWith('${{ github.server_url }}/')) return RUN_URL;
     for (const part of text.slice(4, -3).split(' || ')) {
+      const job = /^needs\.([\w-]+)\.result$/.exec(part)?.[1];
+      if (job) return jobs[job].result;
       const [, kind, name, output] = /^(needs|steps)\.([\w-]+)\.outputs\.(\w+)$/.exec(part) ?? [];
       assert.ok(kind || part in known, `an expression this harness doesn't know: ${part}`);
       const outputs = kind === 'needs' ? jobs[name]?.outputs : steps[name];
@@ -290,9 +292,10 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
   /**
    * Runs the workflow after its first job, whose plan stays as it was.
    * @param {Record<string, string>} [override] such as WAIT_MINUTES
-   * @param {{ failedOnly?: boolean }} [how] `failedOnly`: GitHub's "Re-run failed jobs"
+   * @param {{ failedOnly?: boolean, lost?: boolean }} [how] `failedOnly`: GitHub's "Re-run failed
+   *   jobs"; `lost`: release-mobile's machine disappears
    */
-  async function run(override = {}, { failedOnly = false } = {}) {
+  async function run(override = {}, { failedOnly = false, lost = false } = {}) {
     log = '';
     ran = [];
     const tags = execFileSync('git', ['tag'], { cwd: committed, encoding: 'utf8' }).split('\n');
@@ -309,6 +312,7 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
     };
     await next('read-app', true);
     await next('release-mobile', passed('read-app'));
+    if (lost) jobs['release-mobile'] = { result: 'failure', outputs: { results: '' } };
     await next(
       'publish',
       passed('release-mobile') && jobs['release-mobile'].outputs.results !== '',

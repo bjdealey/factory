@@ -41,9 +41,9 @@ function end(out, code = 0) {
 }
 /** @param {string} text */
 function fail(text) {
-  console.error(
-    `\u001b[31m${text}\u001b[39m\n    Error: ${command} command failed.`.split('\n')[0],
-  );
+  // The reason, and then the line that every failure ends with.
+  const last = command === 'project:info' ? 'GraphQL request' : `${command} command`;
+  console.error(`\u001b[31m${text}\u001b[39m\n    Error: ${last} failed.`);
   end(undefined, 1);
 }
 

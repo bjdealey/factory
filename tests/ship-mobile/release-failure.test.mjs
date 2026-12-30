@@ -109,6 +109,20 @@ describe('a mobile release that fails', () => {
     assert.match(wrong.body, /- ❌ `version in apps\/mobile\/app\.config\.ts is 1\.0\.0/);
   });
 
+  it('says that nobody knows, when the machine that was sending it is gone', async () => {
+    const w = await world();
+    try {
+      assert.ok(!(await w.run({}, { lost: true })).ok);
+      const [{ title, body }] = w.github.issues;
+      assert.equal(title, 'Nobody knows whether release v1.2.0 reached testers');
+      assert.match(body, /Any store may have it/);
+      assert.match(body, /## If testers have a bad build/);
+      assert.doesNotMatch(body, /no store has it|before any build/);
+    } finally {
+      w.close();
+    }
+  });
+
   it('says that it does not know, when the wait ended first', async () => {
     const { body } = await failing({ expo: { slow: true } }, { WAIT_MINUTES: '0' });
     assert.match(body, /the wait for the build ended first`\. Nothing sends it when it's done/);

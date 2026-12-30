@@ -125,6 +125,8 @@ jobs:
     outputs:
       # What each store has. Empty when nothing was sent.
       results: ${{ steps.send.outputs.results }}
+      # Without it, the job's machine was lost, and nobody knows what it sent.
+      stores: ${{ steps.setup.outputs.stores }}
       problems: ${{ steps.setup.outputs.problems || steps.app.outputs.problems || steps.send.outputs.problems }}
     env:
       VERSION: ${{ needs.plan.outputs.version }}
@@ -269,7 +271,9 @@ jobs:
           STORES: ${{ steps.setup.outputs.stores }}
         shell: node {0}
         run: |
-          const { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+          const { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } =
+            require('node:fs');
+          const { createRequire } = require('node:module');
           const { dirname, join } = require('node:path');
           const { GITHUB_OUTPUT, RUNNER_TEMP, STORES, VERSION } = process.env;
           const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -296,24 +300,43 @@ jobs:
           `,
             { mode: 0o755 },
           );
-          const app = answers.public;
           const { mobile } = read('.factory/product.json');
-          const expected = [
-            ['version', app.version, VERSION, "package.json's version"],
-            ['extra.eas.projectId', app.extra?.eas?.projectId, mobile.expoProject, 'mobile.expoProject in .factory/product.json'],
-          ];
-          for (const store of STORES.split(' ')) {
-            const [name, id] =
-              store === 'ios'
-                ? ['ios.bundleIdentifier', app.ios?.bundleIdentifier]
-                : ['android.package', app.android?.package];
-            expected.push([name, id, mobile.id, 'mobile.id in .factory/product.json']);
-          }
-          const problems = expected
+          const expected = Object.values(answers).flatMap((app) => {
+            const found = [
+              ['version', app.version, VERSION, "package.json's version"],
+              ['extra.eas.projectId', app.extra?.eas?.projectId, mobile.expoProject, 'mobile.expoProject in .factory/product.json'],
+            ];
+            for (const store of STORES.split(' ')) {
+              const [name, id] =
+                store === 'ios'
+                  ? ['ios.bundleIdentifier', app.ios?.bundleIdentifier]
+                  : ['android.package', app.android?.package];
+              found.push([name, id, mobile.id, 'mobile.id in .factory/product.json']);
+            }
+            return found;
+          });
+          const wrong = expected
             .filter(([, is, should]) => is !== should)
             .map(
               ([name, is, should, source]) =>
                 `${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR into main that also raises the version in package.json: running this release again would use the old file.`,
+            );
+          // The three answers mostly have the same problem.
+          const problems = [...new Set(wrong)];
+          // Nothing else of the product's may answer: a package's own name and "exports", or a folder
+          // that is a link, could still lead the CLI to the product's code.
+          const own = createRequire(join(realpathSync('apps/mobile'), 'x.js'));
+          const answer = (name) => {
+            try {
+              return own.resolve(name);
+            } catch (err) {
+              return err.code === 'MODULE_NOT_FOUND' ? '' : err.code;
+            }
+          };
+          const others = ['metro-config', 'expo/fingerprint', 'expo/config-plugins', '@expo/cli', 'expo-updates/bin/cli'];
+          if (answer('expo/bin/cli') !== realpathSync(cli) || others.some(answer))
+            problems.push(
+              "apps/mobile would have Expo's CLI run the product's own code beside the token. Its package.json needs a name of its own and no \"exports\", and neither apps nor apps/mobile can be a link. Correct it in a PR into main that also raises the version in package.json.",
             );
           // Without it the CLI doesn't ask "expo", and runs app.config.ts itself.
           if (!read('apps/mobile/package.json').dependencies?.expo)
@@ -407,15 +430,16 @@ jobs:
             });
           }
 
-          /** The CLI's reason, on one line. */
+          /** The CLI's reason, on one line. It ends with a line that says only which command failed. */
           function lastError(text) {
             const lines = text
               .replace(/\x1b\[[0-9;]*m/g, '')
               .split('\n')
               .map((line) => line.trim())
               .filter(Boolean);
-            const at = lines.findLast((line) => /error|fail|couldn't|must|not /i.test(line));
-            return (at ?? lines.at(-1) ?? 'the EAS CLI gave no reason').slice(0, 300);
+            const said = lines.filter((line) => !/^Error: (\S+ command|GraphQL request) failed\.$/.test(line));
+            const at = said.findLast((line) => /error|fail|couldn't|must|not /i.test(line));
+            return (at ?? said.at(-1) ?? lines.at(-1) ?? 'the EAS CLI gave no reason').slice(0, 300);
           }
 
           const sleep = () => new Promise((resolve) => setTimeout(resolve, Number(POLL_SECONDS) * 1000));
@@ -650,10 +674,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PROBLEMS: ${{ needs.read-app.outputs.problems || needs.release-mobile.outputs.problems }}
+          RESULT: ${{ needs.release-mobile.result }}
           RESULTS: ${{ needs.release-mobile.outputs.results }}
+          STORES: ${{ needs.release-mobile.outputs.stores }}
         shell: node {0}
         run: |
-          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PROBLEMS, RESULTS, RUN_URL, SHA, VERSION } =
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PROBLEMS, RESULT, RESULTS, RUN_URL, SHA, STORES, VERSION } =
             process.env;
           const tag = `v${VERSION}`;
           const results = JSON.parse(RESULTS || '[]');
@@ -696,7 +722,14 @@ jobs:
 
           const some = results.some((r) => !['waiting', 'build-failed', 'build-unknown', 'built'].includes(r.state));
           const all = results.length > 0 && results.every((r) => r.state === 'submitted');
-          const [title, status] = all
+          const lost =
+            ['failure', 'cancelled'].includes(RESULT) && !STORES && !results.length && !problems.length;
+          const [title, status] = lost
+            ? [
+                `Nobody knows whether release ${tag} reached testers`,
+                `The run stopped without saying what it had sent. Look at the app's builds and submissions at expo.dev before you try again.`,
+              ]
+            : all
             ? [
                 `Release ${tag} reached testers, but isn't published on GitHub`,
                 `Every store took ${tag}. Only its GitHub Release is missing. Open the run below and choose "Re-run failed jobs": that only publishes, and sends nothing.`,
@@ -715,7 +748,9 @@ jobs:
               ? results.map((r) => `- ${line(r)}`)
               : problems.length
                 ? problems.map((p) => `- ❌ ${quote(p)}`)
-                : ["- ❌ A step failed before any build started. The run's log says which."]),
+                : lost
+                  ? ['- ❔ Any store may have it.']
+                  : ["- ❌ A step failed before any build started. The run's log says which."]),
             ...(all
               ? []
               : [
@@ -726,7 +761,7 @@ jobs:
                   `${first ? 2 : 1}. If the cause is a setting at GitHub, Expo or a store, or one of them was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: each build gets a higher number, and ${tag} is published only when every store took it.`,
                   `${first ? 3 : 2}. If the cause is in the repo's files, the app's or .factory/product.json, fix it in a new version: this run keeps the old files.`,
                 ]),
-            ...(some || all
+            ...(some || all || lost
               ? [
                   '',
                   '## If testers have a bad build',
