@@ -106,6 +106,9 @@ const BASH_KEYWORDS = new Set([
 ]);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'fish']);
 const ECHOES = new Set(['echo', 'printf', 'write-output', 'write-host']);
+const STORE_TOOLS = new Set(['eas', 'testflight', 'fastlane']);
+const NPX_VALUE_OPTS =
+  /^(-p|--package|-w|--workspace|--prefix|--registry|--cache|--userconfig|--loglevel)$/;
 const PNPM_BUILTINS = new Set(
   (
     'add audit bin c ci config create dedupe deploy doctor env fetch i import init install ' +
@@ -940,6 +943,7 @@ function expand(raw, prev, dialect, depth, via, out) {
         break;
       }
       case 'bundle':
+      case 'bundler':
       case 'gem': {
         // `bundle exec <bin>` and `gem exec <bin>`, with options or a `_2.4.1_` version before exec.
         let k = 0;
@@ -952,6 +956,18 @@ function expand(raw, prev, dialect, depth, via, out) {
         k++;
         skip(/^(--gemfile|-g|--gem|-v|--version)$/);
         next = rest.slice(k);
+        // `gem exec fastlane:2.219.0`
+        if (prog === 'gem' && next.length)
+          next[0] = { ...next[0], text: next[0].text.replace(/:[\w.]+$/, '') };
+        break;
+      }
+      case 'rbenv':
+      case 'asdf':
+        if (t(0) === 'exec') next = rest.slice(1);
+        break;
+      case 'mise': {
+        const k = rest.findIndex((w) => w.text === '--');
+        if (/^(exec|x)$/.test(t(0)) && k > 0) next = rest.slice(k + 1);
         break;
       }
       case 'npx':
@@ -968,7 +984,7 @@ function expand(raw, prev, dialect, depth, via, out) {
             emit(words, true);
             return;
           }
-          if (t(k) === '-p' || t(k) === '--package') k++;
+          if (NPX_VALUE_OPTS.test(t(k))) k++;
         }
         next = rest.slice(k);
         break;
@@ -978,10 +994,13 @@ function expand(raw, prev, dialect, depth, via, out) {
       case 'yarn':
       case 'bun': {
         const VALUE_OPTS =
-          /^(--filter|-F|--dir|-C|--prefix|-w|--workspace|--reporter|--loglevel|--userconfig|--registry|--cwd)$/;
+          /^(--filter|-F|--dir|-C|--prefix|-w|--workspace|--reporter|--loglevel|--userconfig|--registry|--cache|--cwd)$/;
+        // pnpm's -w means the workspace's root.
+        const takesValue = (/** @type {string} */ o) =>
+          VALUE_OPTS.test(o) && !(prog === 'pnpm' && o === '-w');
         let k = 0;
         for (; k < rest.length && t(k).startsWith('-'); k++) {
-          if (VALUE_OPTS.test(t(k)) && !(prog === 'pnpm' && t(k) === '-w')) k++;
+          if (takesValue(t(k))) k++;
         }
         const subcommand = t(k);
         const execs = {
@@ -1009,11 +1028,17 @@ function expand(raw, prev, dialect, depth, via, out) {
               emit(words, true);
               return;
             }
-            if (/^(-p|--package|-w|--workspace)$/.test(t(j))) j++;
+            if (/^(-p|--package)$/.test(t(j)) || takesValue(t(j))) j++;
           }
           next = rest.slice(j);
         } else if (prog === 'yarn' && subcommand === 'workspace') {
           next = [words[0], ...rest.slice(k + 2)];
+        } else if (
+          // `yarn run <bin>` runs a package binary too, and `bun <bin>`. A script of that name counts.
+          STORE_TOOLS.has(programName(subcommand === 'run' ? t(k + 1) : subcommand))
+        ) {
+          emit(words);
+          next = rest.slice(subcommand === 'run' ? k + 1 : k);
         } else if (
           subcommand &&
           ((prog === 'pnpm' && !PNPM_BUILTINS.has(subcommand)) ||
