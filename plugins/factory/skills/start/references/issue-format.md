@@ -53,7 +53,7 @@ template already runs, so start from it.
 ## Checking it
 
 ```bash
-node "<plugin>/bin/create-issues.mjs" --plan .factory/plan.json --check
+node "<plugin>/bin/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
 ```
 
 `<plugin>` is the factory plugin's folder. Exit 0 prints the build order. Exit 1 prints `problems`: fix each one and check again.
