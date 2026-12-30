@@ -356,10 +356,11 @@ describe('verify-plan assess', () => {
   });
 
   it('a merged release PR whose release is not recorded goes to the release watch', () => {
-    const watch = plan({ stage: 'released', gate2: { pr: 41, merged: true }, ahead: 0 });
+    const watch = plan({ stage: 'gate2', gate2: { pr: 41, merged: true }, ahead: 0 });
     assert.equal(watch.next, 'watch');
     assert.equal(watch.releasePr, 41);
-    assert.equal(plan({ stage: 'gate2', gate2: { pr: 41, merged: true } }).next, 'watch');
+    // Once it's published, a rebuilt ledger says released: what's next is what's new on develop.
+    assert.equal(plan({ stage: 'released', gate2: { pr: 41, merged: true } }).next, 'verify');
     assert.equal(
       plan({ stage: 'operate', gate2: { pr: 41, merged: true }, ahead: 0 }).next,
       'nothing',
@@ -370,7 +371,7 @@ describe('verify-plan assess', () => {
   it('checks the guard before anything else, even a merged release PR', () => {
     const unguarded = plan({
       guard: { ok: false, detail: "this folder isn't a git checkout" },
-      stage: 'released',
+      stage: 'gate2',
       gate2: { pr: 41, merged: true },
     });
     assert.equal(unguarded.next, 'blocked');

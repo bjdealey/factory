@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readApproval } from './lib/cycle.mjs';
-import { readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
+import { lastBuildRun, readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import * as core from './lib/ledger-core.mjs';
@@ -389,8 +389,8 @@ function main(argv) {
         const current = readLedger(paths.ledger);
         const pr = current.gates.gate1?.pr;
         if (!pr) throw new core.UsageError('the ledger has no spec PR to record a Build run on');
-        const last = readRuns(current.repo, pr, checkout).at(-1);
-        const { id: next } = core.startRun(current, workflow, now(), last ? runNumber(last.id) : 0);
+        const last = lastBuildRun(current.repo, pr, checkout);
+        const { id: next } = core.startRun(current, workflow, now(), last);
         const run = { id: next, issues, limit, used: null };
         const withdraw = recordStart(current.repo, pr, run, checkout);
         try {

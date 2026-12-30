@@ -210,7 +210,7 @@ export function assess(facts, { plugin }) {
     'Open a new Claude Code session in the product folder and run /factory:verify there: the guard only loads in a session started inside the product repo.',
   );
   if (!guarded) return failed();
-  if (facts.gate2?.merged && (facts.stage === 'gate2' || facts.stage === 'released')) {
+  if (facts.gate2?.merged && facts.stage === 'gate2') {
     return {
       ...decided('watch', `release PR #${facts.gate2.pr} merged; its release isn't recorded yet`),
       releasePr: facts.gate2.pr,

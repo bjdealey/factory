@@ -21,7 +21,7 @@ after(removeFactoryDirs);
 const day = (/** @type {number} */ n) => `2026-12-${String(n).padStart(2, '0')}T12:00:00Z`;
 /** @param {number} number @param {number} created @param {number | null} merged @param {object} [more] */
 const pr = (number, created, merged = null, more = {}) => ({
-  ...{ number, state: merged ? 'MERGED' : 'OPEN', isDraft: false },
+  ...{ number, state: merged ? 'MERGED' : 'OPEN', isDraft: false, baseRefName: 'main' },
   ...{ createdAt: day(created), mergedAt: merged && day(merged), ...more },
 });
 /** @param {number} number @param {string} label or 'done' */
@@ -210,6 +210,45 @@ describe("a feature's cycle, rebuilt from GitHub", () => {
     );
   });
 
+  test('a PR merged into develop passes no gate', () => {
+    const issues = feature('ready');
+    const develop = { baseRefName: 'develop' };
+    assert.deepEqual(rebuild({ specs: [...V1.specs, pr(20, 8, 9, develop)], issues }).at, released);
+    const releasePrs = [...V1.releasePrs, pr(30, 12, 13, develop)];
+    assert.equal(rebuild({ specs, issues, releasePrs }).stage, 'build');
+  });
+
+  test('only a version release puts a feature out', () => {
+    const merged = {
+      specs,
+      issues: feature('done'),
+      releasePrs: [...V1.releasePrs, pr(30, 12, 13)],
+    };
+    for (const tag of ['mobile-12', 'v0.2.0-rc.1'])
+      assert.equal(rebuild({ ...merged, releases: [release(tag, 14)] }).stage, 'gate2', tag);
+  });
+
+  test('a block on a failed release ends once a release is published', () => {
+    const merged = {
+      specs,
+      issues: feature('done'),
+      releasePrs: [...V1.releasePrs, pr(30, 12, 13)],
+    };
+    const block = { reason: 'release v0.2.0 failed', issue: null, since: day(14) };
+    const previous = {
+      ...rebuildLedgerOf(),
+      ...{ stage: 'blocked', blocked: { ...block, resumeStage: 'gate2' } },
+    };
+    const still = rebuild(merged, previous);
+    assert.deepEqual([still.stage, still.blocked?.resumeStage], ['blocked', 'gate2']);
+    const releases = [release('v0.2.1', 15), ...V1.releases];
+    const over = rebuild({ ...merged, releases }, previous);
+    assert.deepEqual([over.stage, over.blocked], ['released', null]);
+    // Another block isn't about the release.
+    const other = { ...previous, blocked: { ...block, resumeStage: 'operate' } };
+    assert.equal(rebuild({ ...merged, releases }, other).stage, 'blocked');
+  });
+
   test('keeps the runs of every cycle, so that none reuses an id', () => {
     const comments = { 1: [run('build-1', 84)], 20: [run('build-2', null)] };
     const { runs } = rebuild({ specs, issues: feature('ready'), comments });
@@ -242,6 +281,12 @@ describe('ledger new-cycle', () => {
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(readLedgerFile(dir), { ...before, stage: 'gate1', gates: {} });
     assert.equal(ledger(dir, ['validate']).code, 0);
+    // While the release PR waits, a hotfix's release isn't Gate 2.
+    const waiting = makeFactoryDir();
+    initLedger(waiting);
+    ledger(waiting, ['gate', 'gate2', 'pending', '--pr', '8']);
+    ledger(waiting, ['release', 'v0.1.1']);
+    assert.equal(readLedgerFile(waiting).stage, 'gate2');
     // A hotfix's release and a support run, while the feature is on its way.
     ledger(dir, ['release', 'v0.1.1']);
     ledger(dir, ['run-start', 'triage']);

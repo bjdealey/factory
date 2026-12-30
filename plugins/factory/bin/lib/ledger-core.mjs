@@ -210,7 +210,7 @@ export function block(ledger, reason, issue, now) {
 /**
  * Records a published release (`v<x.y.z>`) and moves on to Operate (SPEC-verify, after Gate 2).
  * While blocked, Operate becomes the stage to resume at instead. A hotfix released while a feature
- * is on its way leaves the stage alone.
+ * is on its way leaves the stage alone, also while its release PR waits for Gate 2.
  * @param {Ledger} ledger
  * @param {string} tag
  * @returns {Ledger}
@@ -221,6 +221,7 @@ export function setRelease(ledger, tag) {
   ledger.release = { version: m[1], tag };
   const stage = ledger.blocked?.resumeStage ?? ledger.stage;
   if (!['gate2', 'released', 'operate'].includes(stage)) return ledger;
+  if (stage === 'gate2' && ledger.gates.gate2?.state !== 'passed') return ledger;
   if (ledger.blocked) ledger.blocked.resumeStage = 'operate';
   else ledger.stage = 'operate';
   return ledger;

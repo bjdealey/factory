@@ -385,6 +385,15 @@ describe('dossier.mjs', () => {
       assert.deepEqual(next.lines, ['- #40 Issue 40 (risk: low)']);
       const failed = whatShips(approval, { releases: hotfixed, releasePrs });
       assert.equal(failed.lines.length, 5);
+      // A hotfix after the feature ships nothing else that was waiting on develop.
+      const hotfix = { tagName: 'v0.2.1', isDraft: false, publishedAt: '2026-12-29T00:00:00Z' };
+      const after = { releases: [hotfix, ...releases], previousTag: 'v0.2.1', releasePrs };
+      assert.deepEqual(whatShips(approval, after).lines, ['- #40 Issue 40 (risk: low)']);
+      // A release PR into develop, or a release of something else, doesn't put the feature out.
+      const wrongBase = [{ ...releasePrs[0], baseRefName: 'develop' }];
+      assert.equal(whatShips(approval, { releases, releasePrs: wrongBase }).lines.length, 5);
+      const other = [{ ...shipped, tagName: 'mobile-12' }, ...hotfixed];
+      assert.equal(whatShips(approval, { releases: other, releasePrs }).lines.length, 5);
     });
 
     it('says when the approval cannot be used, and marks nothing', () => {
@@ -396,6 +405,29 @@ describe('dossier.mjs', () => {
         /- Warning \(doesn't block\): the approved issues can't be marked: .*approval\.json is wrong/,
       );
     });
+  });
+
+  it('replaces an open release PR from before the spec PR merged', () => {
+    mkdirSync(join(dir, 'factory'));
+    const old = {
+      ...{ number: 30, state: 'OPEN', baseRefName: 'main', headRefName: 'develop' },
+      ...{ labels: ['factory:release'], createdAt: '2026-12-19T00:00:00Z' },
+    };
+    const spec = {
+      number: 20,
+      state: 'MERGED',
+      baseRefName: 'main',
+      headRefName: 'factory/spec-x',
+    };
+    const prs = [{ ...spec, mergedAt: '2026-12-20T00:00:00Z' }, old];
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ issues: [], prs }));
+    const gates = { gate1: { pr: 20, state: 'passed', at: '2026-12-20T00:00:00Z' } };
+    writeFileSync(join(dir, 'factory', 'ledger.json'), JSON.stringify({ gates, runs: [] }));
+    const { status, json, out } = run(pass, ['--publish', '--out', join(dir, 'dossier.md')]);
+    assert.equal(status, 0, out.stdout);
+    assert.deepEqual([json.created, json.pr], [true, 31]);
+    assert.match(json.warnings[0], /closed release PR #30, opened before the spec PR/);
+    assert.equal(state().prs.find((/** @type {any} */ p) => p.number === 30).state, 'CLOSED');
   });
 
   it('opens the release PR once, then updates it, and records gate2 pending', () => {

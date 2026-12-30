@@ -21,6 +21,7 @@ import {
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
                         [--files <file>] [--publish]
@@ -55,7 +56,8 @@ const riskOf = (issue) =>
 /**
  * What a feature's release ships, when its spec PR approved a list of issues: those issues, and
  * all since the last release before that approval, which a hotfix released since doesn't change.
- * Null once the feature is out: what comes after is a release like any other.
+ * Once the feature is out, what comes after is a release like any other: all since the release PR
+ * that last went out was merged, as a hotfix after it ships nothing else from `develop`.
  * @param {string} repo
  * @param {{ number: number, mergedAt: string | null }} spec
  * @returns {{ since: string, issues: Set<number>, problem?: string } | null}
@@ -63,7 +65,7 @@ const riskOf = (issue) =>
 function readFeature(repo, spec) {
   const approvedAt = spec.mergedAt;
   if (!approvedAt) return null;
-  /** @type {{ publishedAt: string | null, isDraft: boolean }[]} */
+  /** @type {{ tagName: string, publishedAt: string | null, isDraft: boolean }[]} */
   const releases = ghJson([
     'release',
     'list',
@@ -72,20 +74,21 @@ function readFeature(repo, spec) {
     '--limit',
     '100',
     '--json',
-    'publishedAt,isDraft',
+    'tagName,publishedAt,isDraft',
   ]);
   const published = releases
-    .flatMap((r) => (r.isDraft || !r.publishedAt ? [] : [r.publishedAt]))
+    .flatMap((r) =>
+      r.isDraft || !r.publishedAt || !SHIPPED_TAG.test(r.tagName) ? [] : [r.publishedAt],
+    )
     .sort();
-  const since = published.filter((at) => at < approvedAt).pop();
-  // A first release ships everything, and has nothing to tell apart.
-  if (!since) return null;
   /** @type {{ createdAt: string, mergedAt: string | null }[]} */
   const releasePrs = ghJson([
     'pr',
     'list',
     '--repo',
     repo,
+    '--base',
+    'main',
     '--label',
     'factory:release',
     '--state',
@@ -95,10 +98,15 @@ function readFeature(repo, spec) {
     '--json',
     'createdAt,mergedAt',
   ]);
-  const out = releasePrs.some(
-    (pr) => pr.createdAt >= approvedAt && published.some((at) => pr.mergedAt && at >= pr.mergedAt),
-  );
-  if (out) return null;
+  const out = releasePrs
+    .flatMap((pr) => (pr.mergedAt && pr.createdAt >= approvedAt ? [pr.mergedAt] : []))
+    .filter((merged) => published.some((at) => at >= merged))
+    .sort()
+    .pop();
+  if (out) return { since: out, issues: new Set() };
+  const since = published.filter((at) => at < approvedAt).pop();
+  // A first release ships everything, and has nothing to tell apart.
+  if (!since) return null;
   try {
     const approval = readApproval(spec.number, repo);
     return approval && { since, issues: new Set(approval.issues) };
@@ -182,6 +190,7 @@ function gather(result, repo, filesPath) {
   return {
     repo,
     version,
+    approvedAt: spec?.mergedAt ?? null,
     previousTag,
     ships,
     ciUrl: result.ciUrl ?? '',
@@ -208,11 +217,13 @@ function gather(result, repo, filesPath) {
  * @param {string} repo
  * @param {string} version
  * @param {string} body
+ * @param {string | null} approvedAt when the spec PR merged
  */
-function publish(repo, version, body) {
+function publish(repo, version, body, approvedAt) {
   const r = ['--repo', repo];
   const title = `Release v${version}`;
-  const open = ghJson([
+  /** @type {{ number: number, url: string, createdAt: string }[]} */
+  let open = ghJson([
     'pr',
     'list',
     ...r,
@@ -223,8 +234,18 @@ function publish(repo, version, body) {
     '--state',
     'open',
     '--json',
-    'number,url',
+    'number,url,createdAt',
   ]);
+  /** @type {string[]} */
+  const warnings = [];
+  // One from before this cycle's spec PR merged counts as an earlier cycle's, so its merge would
+  // never pass Gate 2 for this one.
+  if (approvedAt && open.length && open[0].createdAt < approvedAt) {
+    const old = open[0].number;
+    ghRun(['api', '-X', 'PATCH', `repos/${repo}/pulls/${old}`, '-f', 'state=closed']);
+    warnings.push(`closed release PR #${old}, opened before the spec PR was merged`);
+    open = [];
+  }
   let pr;
   let url;
   const created = open.length === 0;
@@ -267,7 +288,8 @@ function publish(repo, version, body) {
     );
   }
   const warning = ledger(['gate', 'gate2', 'pending', '--pr', String(pr)]);
-  return { pr, url, created, warnings: warning ? [warning] : [] };
+  if (warning) warnings.push(warning);
+  return { pr, url, created, warnings };
 }
 
 /** @param {string[]} argv */
@@ -353,7 +375,9 @@ function main(argv) {
       problems: [],
       out: values.out ?? null,
       ...(values.out ? {} : { body }),
-      ...(values.publish ? publish(repo, input.version, body) : { pr: null, warnings: [] }),
+      ...(values.publish
+        ? publish(repo, input.version, body, input.approvedAt)
+        : { pr: null, warnings: [] }),
     };
     print(out);
     return 0;

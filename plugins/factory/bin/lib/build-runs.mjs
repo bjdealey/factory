@@ -99,6 +99,34 @@ export const readRuns = (repo, pr, cwd) =>
   parseRuns(readComments((args) => ghJson(args, { cwd }), repo, pr));
 
 /**
+ * The highest number any Build run has, in this cycle or an earlier one: the ledger keeps only its
+ * newest runs, and two runs with one id could never be told apart again.
+ * @param {string} repo @param {number} pr this cycle's spec PR @param {string} [cwd]
+ */
+export function lastBuildRun(repo, pr, cwd) {
+  /** @type {{ number: number }[]} */
+  const merged = ghJson(
+    [
+      'pr',
+      'list',
+      '--repo',
+      repo,
+      '--label',
+      'factory:spec',
+      '--state',
+      'merged',
+      '--limit',
+      '100',
+      '--json',
+      'number',
+    ],
+    { cwd },
+  );
+  const prs = [...new Set([pr, ...merged.map(({ number }) => number)])];
+  return Math.max(0, ...prs.flatMap((n) => readRuns(repo, n, cwd).map((r) => runNumber(r.id))));
+}
+
+/**
  * Creates a run's comment, and reads it back: one that doesn't count would spend unseen. Throws
  * when it can't be used. Returns how to take the run back if it doesn't start after all.
  * @param {string} repo @param {number} pr @param {BuildRun} run @param {string} [cwd]

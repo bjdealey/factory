@@ -9,7 +9,7 @@ import { MAX_RUNS, UsageError } from './ledger-core.mjs';
 /** @typedef {import('./ledger-core.mjs').Ledger} Ledger */
 /** @typedef {import('./ledger-core.mjs').Stage} Stage */
 /** @typedef {import('./ledger-core.mjs').Gate} Gate */
-/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', createdAt: string, mergedAt: string | null, isDraft?: boolean }} GhPr */
+/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', createdAt: string, mergedAt: string | null, isDraft?: boolean, baseRefName?: string }} GhPr */
 /** @typedef {{ number: number, state: 'OPEN' | 'CLOSED', labels: { name: string }[], closedByPullRequestsReferences?: { number: number }[] }} GhIssue */
 /** @typedef {{ tagName: string, isLatest: boolean, isDraft: boolean, publishedAt: string | null }} GhRelease */
 /**
@@ -21,6 +21,8 @@ import { MAX_RUNS, UsageError } from './ledger-core.mjs';
  * }} GitHubState
  */
 
+/** A release that release.yml published. Another tag, or a prerelease, says nothing about Gate 2. */
+export const SHIPPED_TAG = /^v\d+\.\d+\.\d+$/;
 const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 /**
@@ -30,6 +32,7 @@ const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
  * @returns {GitHubState}
  */
 export function fetchGitHubState(gh, approvalOf) {
+  // Only a merge into main passes a gate: Claude may merge into develop.
   const prs = (/** @type {string} */ label) =>
     gh([
       'pr',
@@ -41,8 +44,8 @@ export function fetchGitHubState(gh, approvalOf) {
       '--limit',
       '100',
       '--json',
-      'number,state,createdAt,mergedAt,isDraft',
-    ]);
+      'number,state,createdAt,mergedAt,isDraft,baseRefName',
+    ]).filter((/** @type {GhPr} */ pr) => pr.baseRefName === 'main');
   const repo = gh(['repo', 'view', '--json', 'nameWithOwner,name']);
   /** @type {GhPr[]} */
   const specPrs = prs('factory:spec');
@@ -151,12 +154,28 @@ export function rebuildLedger(github, previous, { platforms, now }) {
     blocked: null,
     updatedAt: now,
   };
-  if (previous?.blocked) {
+  if (previous?.blocked && !putRight(previous.blocked, stage, github.releases)) {
     ledger.blocked = { ...previous.blocked, resumeStage: stage };
     ledger.stage = 'blocked';
   }
   return ledger;
 }
+
+/**
+ * Whether a block on a failed release is over, because one has been published since.
+ * @param {NonNullable<Ledger['blocked']>} blocked @param {Stage} stage @param {GhRelease[]} releases
+ */
+const putRight = (blocked, stage, releases) =>
+  ['released', 'operate'].includes(stage) &&
+  ['gate2', 'released'].includes(blocked.resumeStage) &&
+  publishedSince(releases, blocked.since);
+
+/** @param {GhRelease[]} releases @param {string | null} since */
+const publishedSince = (releases, since) =>
+  releases.some(
+    (r) =>
+      !r.isDraft && SHIPPED_TAG.test(r.tagName) && since && r.publishedAt && r.publishedAt >= since,
+  );
 
 /**
  * Where the pipeline is, from the current spec PR, its cycle's release PR and the task issues.
@@ -171,13 +190,7 @@ export function rebuildLedger(github, previous, { platforms, now }) {
 function deriveStage(spec, release, issues, { built, approved, releases }) {
   if (!spec) return 'define';
   if (spec.state === 'OPEN') return 'gate1';
-  if (release) {
-    const since = release.mergedAt;
-    const published = releases.some(
-      (r) => !r.isDraft && since && r.publishedAt && r.publishedAt >= since,
-    );
-    return published ? 'released' : 'gate2';
-  }
+  if (release) return publishedSince(releases, release.mergedAt) ? 'released' : 'gate2';
   const planned = issues.filter((issue) => issue.state === 'planned');
   const toReady =
     approved === 'unusable' ||

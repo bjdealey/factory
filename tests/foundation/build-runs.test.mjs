@@ -2,6 +2,7 @@
 // Build's runs on the spec PR: written by the ledger, read back by rebuild, and what a run that
 // was cut off is charged (spec R5.4).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,26 @@ const recorded = (
 ) => comment(n, runComment({ id: `build-${n}`, issues, limit, used }));
 
 describe('recording a Build run', () => {
+  test('its number is new in every cycle, also when the ledger has dropped the old runs', () => {
+    const dir = makeFactoryDir();
+    const stub = join(dir, 'gh.mjs');
+    const old = JSON.stringify([recorded(4, [5], 9)]);
+    // The spec PRs are #3, whose run was build-4, and #20, which has none yet.
+    writeFileSync(
+      stub,
+      `const [a, b] = process.argv.slice(2);
+      const out = a === 'pr' ? '[{"number":3},{"number":20}]' : b.includes('/3/') ? ${JSON.stringify(old)} : '[]';
+      process.stdout.write(out);`,
+    );
+    const lib = new URL('../../plugins/factory/bin/lib/build-runs.mjs', import.meta.url).href;
+    const code = `import { lastBuildRun } from '${lib}'; console.log(lastBuildRun('octo/demo', 20));`;
+    const out = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      encoding: 'utf8',
+      env: { ...process.env, FACTORY_GH_BIN: stub, FACTORY_GH_REST: '0' },
+    });
+    assert.equal(out.stdout.trim(), '4', out.stderr);
+  });
+
   test('its start makes one comment on the spec PR, and its end edits that one', () => {
     const p = product();
     p.save([comment(1, 'Looks good.')]);

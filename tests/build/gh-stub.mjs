@@ -90,6 +90,11 @@ if (is('issue', 'view')) {
         labels: i.labels.map((/** @type {string} */ name) => ({ name })),
       })),
   );
+} else if (is('api', '-X') && args[2] === 'PATCH' && args.includes('state=closed')) {
+  const closed = state.prs.find((p) => args[3] === `repos/o/r/pulls/${p.number}`);
+  if (!closed) fail('gh: Not Found (HTTP 404)');
+  closed.state = 'CLOSED';
+  save();
 } else if (is('api')) {
   if (!state.api || !(args[1] in state.api)) fail('gh: Not Found (HTTP 404)');
   print(state.api?.[args[1]]);
