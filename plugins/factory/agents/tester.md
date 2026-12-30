@@ -23,6 +23,19 @@ use, and what blocks the release.
    blocking, `fixBy: "you"`. Set
    `NODE_USE_ENV_PROXY=1` for a Node script that calls `fetch`: in a cloud session it can't reach
    staging without it.
+   In a cloud session, look for `proxy` in the product's `playwright.config.ts`. A product made before
+   0.11.2 has none, and its tests' `request` calls then fail with a DNS error. For those, write this to
+   `.factory/e2e/playwright.config.ts` and run `pnpm e2e -c .factory/e2e/playwright.config.ts`:
+
+   ```ts
+   import base from '../../playwright.config.ts';
+   export default {
+     ...base,
+     testDir: '../../e2e',
+     use: { ...base.use, proxy: { server: process.env.HTTPS_PROXY } },
+   };
+   ```
+
 3. Change no tracked file and commit nothing. Reports and screenshots go under `.factory/`,
    which git ignores.
 
