@@ -96,6 +96,12 @@ describe('build-plan assess', () => {
     assert.deepEqual(result.waves, [[2], [3]]);
   });
 
+  it('reads the area mobile back from its label', () => {
+    const issues = [task(2, ['factory:ready', 'risk:high', 'area:mobile', 'area:shared'])];
+    const args = assess(facts({ issues }), OPTIONS).args;
+    assert.deepEqual(args?.issues[0].areas, ['mobile', 'shared']);
+  });
+
   it("doesn't send the owner to change protection it couldn't read", () => {
     const protection = { ok: false, unread: true, detail: "GitHub couldn't be read" };
     const { checks } = assess(facts({ protection }), OPTIONS);

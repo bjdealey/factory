@@ -291,6 +291,15 @@ describe('add-operate.mjs', () => {
     });
   });
 
+  it("refuses settings that can't be used, in one line", () => {
+    inProduct((dir) => {
+      writeFileSync(join(dir, '.factory', 'product.json'), '{');
+      const out = spawnSync(process.execPath, [BIN, '--dir', dir], { encoding: 'utf8' });
+      assert.equal(out.status, 1);
+      assert.match(out.stderr, /^add-operate: \.factory\/product\.json can't be read: .*\n$/);
+    });
+  });
+
   it('refuses a folder that is not a product repo', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-add-operate-'));
     try {

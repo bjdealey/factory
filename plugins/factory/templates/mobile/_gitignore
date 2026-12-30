@@ -1,0 +1,47 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Secrets: only the example file is committed
+.env*
+!.env.example
+# Signing and store keys: they live at Expo
+*.p8
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+credentials*.json
+*service-account*.json
+*service_account*.json
+
+# Claude: personal settings stay local, and Build's agents work in worktrees here. Untracked, those
+# would make the quality gate check the main checkout, and eslint lint every worktree (CP6).
+.claude/settings.local.json
+.claude/worktrees/
+
+# Factory: the ledger, logs and run records stay local; the hooks and Operate files are committed
+.factory/*
+!.factory/hooks/
+!.factory/operate/
+# So are the product's settings, and what its protection is
+!.factory/product.json
+!.factory/protection/
+
+# Expo makes these from app.config.ts
+apps/mobile/android/
+apps/mobile/ios/
+.expo/
+expo-env.d.ts
+
+# What the preview's flows leave: screenshots and Maestro's own logs
+apps/mobile/preview/

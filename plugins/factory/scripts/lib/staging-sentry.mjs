@@ -41,6 +41,36 @@ const line = (text) =>
     .trim()
     .slice(0, 300);
 
+const CONFIG = 'sentry.config.json';
+const SET_DSN = `put the Sentry project's DSN in ${CONFIG}, in a PR into develop`;
+
+/** Whether develop names the Sentry project that errors go to. @param {Options['git']} git */
+function hasDsn(git) {
+  if (!hasFile(git, 'origin/develop', CONFIG)) return false;
+  try {
+    const dsn = JSON.parse(git(['show', `origin/develop:${CONFIG}`]))?.dsn;
+    return typeof dsn === 'string' && dsn.startsWith('https://');
+  } catch {
+    // Not JSON: no DSN to read.
+    return false;
+  }
+}
+
+/**
+ * Checks Sentry for a mobile product. Its preview has no DSN, so no test error can be sent from it:
+ * this never blocks, and always says so in the release PR.
+ * @param {Pick<Options, 'git'>} options
+ * @returns {SentryCheck}
+ */
+export function checkMobileSentry({ git }) {
+  const untested =
+    "no test error was sent from the app, so nothing shows that Sentry gets the app's errors";
+  const detail = hasDsn(git)
+    ? `it has a DSN, but ${untested}`
+    : `there is no DSN, so the app reports no errors, and ${untested}. To set it up, ${SET_DSN}`;
+  return { ok: true, detail: `Sentry: ${detail}`, fix: '', warning: `sentry: ${detail}` };
+}
+
 /**
  * What Sentry's setup lacks, each with how to set it. Reads names, never a secret's value. In a
  * cloud session the names can't be read (`unread`), and then only the live run can tell.
@@ -49,19 +79,7 @@ const line = (text) =>
 function missingSetup({ repo, git }) {
   /** @type {string[]} */
   const missing = [];
-  const file = 'sentry.config.json';
-  const config = hasFile(git, 'origin/develop', file)
-    ? git(['show', `origin/develop:${file}`])
-    : '{}';
-  let dsn;
-  try {
-    dsn = JSON.parse(config)?.dsn;
-  } catch {
-    // Not JSON: no DSN to read.
-  }
-  if (typeof dsn !== 'string' || !dsn.startsWith('https://')) {
-    missing.push(`the DSN: put the Sentry project's DSN in ${file}, in a PR into develop`);
-  }
+  if (!hasDsn(git)) missing.push(`the DSN: ${SET_DSN}`);
   let unread = false;
   /** Whether the repo has it, or can't say. @param {string} kind @param {string[]} wanted */
   const lacks = (kind, wanted) => {

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Runs the factory's Verify stage on a product repo - six checks against the staging deployment of develop, a fix loop back through Build for anything blocking, then one release PR into main whose body is the release dossier - and waits for Gate 2, then watches the release read-only. Never asks anything. Use when Build hands off, when /factory:resume says verify or gate2, or to refresh the release PR.
+description: Runs the factory's Verify stage on a product repo - six checks against the staging deployment of develop, or a mobile app's preview run, a fix loop back through Build for anything blocking, then one release PR into main whose body is the release dossier - and waits for Gate 2, then watches the release read-only. Never asks anything. Use when Build hands off, when /factory:resume says verify or gate2, or to refresh the release PR.
 allowed-tools: Read, Write, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git status:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -21,7 +21,8 @@ These steps are the whole skill: don't invoke it again or search for its files. 
   repo. Don't judge that yourself: step 1's script checks it first. If its `guard` check failed,
   tell the user to open a new Claude Code session in the product folder and run
   `/factory:verify` there, and stop.
-- **Test the real staging deployment of `develop` HEAD**, never a local build.
+- **Test the real staging deployment of `develop` HEAD**, never a local build. A mobile product has no
+  staging: its evidence is the run of `mobile-preview.yml` on `develop` HEAD, which GitHub makes.
 - **Never merge into `main`**, never run or re-run `release.yml`, and never open the release PR
   while a blocking finding stands. The only merge here is the version bump into `develop`, which
   you make in step 4 with `merge-bump.mjs`, never by hand or through an agent.
@@ -36,8 +37,9 @@ These steps are the whole skill: don't invoke it again or search for its files. 
 Run this **in the background** and wait for it to finish. It waits up to 30 minutes for ci on
 `develop` and 15 for staging to run it. For a web product it then checks Sentry: that it's set up,
 and, with the product's own `staging-sentry.yml`, that an error on staging reaches it (up to 15
-minutes more). Give the command a time limit of 75 minutes (`timeout: 4500000`): the default can
-stop it halfway.
+minutes more). For a mobile product it waits instead for ci and the app's preview run together, up to
+110 minutes, and only reads whether Sentry is set up. Give the command the longest time limit, 120
+minutes (`timeout: 7200000`): the default can stop it halfway.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/verify-plan.mjs"
@@ -65,7 +67,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" run-start verify
 
 The second prints the run id. Call the **Workflow** tool with `name: "factory:verify-workflow"`
 and `args` set to step 1's `args` object (a JSON **object**, never a string). Tell the user in
-one line which checks run against which staging URL, and that `/workflows` shows progress. End
+one line which checks run against which staging URL (for a mobile product, `args.preview.url`), and that `/workflows` shows progress. End
 your turn: you're woken when it finishes. Don't poll it.
 
 ## 3. When the workflow finishes
@@ -110,7 +112,8 @@ updates the open one) labelled `factory:release`, and records `gate gate2 pendin
 the stage to `gate2`. Exit 1 lists `problems`: `ledger block "release PR not opened: <first
 problem>"`, report them, and stop. Otherwise tell the user, in three lines: the PR link, the
 version, and **"Merging it is Gate 2: it deploys to production. Nothing else is needed from
-you."** Then step 5.
+you."** For a mobile product say instead that merging sends it to testers, and what the PR lists as still needed in
+the stores. Then step 5.
 
 ## 5. Wait for Gate 2
 
@@ -161,8 +164,8 @@ It records `gate gate2 passed` and the outcome in the ledger itself:
 
 | `outcome`               | What it recorded, and what you say                                                                                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live.                                                                                                                                    |
-| `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`). |
+| `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live or, for a mobile product, that the stores took it for testers and Apple can still hold it.                                                                                                                                    |
+| `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`; for a mobile product, "Re-run failed jobs" on the run). |
 | `timeout`               | Nothing. Say `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
 
 ## Resuming

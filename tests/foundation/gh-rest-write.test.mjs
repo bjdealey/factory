@@ -197,6 +197,21 @@ describe('pull requests', () => {
 });
 
 describe('issues and workflows', () => {
+  test('label create makes one, and with --force updates one that exists', () => {
+    const args = ['label', 'create', 'area:web', '--color', 'BFD4F2', '--description', 'apps/web'];
+    const made = cloud({ 'POST /labels': {} });
+    assert.equal(ghRun([...args, '--force', ...REPO], { env: made.env }), '');
+    const sent = { color: 'BFD4F2', description: 'apps/web' };
+    assert.deepEqual(made.writes(), [['POST /labels', { name: 'area:web', ...sent }]]);
+    const there = { 'POST /labels': REFUSED, 'PATCH /labels/area%3Aweb': {} };
+    const again = cloud(there);
+    ghRun([...args, '--force', ...REPO], { env: again.env });
+    assert.deepEqual(again.writes().at(-1), ['PATCH /labels/area%3Aweb', sent]);
+    const plain = cloud(there);
+    assert.throws(() => ghRun([...args, ...REPO], { env: plain.env }), /failed/);
+    assert.equal(plain.writes().length, 1);
+  });
+
   test('issue create sends its labels with it, and notices when GitHub drops them', () => {
     const args = ['issue', 'create', ...REPO, '--title', 'T', '--body', 'B', '--label', 'web'];
     const made = cloud({ ...LABELS, 'POST /issues': issue });
@@ -318,7 +333,7 @@ describe('the rest of scripts/ in a cloud session', () => {
   });
 
   test('every GitHub command in scripts/ has a cloud form, with its flags and fields', () => {
-    const NEEDS_COMPUTER = ['new-repo.mjs: repo create', 'new-repo.mjs: label create'];
+    const NEEDS_COMPUTER = ['new-repo.mjs: repo create'];
     // Commands built elsewhere than in the call: what they are, checked by hand.
     /** @type {Record<string, string[][]>} */
     const BUILT = {

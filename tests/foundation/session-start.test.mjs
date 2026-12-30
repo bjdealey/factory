@@ -134,6 +134,22 @@ describe('next action', () => {
     assert.equal(nextAction(fixture('blocked')).url, 'https://github.com/octo/demo/issues/7');
   });
 
+  test("an app's texts speak of the preview and testers, a site's of staging and production", () => {
+    /** @param {string} state @param {object} [change] */
+    const text = (state, change) => nextAction({ ...fixture(state), ...change }).text;
+    const app = { platforms: ['mobile'] };
+    for (const [state, change, site, mobile] of /** @type {[string, object, RegExp, RegExp][]} */ ([
+      ['mid-build', { stage: 'verify' }, /on staging/, /by its preview run/],
+      ['gate2-pending', {}, /to ship to production\.$/, /to send it to testers\.$/],
+      ['released', {}, /^Released v[\d.]+\. /, /^Released v[\d.]+ to testers\. /],
+    ])) {
+      assert.match(text(state, change), site);
+      assert.match(text(state, { ...change, ...app }), mobile);
+      assert.doesNotMatch(text(state, { ...change, ...app }), /staging|production/);
+    }
+    assert.match(sessionSummary({ ...fixture('gate2-pending'), ...app }).join('\n'), /to testers/);
+  });
+
   test('the summary shows the block reason and issue counts', () => {
     const lines = sessionSummary(fixture('blocked'));
     assert.match(lines.join('\n'), /Blocked since 2026-12-16 \(issue #7\)\./);

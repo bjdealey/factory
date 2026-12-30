@@ -18,7 +18,7 @@
       "properties": {
         "runner": { "const": "agent" },
         "run": { "$ref": "#/$defs/argv" },
-        "waitMinutes": { "type": "integer", "minimum": 1, "maximum": 60 }
+        "waitMinutes": { "type": "integer", "minimum": 1, "maximum": 100 }
       }
     },
     "release": {
@@ -35,23 +35,27 @@
       }
     },
     "smoke": {
-      "description": "Run by the release job after each deploy; an agent may run it against staging. Prints a smokeResult.",
+      "description": "Run by the release job after each deploy; an agent may run it against staging. Prints a smokeResult. With the runner `preview`, the preview run is the smoke test, and it prints a previewResult.",
       "type": "object",
       "required": ["runner", "run"],
       "additionalProperties": false,
       "properties": {
-        "runner": { "const": "release-job-or-agent" },
+        "runner": { "enum": ["release-job-or-agent", "preview"] },
         "run": { "$ref": "#/$defs/argv" }
       }
     },
     "rollback": {
-      "description": "Automatic in the release job when smoke fails; otherwise yours to run (the guard blocks Claude).",
+      "description": "Automatic in the release job when smoke fails; otherwise yours to run (the guard blocks Claude). Null where there is none: a store can't take a build back.",
       "type": "object",
       "required": ["automatic", "manual", "who"],
       "additionalProperties": false,
       "properties": {
-        "automatic": { "type": "string", "minLength": 1 },
-        "manual": { "$ref": "#/$defs/argv" },
+        "automatic": { "type": ["string", "null"], "minLength": 1 },
+        "manual": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "who": { "const": "you" }
       }
     }
@@ -66,7 +70,7 @@
       "type": "object",
       "required": ["kind", "url", "sha", "ready"],
       "properties": {
-        "kind": { "const": "url" },
+        "kind": { "enum": ["url", "run"] },
         "url": { "type": "string", "pattern": "^https?://" },
         "sha": { "type": "string" },
         "ready": { "type": "boolean" },

@@ -23,7 +23,7 @@
           "fix": { "type": "string", "minLength": 1, "maxLength": 500 },
           "fixBy": { "type": "string", "enum": ["build", "you"] },
           "risk": { "type": "string", "enum": ["low", "medium", "high"] },
-          "area": { "type": "string", "enum": ["web", "api", "shared"] },
+          "area": { "type": "string", "enum": ["web", "api", "mobile", "shared"] },
           "verify": { "type": "string", "maxLength": 300 },
           "files": { "type": "array", "maxItems": 5, "items": { "type": "string" } }
         }

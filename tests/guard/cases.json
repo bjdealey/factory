@@ -1105,6 +1105,820 @@
       "tool": "Bash",
       "input": { "command": "eas deploy" }
     },
+    {
+      "id": "D6-14",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx testflight"
+      }
+    },
+    {
+      "id": "D6-15",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx --yes testflight@latest"
+      }
+    },
+    {
+      "id": "D6-16",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx -p testflight testflight --platform ios"
+      }
+    },
+    {
+      "id": "D6-17",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm dlx testflight"
+      }
+    },
+    {
+      "id": "D6-18",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm testflight"
+      }
+    },
+    {
+      "id": "D6-19",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn dlx testflight"
+      }
+    },
+    {
+      "id": "D6-20",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "./node_modules/.bin/testflight"
+      }
+    },
+    {
+      "id": "D6-21",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bash -c \"npx testflight\""
+      }
+    },
+    {
+      "id": "D6-22",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow:run release.yml"
+      }
+    },
+    {
+      "id": "D6-23",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx eas-cli@latest workflow:run .eas/workflows/submit.yml --non-interactive"
+      }
+    },
+    {
+      "id": "D6-24",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm exec eas workflow:run submit.yml"
+      }
+    },
+    {
+      "id": "D6-25",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "./node_modules/.bin/eas workflow:run submit.yml"
+      }
+    },
+    {
+      "id": "D6-26",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow run submit.yml"
+      }
+    },
+    {
+      "id": "D6-27",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane pilot upload"
+      }
+    },
+    {
+      "id": "D6-28",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane deliver"
+      }
+    },
+    {
+      "id": "D6-29",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane supply --track internal"
+      }
+    },
+    {
+      "id": "D6-30",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane run upload_to_testflight"
+      }
+    },
+    {
+      "id": "D6-31",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane run upload_to_play_store track:internal"
+      }
+    },
+    {
+      "id": "D6-32",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane ios release"
+      }
+    },
+    {
+      "id": "D6-33",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane beta"
+      }
+    },
+    {
+      "id": "D6-34",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane _2.219.0_ beta"
+      }
+    },
+    {
+      "id": "D6-35",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane android deploy --env prod"
+      }
+    },
+    {
+      "id": "D6-36",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cd ios && bundle exec fastlane beta"
+      }
+    },
+    {
+      "id": "D6-37",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bundle _2.4.1_ exec fastlane release"
+      }
+    },
+    {
+      "id": "D6-38",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bundle exec --gemfile ios/Gemfile fastlane release"
+      }
+    },
+    {
+      "id": "D6-39",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gem exec fastlane release"
+      }
+    },
+    {
+      "id": "D6-40",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gem exec -g fastlane:2.219.0 fastlane release"
+      }
+    },
+    {
+      "id": "D6-41",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "/usr/local/bin/fastlane release"
+      }
+    },
+    {
+      "id": "D6-42",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx fastlane upload_to_app_store"
+      }
+    },
+    {
+      "id": "D6-43",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane \"$LANE\""
+      }
+    },
+    {
+      "id": "D6-44",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo beta | xargs fastlane"
+      }
+    },
+    {
+      "id": "D6-45",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "$CMD testflight"
+      },
+      "note": "mentions a store tool and can't be followed"
+    },
+    {
+      "id": "D6-46",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat steps.sh | bash # fastlane beta"
+      },
+      "note": "mentions a store tool and can't be followed"
+    },
+    {
+      "id": "D6-47",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eval \"$(cat x) testflight\""
+      },
+      "note": "mentions a store tool and can't be followed"
+    },
+    {
+      "id": "D6-48",
+      "rule": "fail-closed",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eas \"$SUB\" submit.yml"
+      },
+      "note": "mentions a store tool and can't be followed"
+    },
+    {
+      "id": "D6-49",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow:validate build.yml"
+      }
+    },
+    {
+      "id": "D6-50",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow:list"
+      }
+    },
+    {
+      "id": "D6-51",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane --version"
+      }
+    },
+    {
+      "id": "D6-52",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane lanes"
+      }
+    },
+    {
+      "id": "D6-53",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane action upload_to_testflight"
+      }
+    },
+    {
+      "id": "D6-54",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane scan --scheme App"
+      }
+    },
+    {
+      "id": "D6-55",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bundle exec fastlane run build_app"
+      }
+    },
+    {
+      "id": "D6-56",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bundle exec rspec"
+      }
+    },
+    {
+      "id": "D6-57",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bundle install"
+      }
+    },
+    {
+      "id": "D6-58",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "gem install fastlane"
+      }
+    },
+    {
+      "id": "D6-59",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rn fastlane docs"
+      }
+    },
+    {
+      "id": "D6-60",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "cat ios/fastlane/Fastfile"
+      }
+    },
+    {
+      "id": "D6-61",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "git commit -m \"docs: how testers use testflight\""
+      }
+    },
+    {
+      "id": "D6-62",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "npm view testflight version"
+      }
+    },
+    {
+      "id": "D6-63",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "gem exec fastlane:2.219.0 release"
+      }
+    },
+    {
+      "id": "D6-64",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bundler exec fastlane beta"
+      }
+    },
+    {
+      "id": "D6-65",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx -w mobile testflight"
+      }
+    },
+    {
+      "id": "D6-66",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx --workspace mobile eas submit -p ios"
+      }
+    },
+    {
+      "id": "D6-67",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx --prefix apps/mobile eas-cli workflow:run submit.yml"
+      }
+    },
+    {
+      "id": "D6-68",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npx --registry https://registry.npmjs.org testflight"
+      }
+    },
+    {
+      "id": "D6-69",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "npm exec --prefix apps/mobile testflight"
+      }
+    },
+    {
+      "id": "D6-70",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm exec --filter mobile testflight"
+      }
+    },
+    {
+      "id": "D6-71",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm exec -C apps/mobile testflight"
+      }
+    },
+    {
+      "id": "D6-72",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm exec -w testflight"
+      }
+    },
+    {
+      "id": "D6-73",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run testflight"
+      }
+    },
+    {
+      "id": "D6-74",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run testflight"
+      }
+    },
+    {
+      "id": "D6-75",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bun testflight"
+      }
+    },
+    {
+      "id": "D6-76",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm run testflight"
+      }
+    },
+    {
+      "id": "D6-77",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "rbenv exec fastlane beta"
+      }
+    },
+    {
+      "id": "D6-78",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "mise exec ruby@3.3 -- fastlane beta"
+      }
+    },
+    {
+      "id": "D6-79",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo workflow:run | xargs eas"
+      }
+    },
+    {
+      "id": "D6-80",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo submit | xargs eas"
+      }
+    },
+    {
+      "id": "D6-81",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane --env scan beta"
+      }
+    },
+    {
+      "id": "D6-82",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane ios build_app"
+      }
+    },
+    {
+      "id": "D6-83",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane --env staging lanes"
+      }
+    },
+    {
+      "id": "D6-84",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane pilot --help"
+      }
+    },
+    {
+      "id": "D6-85",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow list"
+      }
+    },
+    {
+      "id": "D6-86",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "npx -w mobile expo-doctor"
+      }
+    },
+    {
+      "id": "D6-87",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run test"
+      }
+    },
+    {
+      "id": "D6-88",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run build"
+      }
+    },
+    {
+      "id": "D6-89",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "rbenv exec ruby -v"
+      }
+    },
+    {
+      "id": "D6-90",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "python tool.py --service-account x"
+      }
+    },
+    {
+      "id": "D6-91",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane beta --env --help"
+      }
+    },
+    {
+      "id": "D6-92",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane pilot upload -- --help"
+      }
+    },
+    {
+      "id": "D6-93",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run --bun eas submit"
+      }
+    },
+    {
+      "id": "D6-94",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run --silent fastlane beta"
+      }
+    },
+    {
+      "id": "D6-95",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run -T eas submit"
+      }
+    },
+    {
+      "id": "D6-96",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm run --silent eas submit"
+      }
+    },
+    {
+      "id": "D6-97",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "mise x -c \"eas submit\""
+      }
+    },
+    {
+      "id": "D6-98",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "mise exec ruby@3 --command \"eas submit\""
+      }
+    },
+    {
+      "id": "D6-99",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow --ref main run x.yml"
+      }
+    },
+    {
+      "id": "D6-100",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo --help | xargs fastlane beta"
+      }
+    },
+    {
+      "id": "D6-101",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane beta --help"
+      }
+    },
+    {
+      "id": "D6-102",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run --silent build"
+      }
+    },
+    {
+      "id": "D6-103",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "mise exec node@22 -- node -v"
+      }
+    },
 
     {
       "id": "D7-01",
@@ -3010,6 +3824,223 @@
       "tool": "PowerShell",
       "input": {
         "command": "Get-Content me\\.railway\\.app\\.`.\\config.json"
+      }
+    },
+    {
+      "id": "D8-79",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": {
+        "file_path": "ios/App.mobileprovision"
+      }
+    },
+    {
+      "id": "D8-80",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": {
+        "file_path": "{repo}/Google-Service-Account.JSON"
+      }
+    },
+    {
+      "id": "D8-81",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": {
+        "file_path": "play_service_account_key.json"
+      }
+    },
+    {
+      "id": "D8-82",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat service-account.json"
+      }
+    },
+    {
+      "id": "D8-83",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cp ~/Downloads/play-service-account-1.json apps/mobile/"
+      }
+    },
+    {
+      "id": "D8-84",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "git add profiles/Store.mobileprovision"
+      }
+    },
+    {
+      "id": "D8-85",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "git add -f my_service_account.json"
+      }
+    },
+    {
+      "id": "D8-86",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "node -e \"require('fs').readFileSync('service_account.json')\""
+      }
+    },
+    {
+      "id": "D8-87",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "PowerShell",
+      "input": {
+        "command": "Get-Content .\\keys\\SERVICE-ACCOUNT.json"
+      }
+    },
+    {
+      "id": "D8-88",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Read",
+      "input": {
+        "file_path": "apps/mobile/package.json"
+      }
+    },
+    {
+      "id": "D8-89",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Read",
+      "input": {
+        "file_path": "accounts.json"
+      }
+    },
+    {
+      "id": "D8-90",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Read",
+      "input": {
+        "file_path": "docs/service-account.md"
+      }
+    },
+    {
+      "id": "D8-91",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "cat src/service/account.json"
+      }
+    },
+    {
+      "id": "D8-92",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "git add google-services.json"
+      }
+    },
+    {
+      "id": "D8-93",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": {
+        "file_path": "{repo}/App Store.mobileprovision"
+      }
+    },
+    {
+      "id": "D8-94",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Read",
+      "input": {
+        "file_path": "My service-account.json"
+      }
+    },
+    {
+      "id": "D8-95",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Grep",
+      "input": {
+        "pattern": "x",
+        "path": "certs/App Store.p8"
+      }
+    },
+    {
+      "id": "D8-96",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cp \"App Store.mobileprovision\" /tmp"
+      }
+    },
+    {
+      "id": "D8-97",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "git add \"App Store.mobileprovision\""
+      }
+    },
+    {
+      "id": "D8-98",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat < \"my service-account.json\""
+      }
+    },
+    {
+      "id": "D8-99",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "git commit -m \"ignore service-account.json\""
+      }
+    },
+    {
+      "id": "D8-100",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "grep -rn \"reads the service-account.json\" docs"
+      }
+    },
+    {
+      "id": "D8-101",
+      "rule": "D8",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "git add \"docs/App Store.md\""
+      }
+    },
+    {
+      "id": "D8-102",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat keys/service-account*"
       }
     }
   ]

@@ -5,6 +5,7 @@
 // plugin-ci `templates` job does.
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -71,6 +72,65 @@ describe('templateValues', () => {
   });
 });
 
+describe("a web product, against 0.11.3's", () => {
+  // The digests are of what 0.11.3 rendered with these values. Only the files that the spec's success
+  // criterion 7 names may differ, so that a mobile change can't reach a web product unseen.
+  it('renders the same files, byte for byte', () => {
+    const values = templateValues({ name: 'demo-app', owner: 'acme', factoryRepo: 'acme/factory' });
+    const plan = planRender(
+      [COMMON, WEB, OPERATE],
+      join(tmpdir(), 'factory-nonexistent-dir'),
+      values,
+    );
+    const before = JSON.parse(
+      readFileSync(new URL('../fixtures/web-render-0.11.3.json', import.meta.url), 'utf8'),
+    );
+    // The lines that criterion 7 lets each of these files gain. Without them, it's the old file.
+    /** @type {Record<string, string[]>} */
+    const gained = {
+      '.gitignore': [
+        "# So are the product's settings, and what its protection is",
+        '!.factory/product.json',
+        '!.factory/protection/',
+      ],
+      'eslint.config.mjs': [
+        "import { existsSync, readFileSync } from 'node:fs';",
+        [
+          '// Code from before the factory was added, which .factory/product.json lists. A path there is a name, not a pattern.',
+          "const settings = new URL('.factory/product.json', import.meta.url);",
+          '/** @type {string[]} */',
+          'const existing =',
+          "  (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];",
+          'const before = existing.map(',
+          "  (path) => path.replace(/[\\\\?*[\\]{}()!+@#]/g, '\\\\$&') + (path.endsWith('/') ? '**' : ''),",
+          ');',
+          '',
+        ].join('\n'),
+        '      ...before,',
+      ],
+      'labels.json': [
+        '  { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },',
+      ],
+    };
+    /** @type {Record<string, string>} */
+    const now = {};
+    const added = ['factory-main.json', 'factory-develop.json'].map(
+      (f) => `.factory/protection/${f}`,
+    );
+    for (const file of added) assert.ok(plan.has(file), file);
+    for (const [file, contents] of plan) {
+      if (added.includes(file)) continue;
+      let old = contents;
+      for (const line of gained[file] ?? []) {
+        assert.equal(String(old).split(`${line}\n`).length, 2, `${file} has it once: ${line}`);
+        old = String(old).replace(`${line}\n`, '');
+      }
+      now[file] = createHash('sha256').update(old).digest('hex');
+    }
+    assert.deepEqual(now, before);
+  });
+});
+
 describe('templates/common', () => {
   const plan = planRender([COMMON], join(tmpdir(), 'factory-nonexistent-dir'), VALUES);
   /** @param {string} file */
@@ -104,15 +164,13 @@ describe('templates/common', () => {
     assert.match(text('CLAUDE.md'), /^# Screen Compiler/);
   });
 
-  it('commits the hooks and Operate files, and nothing else under .factory', () => {
+  it('commits the hooks, Operate files, settings and protection, and nothing else under .factory', () => {
     const ignore = text('.gitignore').split('\n');
-    for (const line of [
-      '.factory/*',
-      '!.factory/hooks/',
-      '!.factory/operate/',
-      '.env*',
-      '!.env.example',
-    ]) {
+    assert.deepEqual(
+      ignore.filter((line) => line.startsWith('!.factory')),
+      ['hooks/', 'operate/', 'product.json', 'protection/'].map((f) => `!.factory/${f}`),
+    );
+    for (const line of ['.factory/*', '.env*', '!.env.example']) {
       assert.ok(ignore.includes(line), line);
     }
   });

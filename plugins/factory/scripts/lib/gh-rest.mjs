@@ -39,7 +39,7 @@ export function usesRest(env) {
 // These already use REST, or work through the proxy as they are.
 const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'pr diff']);
 // bootstrap makes new products from the owner's computer.
-const NEEDS_COMPUTER = new Set(['repo create', 'label create']);
+const NEEDS_COMPUTER = new Set(['repo create']);
 
 /**
  * What `gh <args>` prints, from REST.
@@ -200,6 +200,15 @@ function repoOf(options, words, { cwd, env }) {
     if (repo) return repo;
     throw new GitHubUnavailableError(`"${given}" isn't a GitHub repo: expected owner/name`);
   }
+  return originRepo(cwd, env);
+}
+
+/**
+ * The GitHub repo (owner/name) that `origin` is. gh itself may take another remote, such as `upstream`.
+ * @param {string | undefined} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function originRepo(cwd, env) {
   let url;
   try {
     url = execFileSync('git', ['remote', 'get-url', 'origin'], {
@@ -876,6 +885,25 @@ const WRITES = {
         if (get(`${base}/pulls/${number}`).draft === draft) return '';
       }
       throw new GitHubUnavailableError(`\`gh ${name}\` didn't make PR #${number} ${want}: ${why}`);
+    },
+  },
+  'label create': {
+    words: 1,
+    flags: ['color', 'description'],
+    switches: ['force'],
+    text: ({ send, base, words, options, name }) => {
+      const label = words[0];
+      const color = options.color?.at(-1)?.replace(/^#/, '');
+      const description = options.description?.at(-1);
+      if (!label || !color) throw unsupported(`\`gh ${name}\` without a name and a --color`);
+      try {
+        send('POST', `${base}/labels`, { name: label, color, description });
+      } catch (err) {
+        // 422 is also what a colour that isn't one gets, and then the update fails too.
+        if (!options.force || !failedWith(err, 422)) throw err;
+        send('PATCH', `${base}/labels/${encodeURIComponent(label)}`, { color, description });
+      }
+      return '';
     },
   },
   'issue create': {

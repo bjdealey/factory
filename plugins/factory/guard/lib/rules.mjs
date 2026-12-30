@@ -78,6 +78,10 @@ const MSG = {
   railwayMcp:
     'production changes on Railway happen only through release.yml after Gate 2 — target staging instead.',
   eas: 'store submissions and production updates go through Gate 2 — use the preview profile or channel.',
+  store:
+    'sending a build to a store goes through Gate 2 — release.yml does it once the release PR is merged.',
+  fastlane:
+    "fastlane sends builds to the stores, and a lane's name doesn't say whether it does — run a tool that doesn't by its own name, such as fastlane scan. release.yml submits, after Gate 2.",
   publish:
     'publishing is a release step — build with --publish never and leave publishing to the release workflow.',
   /** @param {string} path */
@@ -104,7 +108,7 @@ const MSG = {
 
 // Commands that mention these are blocked when the parser can't follow them.
 const RISKY =
-  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
+  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|\btestflight\b|\bfastlane\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|\.mobileprovision\b|service[-_]account\S*(\.json|[*?])|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL/i;
 const SECRET_VAR_REF =
   /\$\{?(?:env:)?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)\w*|%\w*(?:TOKEN|SECRET|PASSWORD|API_?KEY)\w*%/i;
@@ -127,6 +131,13 @@ const NON_READERS = new Set(
     'echo printf write-output write-host ls dir gci get-childitem test [ [[ test-path touch mkdir md ' +
     'rm rmdir rd del erase remove-item ri stat file which where cd chdir pushd sl set-location ' +
     'new-item ni chmod'
+  ).split(' '),
+);
+/** Commands whose arguments are files, options aside. */
+const TAKES_FILES = new Set(
+  (
+    'cat tac nl less more head tail base64 xxd od strings hexdump source . cp mv scp rsync install ' +
+    'dd tar zip gzip openssl security open type get-content gc copy-item cpi copy move-item mi move'
   ).split(' '),
 );
 const SAFE_GIT_WITH_SECRETS = new Set(['status', 'check-ignore', 'ls-files', 'rm']);
@@ -197,7 +208,7 @@ export function evaluate(input, ctx) {
     case 'NotebookEdit':
       return checkFile(str(ti.notebook_path), true, ctx);
     case 'Grep':
-      return isSecretPath(str(ti.path)) || isSecretPath(str(ti.glob))
+      return isSecretPath(str(ti.path), true) || isSecretPath(str(ti.glob))
         ? deny('D8', MSG.secretFile(str(ti.path) || str(ti.glob)))
         : ALLOW;
     default:
@@ -247,16 +258,19 @@ function withoutRailwayHosts(path) {
 /**
  * D8: files that may hold secrets. `.env.example` is the one allowed `.env*` file.
  * @param {string} path
+ * @param {boolean} [spaces]  the text is surely a path, so it may have spaces
  */
-export function isSecretPath(path) {
+export function isSecretPath(path, spaces = false) {
   if (!path) return false;
   const norm = normPath(path).replace(/\/$/, '');
   const base = norm.slice(norm.lastIndexOf('/') + 1);
-  if (!base || /\s/.test(base)) return false;
+  if (!base || (!spaces && /\s/.test(base))) return false;
   if (base === '.env.example') return false;
   // .env, .env.local, .env.production, .envrc, and globs such as .env*; not .environments.
   if (/^\.env(rc)?($|[.*?_-])/.test(base)) return true;
-  if (/\.(pem|p8|p12|pfx|key|keystore|jks)$/.test(base)) return true;
+  if (/\.(pem|p8|p12|pfx|key|keystore|jks|mobileprovision)$/.test(base)) return true;
+  // A Google key, which submits to Google Play.
+  if (/service[-_]account.*(\.json|[*?])$/.test(base)) return true;
   if (/^credentials[^/]*\.json$/.test(base) || base === '.credentials.json') return true;
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
@@ -351,7 +365,7 @@ function codePathsIn(code) {
  * @returns {Verdict}
  */
 function checkFile(path, write, ctx) {
-  if (isSecretPath(path)) return deny('D8', MSG.secretFile(path));
+  if (isSecretPath(path, true)) return deny('D8', MSG.secretFile(path));
   const reason = write ? protectedReason(path, ctx.cwd, ctx) : null;
   return reason ? deny('D9', reason) : ALLOW;
 }
@@ -411,7 +425,7 @@ function checkCommand(cmd, prog, cwd, ctx) {
   for (const r of cmd.redirects) {
     if (r.op === '<<<') continue;
     if (r.op === '<') {
-      if (isSecretPath(r.target.text)) return deny('D8', MSG.secretFile(r.target.text));
+      if (isSecretPath(r.target.text, true)) return deny('D8', MSG.secretFile(r.target.text));
       continue;
     }
     const reason = protectedReason(r.target.text, cwd, ctx);
@@ -437,6 +451,13 @@ function checkCommand(cmd, prog, cwd, ctx) {
       break;
     case 'eas':
       verdict = checkEas(cmd, a);
+      break;
+    case 'testflight':
+      // It builds and submits, whatever its arguments.
+      verdict = deny('D6', MSG.store);
+      break;
+    case 'fastlane':
+      verdict = checkFastlane(cmd);
       break;
     case 'electron-builder':
     case 'npm':
@@ -1048,8 +1069,15 @@ function checkEas(cmd, a) {
     '--runtime-version',
   ]);
   const sub = pos[0]?.text ?? '';
+  if (!pos.length && cmd.incomplete) return deny('D6', MSG.eas);
   if (sub === 'submit' || sub.startsWith('submit:')) return deny('D6', MSG.eas);
   if (sub === 'build' && a.some((o) => o.startsWith('--auto-submit'))) return deny('D6', MSG.eas);
+  // A workflow file can submit.
+  if (
+    sub === 'workflow:run' ||
+    (sub === 'workflow' && pos.slice(1).some((w) => w.dynamic || w.text === 'run'))
+  )
+    return deny('D6', MSG.store);
   if (sub === 'update' || sub.startsWith('update:')) {
     for (const name of ['--channel', '--branch', '--destination-channel', '--destination-branch']) {
       const w = optionWord(cmd, [name]);
@@ -1065,6 +1093,35 @@ function checkEas(cmd, a) {
   if (sub === 'deploy' && a.some((o) => o === '--prod' || o === '--production'))
     return deny('D6', MSG.eas);
   return ALLOW;
+}
+
+// What fastlane does without sending anything anywhere. The rest upload, or are a product's own
+// lanes, whose names don't say what they do.
+const FASTLANE_LOCAL = new Set(
+  (
+    'init new_action new_plugin add_plugin install_plugins update_plugins search_plugins actions ' +
+    'action lanes list docs help scan run_tests gym build_app build_ios_app build_mac_app ' +
+    'build_android_app snapshot capture_ios_screenshots screengrab capture_android_screenshots ' +
+    'frameit precheck env enable_auto_complete increment_build_number increment_version_number cocoapods'
+  ).split(' '),
+);
+
+/**
+ * D6: `fastlane [run] <tool>` or `fastlane [ios|android|mac] <lane>`.
+ * @param {Command} cmd
+ * @returns {Verdict}
+ */
+function checkFastlane(cmd) {
+  // RubyGems takes a version as the first argument, `_2.2_`.
+  const pos = positionals(cmd, 1, ['--env']).filter((w) => !/^_[\d.]+_$/.test(w.text));
+  // Only as its own last word: after an option it can be that option's value, and after `--` a name.
+  const words = cmd.words.map((w) => w.text);
+  const help = words.at(-1) === '--help' && !words.at(-2)?.startsWith('-') && !words.includes('--');
+  if (help && !cmd.incomplete) return ALLOW;
+  if (pos[0]?.text === 'run') pos.shift();
+  if (!pos.length) return cmd.incomplete ? deny('D6', MSG.fastlane) : ALLOW;
+  // After a platform comes a lane, whatever its name.
+  return FASTLANE_LOCAL.has(pos[0].text.toLowerCase()) ? ALLOW : deny('D6', MSG.fastlane);
 }
 
 /**
@@ -1148,9 +1205,13 @@ function checkSecrets(cmd, a, prog) {
   }
   const safeGit = prog === 'git' && SAFE_GIT_WITH_SECRETS.has(gitSubcommand(a).sub);
   if (!NON_READERS.has(prog) && !safeGit) {
+    // Elsewhere a text with spaces is a message or a pattern, not a file's name.
+    const files =
+      TAKES_FILES.has(prog) ||
+      (prog === 'git' && /^(add|stage|mv|show|diff)$/.test(gitSubcommand(a).sub));
     for (const w of cmd.words.slice(1)) {
       for (const p of pathCandidates(w.text))
-        if (isSecretPath(p)) return deny('D8', MSG.secretFile(p));
+        if (isSecretPath(p, files)) return deny('D8', MSG.secretFile(p));
     }
   }
   const code = inlineCode(a, prog);

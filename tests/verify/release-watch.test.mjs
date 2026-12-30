@@ -41,6 +41,14 @@ describe('outcomeOf', () => {
     assert.deepEqual([out.outcome, out.tag, out.issue], ['released', 'v0.2.0', null]);
   });
 
+  it("says that an app's release is with the stores, not live", () => {
+    const releases = [{ tagName: 'v0.2.0', isDraft: false, publishedAt: '2026-12-16T12:15:00Z' }];
+    const out = outcomeOf(run(), releases, [], MERGED, true);
+    assert.equal(out.outcome, 'released');
+    assert.match(out.detail, /with the stores for your testers, not public/);
+    assert.doesNotMatch(out.detail, /live/);
+  });
+
   it('a successful run with no new release is a failure to look at', () => {
     const old = [{ tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-01T10:00:00Z' }];
     assert.equal(outcomeOf(run(), old, [], MERGED).outcome, 'failed');
@@ -122,6 +130,28 @@ describe('release-watch.mjs', () => {
     assert.equal(l.gates.gate2.state, 'passed');
     assert.deepEqual(l.release, { version: '0.1.0', tag: 'v0.1.0' });
     assert.equal(l.stage, 'operate');
+  });
+
+  it('a mobile release: reads what the product is, times out after 45 minutes and finds it later', () => {
+    writeFileSync(
+      join(dir, 'factory', 'ledger.json'),
+      JSON.stringify({ ...ledger(), platforms: ['mobile'] }),
+    );
+    const going = { workflow: 'release.yml', ...run({ status: 'in_progress', conclusion: '' }) };
+    seed({ runs: [going] });
+    const early = node('release-watch.mjs', ['41', '--interval', '0', '--timeout', '0']);
+    assert.equal(early.status, 8, early.stderr);
+    assert.match(JSON.parse(early.stdout).detail, /still in_progress/);
+    seed({
+      runs: [{ workflow: 'release.yml', ...run() }],
+      releases: [{ tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-16T17:15:00Z' }],
+    });
+    const later = node('release-watch.mjs', ['41', '--interval', '0']);
+    assert.equal(later.status, 0, later.stderr);
+    assert.match(JSON.parse(later.stdout).detail, /with the stores for your testers/);
+    assert.equal(ledger().stage, 'operate');
+    const source = readFileSync(join(BIN, 'release-watch.mjs'), 'utf8');
+    assert.match(source, /number\(values\.timeout, 45\)/);
   });
 
   it('rolled back: blocks the stage with the rollback issue for Operate', () => {

@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+# React Native's Gradle and Xcode builds look for packages in one flat node_modules.
+nodeLinker: hoisted
+
+# Install scripts these packages work without: each has a ready-made binary for the platform.
+allowBuilds:
+  '@parcel/watcher': false
+  '@sentry/cli': false

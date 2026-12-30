@@ -8,7 +8,7 @@ in parallel; each is the `factory:reviewer` agent with its model set per call.
 | --- | --- |
 | low | Sonnet: `agent-skills:code-review-and-quality`, `agent-skills:code-simplification` |
 | medium | the low reviewer, plus Sonnet: `agent-skills:security-and-hardening` |
-| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web` issues |
+| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web` and `area:mobile` issues |
 
 An issue without a valid risk label is reviewed as high.
 
@@ -20,12 +20,12 @@ it again just before merging. Each finding is **blocking**:
 | Rule | What it catches |
 | --- | --- |
 | `suppression` | an added `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error` or `eslint-disable` |
-| `skipped-test` | `.skip`, `.only`, `.todo`, `xit`, `test.fixme` or `skip: true` |
-| `removed-assertion` | a test file losing more assertions than it gains |
-| `deleted-test` | a deleted test file, or one losing more tests than it gains |
+| `skipped-test` | `.skip`, `.only`, `.todo`, `.failing`, `xit`, `fit`, `fdescribe`, `test.fixme` or `skip: true`, or a mobile flow losing its tag `smoke` |
+| `removed-assertion` | a test or a mobile flow losing more assertions than it gains, or a flow's assertion moved into another step |
+| `deleted-test` | a deleted test file, one moved to where it no longer runs, or one losing more tests than it gains |
 | `stub` | "not implemented", a TODO to implement, or a stub left in source |
-| `lowered-threshold` | a coverage or other threshold lowered, or a warning limit raised |
-| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `spec/` or `CONSTRAINTS.md` |
+| `lowered-threshold` | a coverage or other threshold lowered or removed, or a warning limit raised |
+| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.*`, `apps/mobile/src/factory/`, `.factory/product.json`, `eas.json`, `spec/` or `CONSTRAINTS.md` |
 
 ## Weighing findings
 

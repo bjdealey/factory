@@ -2,7 +2,8 @@
 // Stands in for `gh` in a cloud session: it answers `gh api <path>` for octo/todo-app from
 // answers.json (recorded from GitHub, names replaced), a page at a time as REST does, and refuses
 // the GraphQL commands as the session's proxy does. FACTORY_GH_ANSWERS names a JSON file of
-// answers that replace or add to the recorded ones; `{"status": 403, "body": …}` is a failure.
+// answers that replace or add to the recorded ones; `{"status": 403, "body": …}` is a failure and
+// `{"text": …}` an answer that isn't JSON, such as a job's log.
 // A write is answered only if named there, as `POST /issues`. A key ending in `@2` answers
 // the second and later calls to that path, `@3` the third, and so on. `pr diff` is the text of one, and
 // `run` is `{status, stdout, stderr}` for a `gh run` command, and `runs` a list of `{has, stdout}`: the
@@ -63,6 +64,10 @@ if (answer?.status && answer.body) {
   fail(`gh: ${answer.body.message} (HTTP ${answer.status})`);
 }
 if (answer === undefined) fail('gh: Not Found (HTTP 404)');
+if (typeof answer?.text === 'string') {
+  process.stdout.write(answer.text);
+  process.exit(0);
+}
 if (method !== 'GET') {
   process.stdout.write(answer === null ? '' : JSON.stringify(answer));
   process.exit(0);

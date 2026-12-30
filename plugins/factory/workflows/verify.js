@@ -14,7 +14,8 @@ export const meta = {
 };
 
 // The factory's Verify stage (SPEC-verify), Phases A and C. The checks run in parallel against
-// the staging deployment of develop. If one blocks, the workflow returns the findings and the
+// the staging deployment of develop, or for a mobile product against what its preview run on
+// GitHub's emulator and simulator showed. If one blocks, the workflow returns the findings and the
 // skill runs the fix loop (Phase B) through Build. If all pass, the release lead opens the version
 // bump PR into develop, which the skill merges itself (merge-bump.mjs). Nothing here asks anyone
 // anything.
@@ -58,7 +59,7 @@ const VERIFY_SCHEMA = {
           fix: { type: 'string', minLength: 1, maxLength: 500 },
           fixBy: { type: 'string', enum: ['build', 'you'] },
           risk: { type: 'string', enum: ['low', 'medium', 'high'] },
-          area: { type: 'string', enum: ['web', 'api', 'shared'] },
+          area: { type: 'string', enum: ['web', 'api', 'mobile', 'shared'] },
           verify: { type: 'string', maxLength: 300 },
           files: { type: 'array', maxItems: 5, items: { type: 'string' } },
         },
@@ -112,12 +113,20 @@ const GROUPS_SCHEMA = {
 };
 
 const input = args && typeof args === 'object' ? args : {};
-for (const key of ['repo', 'plugin', 'stagingUrl', 'sha']) {
+const mobile = input.platform === 'mobile';
+for (const key of ['repo', 'plugin', ...(mobile ? [] : ['stagingUrl']), 'sha']) {
   if (typeof input[key] !== 'string' || !input[key]) {
     throw new Error(
-      'factory:verify needs args {repo, plugin, stagingUrl, sha}: start it with /factory:verify',
+      `factory:verify needs args {repo, plugin, ${mobile ? 'preview' : 'stagingUrl'}, sha}: start it with /factory:verify`,
     );
   }
+}
+/** For a mobile product, the run that ran its app: {url, flows}, from preview-mobile.mjs. */
+const preview = mobile ? input.preview : null;
+if (mobile && !(preview && preview.url && Array.isArray(preview.flows) && preview.flows.length)) {
+  throw new Error(
+    'factory:verify needs args {repo, plugin, preview, sha} for a mobile product, with the flows its preview ran: start it with /factory:verify',
+  );
 }
 const repo = input.repo;
 const plugin = input.plugin.replace(/[\\/]+$/, '');
@@ -132,6 +141,39 @@ const releaseDiff = previousTag ? `git diff ${previousTag}...origin/develop` : '
 const earlier = Array.isArray(input.warnings)
   ? input.warnings.filter((text) => typeof text === 'string' && text)
   : [];
+
+const flowNames = (flows) => flows.map((f) => `${f.name} on ${f.platform}`).join(', ') || 'none';
+/** What the mobile preview showed, for the two checks that rest on it. */
+const ran = mobile
+  ? [
+      "The preview's result for each flow:",
+      ...preview.flows.map((f) => `- ${JSON.stringify(f)}`),
+      `Failed: ${flowNames(preview.flows.filter((f) => !f.ok))}.`,
+      `Logged an uncaught error: ${flowNames(preview.flows.filter((f) => f.errors > 0))}.`,
+      ...[...new Set(preview.flows.map((f) => f.platform))].map((platform) => {
+        const passed = preview.flows.filter((f) => f.platform === platform && f.ok);
+        const screens = [...new Set(passed.flatMap((f) => f.screens))];
+        return `Screens opened on ${platform}: ${screens.join(', ') || 'none'}.`;
+      }),
+    ].join('\n')
+  : '';
+
+/** A mobile product's two checks that differ in kind: nothing is deployed that could be opened. */
+const MOBILE_CHECKS = {
+  e2e: {
+    skills: ['agent-skills:test-driven-development'],
+    task: `Judge the end-to-end flows from the preview run, and read each flow in apps/mobile/.maestro/ to see that it tests what it says. Run no app and no flow yourself.\n${ran}`,
+    blocks:
+      "A flow that failed, or a flow file in apps/mobile/.maestro/ tagged smoke whose name isn't in the result for each platform. Evidence: passed/total, with the run's address.",
+  },
+  'browser-sweep': {
+    id: 'screen-sweep',
+    skills: ['agent-skills:frontend-ui-engineering'],
+    task: `Compare the key screens listed in spec/SPEC.md with the screens the preview's flows opened. A flow names a screen by its testID in apps/mobile/src/, so match them by what the screen is, not by the exact word.\n${ran}`,
+    blocks:
+      'A key screen in the spec that no flow opened on each platform, or a flow that logged an uncaught error.',
+  },
+};
 
 // Phase A: the checks (SPEC-verify's table). `blocks` is what makes a finding blocking.
 const CHECKS = [
@@ -177,18 +219,25 @@ const CHECKS = [
     model: 'opus',
     skills: ['agent-skills:security-and-hardening', 'agent-skills:performance-optimization'],
     task: `Sweep the whole release diff (${releaseDiff}) and run pnpm audit --prod.`,
-    blocks:
-      'A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).',
+    blocks: mobile
+      ? "A high or critical vulnerability, or a budget in CONSTRAINTS.md that the code shows to be exceeded. One that needs a phone to measure isn't measured here: say so in a warning."
+      : 'A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).',
   },
   {
     id: 'docs',
     agentType: 'factory:tester',
     model: 'haiku',
     skills: ['agent-skills:documentation-and-adrs'],
-    task: "Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code.",
+    task:
+      "Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code." +
+      (mobile
+        ? " Steps that need a simulator, an emulator, a phone or an Expo account can't run here: check those by reading, against the scripts and settings they name."
+        : ''),
     blocks: "README run instructions that don't work, or an ADR the code contradicts.",
   },
-].filter((check) => check.when !== false);
+]
+  .filter((check) => check.when !== false)
+  .map((check) => ({ ...check, ...(mobile ? MOBILE_CHECKS[check.id] : {}) }));
 
 let calls = 0;
 
@@ -205,8 +254,15 @@ async function spend(prompt, options) {
 function checkPrompt(check) {
   return [
     `Repo: ${repo}. The factory plugin's folder (<plugin>): ${plugin}. Previous release: ${previousTag || 'none'}.`,
-    `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
-    'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
+    ...(mobile
+      ? [
+          `This is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as ${sha} (develop HEAD): ${preview.url}`,
+          'Your findings become public GitHub issues.',
+        ]
+      : [
+          `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
+          'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
+        ]),
     `Your check: ${check.id}. ${check.task}`,
     `Use these skills, in order: ${check.skills.join(', ')}.`,
     `What blocks the release: ${check.blocks}`,
@@ -230,12 +286,12 @@ async function groupFindings(found) {
     .join('\n');
   const answer = await spend(
     [
-      `Repo: ${repo}. Staging runs ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
+      `Repo: ${repo}. ${mobile ? 'The mobile preview' : 'Staging'} runs ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
       "Verify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.",
       list,
       `Read the release diff (${releaseDiff}) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.`,
       'Return every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.',
-      'The repo is public: no secrets, personal data or Sentry event text, and write the staging address as $STAGING_URL.',
+      `The repo is public: no secrets, personal data or Sentry event text${mobile ? '.' : ', and write the staging address as $STAGING_URL.'}`,
     ].join('\n\n'),
     { model: 'sonnet', schema: GROUPS_SCHEMA, label: 'group findings', phase: 'Checks' },
   );
@@ -289,8 +345,38 @@ async function runCheck(check) {
   return null;
 }
 
+/**
+ * What the preview's result proves by itself. It blocks whatever the check's agent says, unless the
+ * agent already reported that flow.
+ */
+function certain(check, reported) {
+  if (!mobile || !['e2e', 'screen-sweep'].includes(check)) return [];
+  return preview.flows
+    .filter((f) => (check === 'e2e' ? f.ok !== true : f.errors !== 0))
+    .filter((f) => !reported.some((r) => `${r.title} ${r.problem}`.includes(f.name)))
+    .map((f) => ({
+      title:
+        check === 'e2e'
+          ? `Make the flow ${f.name} pass on ${f.platform}`
+          : `Stop the uncaught errors in the flow ${f.name} on ${f.platform}`,
+      problem:
+        check === 'e2e'
+          ? `The flow ${f.name} failed on ${f.platform} in the preview run ${preview.url}.`
+          : `The app logged ${f.errors} uncaught error(s) during the flow ${f.name} on ${f.platform} in the preview run ${preview.url}.`,
+      fix: `Read the ${f.platform} job's log in that run, and fix the cause in the app.`,
+      fixBy: 'build',
+      risk: 'medium',
+      area: 'mobile',
+      verify: 'pnpm test',
+      files: [`apps/mobile/.maestro/${f.name}.yaml`],
+    }));
+}
+
 phase('Checks');
-const results = await parallel(CHECKS.map((check) => () => runCheck(check)));
+const answers = await parallel(CHECKS.map((check) => () => runCheck(check)));
+const results = answers.map(
+  (r, i) => r && { ...r, blocking: [...r.blocking, ...certain(CHECKS[i].id, r.blocking)] },
+);
 const checks = CHECKS.map((check, i) => ({
   check: check.id,
   ran: Boolean(results[i]),
@@ -311,7 +397,7 @@ const missing = checks.filter((c) => !c.ran).map((c) => c.check);
 const base = {
   repo,
   sha,
-  stagingUrl,
+  ...(mobile ? { platform: 'mobile', preview } : { stagingUrl }),
   previousTag,
   migrations,
   loop: input.loop ?? 0,
@@ -341,7 +427,7 @@ if (input.prepareRelease !== false) {
   phase('Release');
   const prompt = [
     `Repo: ${repo}. The factory plugin's folder (<plugin>): ${plugin}. Previous release: ${previousTag || 'none'}.`,
-    'Your job: release preparation. Every Verify check passed on staging.',
+    `Your job: release preparation. Every Verify check passed${mobile ? '' : ' on staging'}.`,
   ].join('\n');
   release = await spend(prompt, {
     agentType: 'factory:release-lead',

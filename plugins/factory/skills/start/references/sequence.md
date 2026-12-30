@@ -12,13 +12,15 @@ git fetch origin main <branch>
 git diff --name-only origin/main...HEAD
 ```
 
-"Listed" below means listed there.
+"Listed" below means listed there. **For the first cycle of a repo that the factory was added to**, "After the merge" in
+[convert.md](convert.md) comes first. There the interview was held before the merge, so step 1 is done when `spec/INTENT.md` is on
+`origin/main`: never hold it again.
 
 | Step | Done when |
 | --- | --- |
-| 1 Interview | `spec/INTENT.md` is listed, or `./<name>.intent.md` exists next to the repo folder |
-| 3 Repo | `spec/INTENT.md` is listed and `.factory/ledger.json` exists. In a new clone it doesn't: `ledger.mjs rebuild --new` makes it |
-| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ or ⏳ (protection included). In a cloud session it can't run: step 3 says what to do instead, and this row counts as done |
+| 1 Interview | `spec/INTENT.md` is listed (on `origin/main`, for a repo that the factory was added to), or `./<name>.intent.md` exists next to the repo folder |
+| 3 Repo | step 1 is done and `.factory/ledger.json` exists. In a new clone it doesn't: `ledger.mjs rebuild --new` makes it |
+| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` (for a mobile product, as step 3 says) reports every required step ✅ or ⏳ (protection included), but for the Expo, store and Sentry steps of a mobile product, which can stay open. In a cloud session it can't check anything: step 3 says what to do instead, and this row counts as done |
 | 4 Spec | `spec/SPEC.md` is listed |
 | 5 Constraints | `CONSTRAINTS.md` is listed |
 | 6 Interfaces | `spec/interfaces.md` is listed |

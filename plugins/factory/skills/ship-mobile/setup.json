@@ -1,0 +1,140 @@
+[
+  {
+    "id": "expo-project",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "you",
+    "do": "Make an account at Expo, which builds the app for the stores (the free plan is enough to start), and a project there with the slug {{name}}. Then give Claude the project's ID, which isn't secret: Define writes it to .factory/product.json as expoProject. Sign up at https://expo.dev/signup. In your account's Projects, make a new project with the slug {{name}}, exactly: the app's config has the same one, and Expo refuses a build when they differ. The project's own page shows its ID. This can't be checked read-only, so confirm it once.",
+    "link": "https://expo.dev/"
+  },
+  {
+    "id": "expo-token",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "you",
+    "do": "Make a token for releases at Expo, for a robot user with the role Developer, and store it as the secret EXPO_TOKEN of the production environment: gh asks you to paste it. Never store it as a secret of the whole repo, where a workflow on any branch could read it.",
+    "command": "gh secret set EXPO_TOKEN --env production --repo {{repo}}",
+    "browser": "At https://expo.dev open the settings of the account that owns the project, then Access tokens. Add a robot user with the role Developer, make a token for it and copy it. Then, on https://github.com/{{repo}}/settings/environments, open production, choose \"Add environment secret\", name it EXPO_TOKEN and paste the token. Don't put it under Secrets and variables, Actions: a workflow on any branch could read it there. Do the step production-environment first.",
+    "verify": {
+      "run": [
+        "gh",
+        "secret",
+        "list",
+        "--env",
+        "production",
+        "--repo",
+        "{{repo}}",
+        "--json",
+        "name"
+      ],
+      "includes": {
+        "field": "name",
+        "values": ["EXPO_TOKEN"]
+      }
+    }
+  },
+  {
+    "id": "apple-app",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "stores": ["ios"],
+    "who": "you",
+    "do": "Join the Apple Developer Program (paid each year; Apple can take some days to accept you), make the app in App Store Connect, and add testers. Then give Claude the app's Apple ID, a number that isn't secret: Define writes it to .factory/product.json as ascApp. Join at https://developer.apple.com/programs/enroll/. At https://developer.apple.com/account/resources/identifiers register an App ID with the app's identifier (mobile.id in .factory/product.json) as its explicit bundle ID. At https://appstoreconnect.apple.com/apps add a new app for iOS and pick that bundle ID. Its number is under App Information, as Apple ID. Under Users and Access, Integrations, choose Request Access for the App Store Connect API, which Expo needs to send builds: Apple reviews that, so do it now. Under TestFlight, make an internal group with automatic distribution and add yourself. This can't be checked read-only, so confirm it once.",
+    "link": "https://appstoreconnect.apple.com/apps"
+  },
+  {
+    "id": "ios-signing-keys",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "stores": ["ios"],
+    "who": "you",
+    "do": "Once, on any computer (Windows and Linux too) with Node, pnpm and git: have Expo make and keep the iOS signing keys. On Windows run the command in Git Bash, which comes with git. Expo's website can only take keys that already exist, so making them needs a terminal. Do it before the first release, once develop has apps/mobile, product.json has expoProject, and Apple has granted the API access from the step apple-app. The command asks for your Expo sign-in, then your Apple one, which must be the account's holder or an admin. Choose the production profile. First, under Build Credentials, set up all the credentials needed to build. Then, under App Store Connect, set up the project to use an API key for submissions. This can't be checked read-only, so confirm it once.",
+    "command": "git clone --branch develop https://github.com/{{repo}}.git && cd {{name}} && pnpm install --frozen-lockfile && cd apps/mobile && npx eas-cli@28.5.0 credentials --platform ios",
+    "link": "https://docs.expo.dev/app-signing/managed-credentials/"
+  },
+  {
+    "id": "google-app",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "stores": ["android"],
+    "who": "you",
+    "do": "Make a Google Play developer account (paid once; Google can take some days to verify you), make the app there, and add testers to internal testing. Google takes an app's very first release only by hand: the first release stops there, and its issue says which file to upload and where. Sign up at https://play.google.com/console/signup, then choose \"Create app\". In the app, open Testing, Internal testing, Testers, and add an email list with your own address. Expo makes the Android signing key itself, at the first build. This can't be checked read-only, so confirm it once.",
+    "link": "https://play.google.com/console"
+  },
+  {
+    "id": "google-play-key",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "stores": ["android"],
+    "who": "you",
+    "do": "Let Expo send builds to Google Play: make a service account at Google Cloud, allow it to release to testing tracks, and give Expo its key. The key goes to Expo only, never into the repo or to Claude. At https://console.cloud.google.com turn on the Google Play Android Developer API, make a service account, and make a JSON key for it, which your browser downloads. In the Play Console, under \"Users and permissions\", invite the service account's email with the permission to release this app to testing tracks. In the project at https://expo.dev open Credentials, Android, the app's identifier (add it if it isn't there), choose \"Add a Google service account key\" and upload the file. Then delete it from your downloads. This can't be checked read-only, so confirm it once.",
+    "link": "https://docs.expo.dev/submit/android/"
+  },
+  {
+    "id": "app-sentry-project",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "you",
+    "do": "Make a Sentry account (the free plan is enough) and a project for this app (platform React Native), then save its organization and project slugs as repo variables, which Operate's poller reads. If your Sentry isn't in its US region, set SENTRY_URL too, such as https://de.sentry.io.",
+    "command": "gh variable set SENTRY_ORG --repo {{repo}} --body <organization slug> && gh variable set SENTRY_PROJECT --repo {{repo}} --body <project slug>",
+    "browser": "Sign up at https://sentry.io/signup/ and make a project with the platform React Native. Then, on https://github.com/{{repo}}/settings/variables/actions, choose \"New repository variable\" twice: SENTRY_ORG with the organization's slug, and SENTRY_PROJECT with the project's. If your Sentry isn't in its US region, add SENTRY_URL too, such as https://de.sentry.io.",
+    "verify": {
+      "run": ["gh", "variable", "list", "--repo", "{{repo}}", "--json", "name"],
+      "includes": {
+        "field": "name",
+        "values": ["SENTRY_ORG", "SENTRY_PROJECT"]
+      }
+    }
+  },
+  {
+    "id": "app-sentry-dsn",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "claude",
+    "do": "Ask the owner for the Sentry project's DSN (it isn't a secret: it's in the project's settings, under Client Keys), put it in sentry.config.json, and merge that into develop through a PR.",
+    "verify": {
+      "run": [
+        "gh",
+        "api",
+        "-H",
+        "Accept: application/vnd.github.raw+json",
+        "repos/{{repo}}/contents/sentry.config.json?ref=develop"
+      ],
+      "stdoutMatches": "\"dsn\":\\s*\"https://"
+    }
+  },
+  {
+    "id": "app-sentry-upload",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "you",
+    "do": "Let Expo's builds send source maps to Sentry, so that errors name the right line: make a Sentry organization token, and store it at Expo, in the environment production. In Sentry open Settings, Developer Settings, Organization Tokens, and make a token. In the project at https://expo.dev open Project settings, Environment variables, and add three for the environment production: SENTRY_AUTH_TOKEN with that token and the visibility Secret, then SENTRY_ORG and SENTRY_PROJECT with the two slugs, as plain text. Don't add the token to GitHub. This can't be checked read-only, so confirm it once.",
+    "link": "https://docs.expo.dev/eas/environment-variables/manage/"
+  },
+  {
+    "id": "app-sentry-read-token",
+    "module": "ship-mobile",
+    "scope": "product",
+    "platforms": ["mobile"],
+    "who": "you",
+    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) and store it as a repo secret, which Operate's Sentry poller uses. Give it no other scope: any workflow in the repo can read it. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
+    "command": "gh secret set SENTRY_READ_TOKEN --repo {{repo}}",
+    "browser": "In Sentry open your account's settings, Developer Settings, Personal Tokens, and make a token with only event:read and project:read: any workflow in the repo will be able to read it. Then, on https://github.com/{{repo}}/settings/secrets/actions, choose \"New repository secret\", name it SENTRY_READ_TOKEN and paste the token.",
+    "verify": {
+      "run": ["gh", "secret", "list", "--repo", "{{repo}}", "--json", "name"],
+      "includes": {
+        "field": "name",
+        "values": ["SENTRY_READ_TOKEN"]
+      }
+    }
+  }
+]

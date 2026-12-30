@@ -56,6 +56,54 @@ describe('setup.json files', () => {
     assert.equal(new Set(steps.map((s) => s.id)).size, steps.length);
   });
 
+  it("offer Operate's steps for a site and for an app, and Railway's only for a site", () => {
+    const ids = (/** @type {string} */ platform) =>
+      selectSteps(steps, {
+        ...{ scope: 'product', platforms: [platform] },
+        values: { repo: 'o/r', name: 'demo', owner: 'o', pluginRoot: '/plugin' },
+      });
+    const operate = steps.filter((s) => s.module === 'operate').map((s) => s.id);
+    assert.ok(operate.length >= 5);
+    for (const platform of ['web', 'mobile'])
+      assert.deepEqual(
+        ids(platform)
+          .filter((s) => s.module === 'operate')
+          .map((s) => s.id),
+        operate,
+      );
+    assert.doesNotMatch(JSON.stringify(ids('mobile')), /railway/i);
+  });
+
+  it('say for every mobile step how to do it in a browser, but for signing for iOS', () => {
+    const mobile = steps.filter((s) => s.scope === 'product' && s.platforms?.includes('mobile'));
+    const all = [...mobile, ...steps.filter((s) => s.scope === 'product' && !s.platforms)];
+    const only = all.filter((s) => s.who === 'you' && s.command && !s.browser).map((s) => s.id);
+    assert.deepEqual(only, ['ios-signing-keys']);
+    assert.match(all.find((s) => s.id === only[0])?.do ?? '', /^Once, on any computer/);
+    // The same version of Expo's CLI as releases use.
+    const release = readFileSync(
+      new URL(
+        '../../plugins/factory/templates/mobile/.github/workflows/release.yml',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    const cli = /eas-cli@[\d.]+/.exec(all.find((s) => s.id === only[0])?.command ?? '')?.[0];
+    assert.ok(cli && release.includes(cli), cli);
+    // The rest have it in `browser`, or are on a web page to begin with.
+    for (const s of all)
+      if (s.who === 'you' && s.id !== only[0])
+        assert.match(s.browser ?? s.do, /https:\/\/|Scheduled page|same way|on the web/, s.id);
+    assert.match(JSON.stringify(all.find((s) => s.id === 'apple-app')), /Request Access/);
+    const text = JSON.stringify(mobile);
+    for (const name of ['EXPO_TOKEN', 'expoProject', 'ascApp', 'SENTRY_AUTH_TOKEN'])
+      assert.ok(text.includes(name), name);
+    // Expo's token is for releases only: never a secret that a workflow on any branch can read.
+    const token = mobile.find((s) => s.id === 'expo-token');
+    assert.match(token?.command ?? '', /--env production /);
+    assert.match(token?.browser ?? '', /environments, open production/);
+  });
+
   it('have Claude apply the Railway config to staging, and the user apply it to production', () => {
     const byId = (/** @type {string} */ id) => steps.find((s) => s.id === id);
     const staging = byId('railway-config-staging');
@@ -363,7 +411,6 @@ describe('setup-check CLI', () => {
       for (const args of [
         [],
         ['--platforms', 'web'],
-        ['--product', 'o/a'],
         ['--confirm', 'claude-github-app'],
         ['--confirm', 'railway-github-staging', '--product', 'o/a'],
       ]) {
@@ -374,6 +421,49 @@ describe('setup-check CLI', () => {
         assert.deepEqual([json.done, json.cloud, json.steps], [false, true, []]);
       }
       assert.ok(!existsSync(join(home, 'setup.json')));
+      assert.ok(!existsSync(ran));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('in a cloud session lists a product’s steps and how to do each, checks none and exits 1', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    const ran = join(home, 'ran');
+    const tools = join(home, 'tools');
+    mkdirSync(tools);
+    for (const tool of ['git', 'gh', 'node', 'railway', 'sh']) {
+      writeFileSync(join(tools, tool), `#!/bin/sh\necho ${tool} >> "${ran}"\n`);
+      chmodSync(join(tools, tool), 0o755);
+    }
+    const env = { CLAUDE_CODE_REMOTE: 'true', FACTORY_GH_BIN: '', PATH: tools };
+    try {
+      const mobile = ['--product', 'o/a', '--platforms', 'mobile'];
+      const out = cli(mobile, home, env);
+      assert.equal(out.status, 1, out.stderr);
+      assert.match(out.stdout, /None of these steps was checked, and nothing was changed/);
+      assert.match(out.stdout, /^ {3}Import the two rulesets/m);
+      for (const page of ['rules', 'environments', 'security_analysis'])
+        assert.ok(out.stdout.includes(`https://github.com/o/a/settings/${page}`), page);
+      // Only signing for iOS needs a computer, and it says so with the command.
+      assert.equal(out.stdout.split('on a computer, in a terminal: ').length, 2);
+      assert.match(out.stdout, /in a terminal: git clone .* credentials --platform ios$/m);
+      assert.doesNotMatch(
+        out.stdout,
+        /[✅❌❓]|railway|\.mjs|in your own terminal|confirm it once|\{\{/,
+      );
+
+      const json = JSON.parse(cli([...mobile, '--json'], home, env).stdout);
+      assert.deepEqual([json.done, json.cloud], [false, true]);
+      assert.ok(json.steps.length > 10);
+      assert.ok(json.steps.every((/** @type {any} */ s) => s.state === 'unchecked' && s.how));
+      assert.equal(json.steps.filter((/** @type {any} */ s) => s.command).length, 1);
+
+      const android = cli([...mobile, '--stores', 'android'], home, env).stdout;
+      assert.match(android, /google-play-key/);
+      assert.doesNotMatch(android, /apple-app|ios-signing-keys/);
+      assert.equal(cli(['--product', 'not a repo'], home, env).status, 2);
+      assert.equal(cli([...mobile, '--stores', 'IOS'], home, env).status, 2);
       assert.ok(!existsSync(ran));
     } finally {
       rmSync(home, { recursive: true, force: true });

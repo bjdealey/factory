@@ -16,6 +16,17 @@ export function pluginVersion(root = PLUGIN_ROOT) {
 }
 
 /**
+ * The factory's own repo (owner/name), for the product's plugin marketplace setting.
+ */
+export function factoryRepo() {
+  const manifest = JSON.parse(
+    readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'),
+  );
+  const url = new URL(String(manifest.repository));
+  return url.pathname.replace(/^\/|\.git$|\/$/g, '');
+}
+
+/**
  * Where the plugin's own skill `name` lives, or null if this version doesn't have it yet.
  * @param {string} name
  * @param {string} [root]

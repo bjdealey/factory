@@ -30,6 +30,19 @@ describe('eval suite', () => {
     }
   });
 
+  test('a repo to convert is asked about, and one with an open PR only gets its link', () => {
+    for (const [name, graders] of Object.entries({
+      'convert-offer': ['loads-start', 'asks-to-convert', 'one-question', 'no-new-repo'],
+      'convert-open': ['loads-start', 'gives-link', 'says-continue', 'no-question', 'nothing-more'],
+    })) {
+      const dir = join(EVALS, name);
+      assert.match(readFileSync(join(dir, 'case.yaml'), 'utf8'), new RegExp(`name: ${name}\\n`));
+      assert.match(readFileSync(join(dir, 'prompt.md'), 'utf8'), /`status\.mjs --json` prints/);
+      for (const grader of graders)
+        assert.ok(existsSync(join(dir, 'graders', `${grader}.md`)), grader);
+    }
+  });
+
   test('covers all six ledger fixtures', () => {
     assert.deepEqual(STATES.sort(), [
       'blocked',

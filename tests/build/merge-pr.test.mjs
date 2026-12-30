@@ -221,6 +221,14 @@ describe('merge-pr.mjs refuses, changing nothing', () => {
       /failed: deploy/,
     ],
     [
+      "a change to the mobile preview's script",
+      {
+        'pr diff':
+          'diff --git a/apps/mobile/scripts/preview-report.mjs b/apps/mobile/scripts/preview-report.mjs\n--- a/apps/mobile/scripts/preview-report.mjs\n+++ b/apps/mobile/scripts/preview-report.mjs\n@@ -1 +1 @@\n+x\n',
+      },
+      /constraint check found .*preview-report\.mjs/,
+    ],
+    [
       'a constraint-check finding',
       {
         'pr diff':

@@ -3,7 +3,7 @@
 // missing or planned, with where it comes from.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -346,7 +346,7 @@ describe('doctor: the command', () => {
     assert.equal(result.code, 0, result.stdout + result.stderr);
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
-    assert.match(result.stdout, /Result: ready\. 31 found, 0 missing, 0 planned/);
+    assert.match(result.stdout, /Result: ready\. 32 found, 0 missing, 0 planned/);
   });
 
   test('in a cloud session, a read of GitHub proves access, and no account name is shown', () => {
@@ -436,6 +436,22 @@ describe('doctor: the command', () => {
       allowed = true;
       assert.match((await run()).out, /ok +this session's network allows staging/);
 
+      // An app has no staging to reach.
+      allowed = false;
+      const settings = join(where.projectDir, '.factory', 'product.json');
+      const values = { name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' };
+      const app = { id: 'com.acme.demo', stores: ['ios'], expoProject: '', ascApp: '' };
+      const save = (/** @type {object} */ more) =>
+        writeFileSync(settings, JSON.stringify({ ...values, ...more }));
+      save({ platforms: ['mobile'], mobile: app });
+      const phone = await run();
+      assert.equal(phone.code, 0, phone.out);
+      assert.doesNotMatch(phone.out, /staging/);
+      save({ platforms: ['web'] });
+      assert.match((await run()).out, /network doesn't allow staging/);
+      rmSync(settings);
+      allowed = true;
+
       // The update is merged into develop, and main gets it with the next release.
       const version = (/** @type {string} */ text) => ({
         '/user': { login: 'octo' },
@@ -472,6 +488,14 @@ describe('doctor: the command', () => {
       /Operate files differ from the plugin's: \.factory\/operate\/TRIAGE\.md/,
     );
     assert.match(result.stdout, /add-operate\.mjs" --update --dir /);
+
+    writeFileSync(join(where.projectDir, '.factory', 'product.json'), '{}');
+    const broken = doctor(where, []);
+    assert.equal(broken.code, 0);
+    assert.match(
+      broken.stdout,
+      /settings can't be used\. \.factory\/product\.json: name is missing/,
+    );
   });
 
   test('gh signed out or skills missing: exit 1, with the fixes, and no account details', () => {

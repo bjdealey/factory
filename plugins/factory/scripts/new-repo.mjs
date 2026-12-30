@@ -14,30 +14,21 @@ import { parseArgs } from 'node:util';
 import { allSteps, checkStep, defaultExec, formatResults, selectSteps } from './lib/checklist.mjs';
 import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { installHooks } from './lib/hooks.mjs';
-import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
+import { PLUGIN_ROOT, factoryRepo, pluginVersion } from './lib/plugin.mjs';
+import { pnpmInstall } from './lib/pnpm.mjs';
+import { PRODUCT_FILE, ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
 import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
 
-const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web,api,...> [--visibility public|private]
+const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web|web,api|mobile> [--visibility public|private]
                          [--dir <folder>] [--owner <owner>] [--title "<title>"] [--description "<text>"]
+                         mobile also needs: --app-id <com.example.name> --stores <ios,android>
   --dir    where to create it (default: ./<name>; must not be inside another git repo)
 exit codes: 0 created, 1 failed (the output says how far it got), 2 bad usage, 4 GitHub unreachable`;
-const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 
 class Failure extends Error {}
 
 /** @param {string} text */
 const say = (text) => process.stdout.write(`${text}\n`);
-
-/**
- * The factory's own repo (owner/name), for the product's plugin marketplace setting.
- */
-function factoryRepo() {
-  const manifest = JSON.parse(
-    readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'),
-  );
-  const url = new URL(String(manifest.repository));
-  return url.pathname.replace(/^\/|\.git$|\/$/g, '');
-}
 
 /**
  * Runs git, returning stdout; throws Failure with git's message.
@@ -82,33 +73,6 @@ function insideGitRepo(dir, env) {
 }
 
 /**
- * `pnpm install`, to create the lockfile CI installs from. FACTORY_PNPM_BIN replaces pnpm in
- * tests (a .mjs path runs with Node).
- * @param {string} cwd
- * @param {NodeJS.ProcessEnv} env
- */
-function pnpmInstall(cwd, env) {
-  const bin = env.FACTORY_PNPM_BIN;
-  const r = bin
-    ? spawnSync(
-        /\.(c|m)?js$/.test(bin) ? process.execPath : bin,
-        /\.(c|m)?js$/.test(bin) ? [bin, 'install'] : ['install'],
-        {
-          cwd,
-          env,
-          encoding: 'utf8',
-        },
-      )
-    : process.platform === 'win32'
-      ? spawnSync('pnpm install', { cwd, env, encoding: 'utf8', shell: true, timeout: 600_000 })
-      : spawnSync('pnpm', ['install'], { cwd, env, encoding: 'utf8', timeout: 600_000 });
-  if (r.status !== 0) {
-    const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-15).join('\n');
-    throw new Failure(`pnpm install failed:\n${tail || r.error?.message || 'no output'}`);
-  }
-}
-
-/**
  * @param {string[]} argv
  * @returns {number}
  */
@@ -125,24 +89,33 @@ function main(argv) {
         owner: { type: 'string' },
         title: { type: 'string' },
         description: { type: 'string' },
+        'app-id': { type: 'string' },
+        stores: { type: 'string' },
       },
     }));
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : err}\n${USAGE}\n`);
     return 2;
   }
-  const platforms = (values.platforms ?? '')
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const bad = platforms.filter((p) => !PLATFORMS.includes(p));
+  const list = (/** @type {string | undefined} */ text) =>
+    (text ?? '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+  const platforms = list(values.platforms);
+  const problem = platformProblem(platforms);
   if (
     !values.name ||
     !platforms.length ||
-    bad.length ||
+    problem ||
     !['public', 'private'].includes(values.visibility)
   ) {
-    process.stderr.write(`${bad.length ? `unknown platform: ${bad.join(', ')}\n` : ''}${USAGE}\n`);
+    process.stderr.write(`${problem ? `${problem}\n` : ''}${USAGE}\n`);
+    return 2;
+  }
+  const isMobile = platforms.includes('mobile');
+  if (!isMobile && (values['app-id'] !== undefined || values.stores !== undefined)) {
+    process.stderr.write(`--app-id and --stores are only for mobile\n${USAGE}\n`);
     return 2;
   }
   if (values.owner !== undefined && !/^[\w.-]+$/.test(values.owner)) {
@@ -157,18 +130,21 @@ function main(argv) {
   let step = 'checking';
 
   try {
+    let mobile;
     /** @type {Record<string, string>} */
     let product;
     try {
+      if (isMobile) mobile = mobileSettings(values['app-id'], list(values.stores));
       product = templateValues({
         name: values.name,
         title: values.title,
         description: values.description,
         owner: values.owner ?? 'placeholder',
         factoryRepo: factoryRepo(),
+        mobile,
       });
     } catch (err) {
-      if (err instanceof TemplateError) {
+      if (err instanceof TemplateError || err instanceof ProductError) {
         process.stderr.write(`${err.message}\n${USAGE}\n`);
         return 2;
       }
@@ -206,12 +182,14 @@ function main(argv) {
     ].filter((s) => existsSync(s));
     const files = renderTemplates(sources, dir, product);
     const hooks = installHooks(dir);
+    const { name, title, description, factoryRepo: factory } = product;
     writeFileSync(
-      join(dir, '.factory', 'product.json'),
+      join(dir, PRODUCT_FILE),
       `${JSON.stringify(
         {
-          ...product,
+          ...{ name, title, owner, repo, description, factoryRepo: factory },
           platforms,
+          mobile,
           visibility: values.visibility,
           factoryVersion: pluginVersion(),
           createdAt: env.FACTORY_NOW ?? new Date().toISOString(),
@@ -224,7 +202,8 @@ function main(argv) {
 
     step = 'installing dependencies';
     say('→ pnpm install (creates the lockfile CI installs from)');
-    pnpmInstall(dir, env);
+    const failed = pnpmInstall(dir, env);
+    if (failed) throw new Failure(failed);
     done.push('installed dependencies');
 
     step = 'making the first commit';

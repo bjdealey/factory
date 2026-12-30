@@ -47,7 +47,7 @@ medium: new module boundary between compiler and exporter
 - **Risk:** `low`, `medium` or `high`, a colon, then the reason, following
   [the risk rubric](../skills/start/references/risk-rubric.md).
 - **Labels:** `factory:task`, `factory:planned` (becomes `factory:ready` at gate 1), `risk:<level>`
-  and one `area:<web|api|shared>` per area.
+  and one `area:<web|api|mobile|shared>` per area.
 
 Issues written by hand through the repo's issue form (`.github/ISSUE_TEMPLATE/task.yml`) have
 `###` headings and no marker; `parseTaskIssue` reads those too.

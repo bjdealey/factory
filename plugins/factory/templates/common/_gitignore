@@ -22,3 +22,6 @@ test-results/
 .factory/*
 !.factory/hooks/
 !.factory/operate/
+# So are the product's settings, and what its protection is
+!.factory/product.json
+!.factory/protection/

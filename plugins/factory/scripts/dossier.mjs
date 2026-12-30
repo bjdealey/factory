@@ -22,6 +22,7 @@ import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { PRODUCT_FILE, ProductError, parseProduct } from './lib/product.mjs';
 import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
@@ -118,6 +119,19 @@ function readFeature(repo, spec) {
 }
 
 /**
+ * What the dossier says about an app, from the settings on develop, which is what ships.
+ * @param {any} result
+ * @returns {import('./lib/dossier.mjs').MobileRelease}
+ */
+function readMobile(result) {
+  const { mobile, existing } = parseProduct(git(['show', `origin/develop:${PRODUCT_FILE}`]));
+  if (!mobile) throw new ProductError(`${PRODUCT_FILE} on develop has no mobile settings`);
+  const { stores, expoProject, ascApp } = mobile;
+  const previewUrl = result.preview?.url ?? '';
+  return { stores, expoProject, ascApp, previewUrl, ...(existing && { existing }) };
+}
+
+/**
  * Everything the dossier needs, read from GitHub, git and the ledger.
  * @param {any} result
  * @param {string} repo
@@ -182,10 +196,11 @@ function gather(result, repo, filesPath) {
   } else {
     trackAllBranches();
     git(['fetch', '--quiet', 'origin', 'main', 'develop']);
-    changedFiles = git(['diff', '--name-only', 'origin/main...origin/develop'])
+    changedFiles = git(['diff', '--name-only', '--no-renames', 'origin/main...origin/develop'])
       .split('\n')
       .filter(Boolean);
   }
+  const mobile = result.platform === 'mobile' ? readMobile(result) : null;
   const version =
     result.release?.version || JSON.parse(git(['show', 'origin/develop:package.json'])).version;
   const migrations = Array.isArray(result.migrations) ? result.migrations : [];
@@ -211,6 +226,7 @@ function gather(result, repo, filesPath) {
     changedFiles,
     budget: budgetFromRuns(state?.runs ?? [], since, ESTIMATES),
     deferred,
+    ...(mobile && { mobile }),
   };
 }
 

@@ -24,3 +24,8 @@ prints the results as one line that Verify reads.
 
 Each check takes tens of minutes. Public repos don't pay for these machines; private ones do. A simulator build isn't signed
 as the store's is, so signing is first tried at release.
+
+Each platform builds on one machine and runs its flows on another, which gets only the finished app: a
+package's script or the product's config could otherwise change what is reported. The app itself still
+says which commit it is and which errors it had, so app code written to lie about them would be believed.
+Catching that is left to the review of each PR.

@@ -72,7 +72,7 @@ function main(argv) {
         'number,url,body',
       ]);
       decision.file.forEach((finding, index) => {
-        const issue = findingIssue(finding, decision.loop, index);
+        const issue = findingIssue(finding, decision.loop, index, result?.platform);
         const existing = open.find(
           (/** @type {{ body: string }} */ o) => taskKey(o.body) === issue.key,
         );

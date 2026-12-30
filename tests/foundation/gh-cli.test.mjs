@@ -157,6 +157,9 @@ describe('what it refuses, calling nothing', () => {
     [...create, '--base=main', '--head', 'develop'],
     [...create, '-B', 'main', '-H', 'feat/factory/spec'],
     [...create, '-B', 'main', '-H', 'other:factory/spec'],
+    [...create, '-B', 'main', '-H', 'other:factory/adopt'],
+    [...create, '-B', 'main', '-H', 'factory/adopt-more'],
+    [...create, '-B', 'main', '-H', 'factory/adopt\n'],
     [...create, '--base', 'feat/x', '--head', 'factory/spec'],
     [...create, '--base', 'develop', '--base', 'main'],
     [...create, '--base', 'main', '--head', 'factory/spec', '--head', 'develop'],
@@ -201,12 +204,13 @@ describe('what it refuses, calling nothing', () => {
     }
   });
 
-  test('but PRs into develop, and a spec PR into main, open', () => {
+  test('but PRs into develop, and a spec or adoption PR into main, open', () => {
     for (const where of [
       ['--base', 'develop'],
       ['-B=develop', '--draft'],
       ['--base', 'main', '--head', 'factory/spec'],
       ['--base=main', '-H', 'factory/spec-due-dates'],
+      ['--base', 'main', '--head', 'factory/adopt'],
     ]) {
       assert.equal(local([...create, ...where]).status, 0, where.join(' '));
     }

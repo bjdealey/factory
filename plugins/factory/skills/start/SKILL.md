@@ -1,6 +1,6 @@
 ---
 name: start
-description: Starts a new factory product from an idea, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
+description: Starts a new factory product from an idea, converts an existing repo into one, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
 allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(pnpm:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -12,9 +12,14 @@ release PR. The stage order and skill names are in [pipeline.md](../_shared/pipe
 
 Arguments: `$ARGUMENTS`
 
-- `"<idea>"`: if this folder is a product repo (`.factory/hooks/guard.mjs` is in it), it's **a feature
-  for that product**: go to [feature.md](references/feature.md), which says how each step below differs.
-  Anywhere else it's a new product. Start at step 0.
+- `"<idea>"`, by the folder this session is in:
+  - **A product repo** (`.factory/hooks/guard.mjs` is in it): it's **a feature for that product**. Go to
+    [feature.md](references/feature.md), which says how each step below differs. The one exception is a repo that the factory
+    was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
+    its first cycle isn't over, so this is no feature: do what `--continue` does.
+  - **Another git repo, with its `origin` on GitHub**: do step 0, then go to [convert.md](references/convert.md), which offers
+    to add the factory to it.
+  - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
 - `--wait`: the spec PR is open, or has just merged. Go straight to step 12.
@@ -34,7 +39,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 
 If it says that this doesn't look like a factory product yet, and `git ls-remote --heads origin factory/spec`
 prints a branch, it's a new product with no spec PR yet: run it again with `--new`. If it fails otherwise, pass on
-its message and stop. Then the open spec PR's branch gives the slug and the branch:
+its message, with any link in it, and stop. If it prints stage `define` and `.factory/product.json` has `existing`, the factory
+was added to a repo with code of its own: do "After the merge" in [convert.md](references/convert.md) first. Then the open spec PR's branch gives the slug and the branch:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
@@ -81,6 +87,16 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs"
 
 If it isn't all done, invoke `factory:setup` and help the user finish it here.
 
+**In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) run this instead: those tools and sign-ins are only on the
+user's computer.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs"
+```
+
+On exit 0, go on: warnings and notes don't stop Define. On exit 1, show the user its "To fix" lines and what
+failed, and stop.
+
 ## 1. Interview → `spec/INTENT.md`
 
 Invoke `agent-skills:interview-me` on the idea. Besides its own restate lines, settle these,
@@ -88,8 +104,17 @@ one question at a time like the rest:
 
 - **Name:** the repo name, lowercase words joined by hyphens (guess one from the idea).
 - **Title:** how the product is shown to people.
-- **Platforms:** `web` and `api` in Milestone 1. Record mobile or desktop requests under "Out of
-  scope" as later milestones.
+- **Platform:** a site (`web`, or `web,api` when it needs a server) or a phone app (`mobile`, made with Expo).
+  One product is one or the other: if they want both, settle which comes first, and put the other under "Out of
+  scope" as a product of its own. There is no desktop yet: record that there too.
+- **For `mobile` only**, two more:
+  - **Stores:** `ios`, `android` or both. **Before they choose iOS, say** that its signing keys are made once in a
+    terminal, on any computer: there's no way to do that in a browser. Say too that Apple's programme is paid each year
+    and Google's account once, and that releases go to testers only.
+  - **Identifier:** such as `com.example.player`, from a domain or name of theirs (guess one). Two or more
+    words of lower-case letters and digits, with dots between them, each starting with a letter and none a Java
+    keyword (such as `new` or `class`). **Say that it can never change once a store has the
+    app**, so they must confirm it.
 
 **Factory override:** when the user gives an explicit yes, don't stop. Write the confirmed
 intent to `./<name>.intent.md` in the current folder (the repo doesn't exist yet) and go on.
@@ -102,9 +127,23 @@ lines with the user.
 
 ## 3. The product repo and its setup
 
+For a repo that the factory was added to, [convert.md](references/convert.md) takes the place of everything here before the
+product checklist.
+
+**In a cloud session, with no repo to go on in, don't run `new-repo.mjs`:** a repo with the factory's settings can't
+be made from there. Give the user the confirmed intent in a code block, then these three steps, and stop:
+
+1. On GitHub, make a new repo named `<name>`, public, with "Add a README" ticked.
+2. Start a new cloud session on that repo.
+3. There, run the same command again: `/factory:start "<idea>"`. Paste the intent with it, so that the interview is short.
+
+On a computer:
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/new-repo.mjs" --name <name> --platforms web,api --title "<title>" --description "<one line from the intent>"
 ```
+
+`--platforms` is what the interview settled. For `mobile`, add `--app-id <identifier> --stores <ios,android>`.
 
 In the new repo: `git switch -c factory/spec`, move the intent file to `spec/INTENT.md`,
 commit, and push the branch.
@@ -124,17 +163,32 @@ Claude yourself, and walk them through theirs. Every required step must be ✅ b
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms web
 ```
 
-In a cloud session the checklist only says that it needs the user's own computer. Carry on with
-step 4, and in step 11 put under the PR's "Known risks" that the setup checklist wasn't run, and
-that the user should run `/factory:start --continue` in the product folder on their computer before
-merging: it starts with that checklist. (`/factory:setup` checks only the computer.)
+For a mobile product, end it with `--platforms mobile --stores <its stores>` instead. When the user gives you Expo's project ID
+or the app's Apple ID, write it to `mobile.expoProject` or `mobile.ascApp` in `.factory/product.json`, on `<branch>`, and commit
+it: neither is secret. Change nothing else there. Once the spec PR has merged, it goes in a PR into `develop` that the user
+merges, since `merge-pr.mjs` refuses that file. Keys and tokens they enter themselves, never through you.
+
+**A mobile product's Expo, store and Sentry steps can stay open**, on a computer too: some wait for Apple for days, and the iOS signing
+keys can be made only after the spec PR has merged. Of its steps, only the protection and those that aren't about Expo, a store
+or Sentry must be ✅. Tell the user what stays open and that **all of it must be done before they merge the release PR**: before it
+builds, the release checks only Expo's token, the two IDs and the environment. Without a signing key or a store's key, it fails
+during the build or after it. List the open steps, and that, under the PR's "Known risks" in step 11.
+
+**In a cloud session** the checklist checks nothing: it lists the steps, and exits 1. Carry on with
+step 4, and in step 11 list under the PR's "Known risks" the setup steps that couldn't be checked. For a mobile
+product, show the user the list now, since each step says how to do it in a browser, ask for the two IDs if they have them, and
+don't wait for the rest: Build needs only the protection. For a web product, also say there that the user
+should run `/factory:start --continue` in the product folder on their computer before merging: it starts with that
+checklist. (`/factory:setup` checks only the computer.)
 
 ## 4. Spec → `spec/SPEC.md`
 
 Invoke `agent-skills:spec-driven-development` and write the product spec, V1, from
 `spec/INTENT.md`. Clarifying questions are allowed here. Its stops for approval are folded into
 gate 1 (see the rules above). The stack is the template's: React + Vite in `apps/web`, Hono in
-`apps/api`, `packages/shared`, Railway, Sentry. Anything left for later goes under "Out of
+`apps/api`, `packages/shared`, Railway, Sentry. For a mobile product: Expo (TypeScript, Expo Router) in
+`apps/mobile`, `packages/shared`, Sentry, and no server. Name its key screens, and what each must work with: small and
+large text, a screen reader, no network. Anything left for later goes under "Out of
 scope".
 
 ## 5. Constraints → `CONSTRAINTS.md`
@@ -145,12 +199,13 @@ for this product. Use the skill's defaults wherever the user gave no number.
 ## 6. Interfaces → `spec/interfaces.md`
 
 Invoke `agent-skills:api-and-interface-design` for the contracts between `apps/web`,
-`apps/api` and `packages/shared`: endpoints, types, errors.
+`apps/api` and `packages/shared`: endpoints, types, errors. For a mobile product: between `apps/mobile` and
+`packages/shared`, what's stored on the phone and how a later version reads it, and any service it calls.
 
 ## 7. Decisions → `docs/adr/`
 
 Invoke `agent-skills:documentation-and-adrs`. Write at least: the stack, data storage, the
-auth approach (if any) and hosting, as `docs/adr/0001-<slug>.md` onward.
+auth approach (if any) and hosting (for a mobile product: its stores), as `docs/adr/0001-<slug>.md` onward.
 
 ## 8. Doubt review (never skipped)
 
@@ -208,8 +263,8 @@ approval. Never write or change `approval.json` by hand.
 
 ## 11. Open the spec PR
 
-Re-run the product checklist from step 3: everything required must be ✅ (in a cloud
-session, see step 3). Then write the body
+Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
+product or in a cloud session. Then write the body
 from [pr-body.md](references/pr-body.md), using `table` from create-issues and `markdown` from
 the last budget run, push, and open it:
 

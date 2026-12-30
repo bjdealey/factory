@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { whereAdoption } from './lib/adoption.mjs';
 import { readApproval } from './lib/cycle.mjs';
 import { lastBuildRun, readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
@@ -15,6 +16,7 @@ import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { PLATFORMS, PRODUCT_FILE, ProductError, readProduct } from './lib/product.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
 import { nextAction } from './lib/summary.mjs';
 
@@ -43,7 +45,6 @@ exit codes: 0 ok, 1 usage or state error, 3 schema violation, 4 GitHub unreachab
             5 ledger busy`;
 
 const EXIT = { ok: 0, usage: 1, schema: 3, github: 4, busy: 5 };
-const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 
 const SCHEMA = JSON.parse(
   readFileSync(new URL('../schemas/ledger.schema.json', import.meta.url), 'utf8'),
@@ -289,7 +290,8 @@ function main(argv) {
               .split(',')
               .map((name) => name.trim())
               .filter(Boolean)
-          : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
+          : (readProduct(checkout)?.platforms ??
+            PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name))));
       // Read GitHub before taking the lock: the network can be slow.
       const github = fetchGitHubState(
         (args) => ghJson(args, { cwd: checkout }),
@@ -298,9 +300,24 @@ function main(argv) {
       const nothingOnGitHub =
         github.specPrs.length + github.releasePrs.length + github.issues.length === 0;
       if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
-        throw new core.UsageError(
-          `GitHub shows no factory PRs or issues in ${github.repo.nameWithOwner}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
-        );
+        const name = github.repo.nameWithOwner;
+        // An existing repo that the factory was added to is at Define before it has a spec PR.
+        const { state, next } = whereAdoption(name, { cwd: checkout });
+        if (state === 'open' || state === 'closed')
+          throw new core.UsageError(
+            [next.text, next.url, next.command && `To start again: ${next.command}`]
+              .filter(Boolean)
+              .join(' '),
+          );
+        if (state !== 'merged' && state !== 'define')
+          throw new core.UsageError(
+            `GitHub shows no factory PRs or issues in ${name}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
+          );
+        // From before the merge, the checkout has no guard, and neither has a session that started in it.
+        if (!existsSync(join(checkout, PRODUCT_FILE)))
+          throw new core.UsageError(
+            `The factory is in ${name} now, but this folder is from before that, so its guard isn't on here. Get the newest main (git switch main, then git pull), then start a new session here and run /factory:start --continue`,
+          );
       }
       trackAllBranches(checkout);
       mkdirSync(paths.dir, { recursive: true });
@@ -486,7 +503,7 @@ function main(argv) {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (err) {
-  if (err instanceof core.UsageError) {
+  if (err instanceof core.UsageError || err instanceof ProductError) {
     process.stderr.write(`ledger: ${err.message}\n`);
     process.exitCode = EXIT.usage;
   } else if (err instanceof SchemaViolation) {

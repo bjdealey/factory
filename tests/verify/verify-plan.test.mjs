@@ -16,6 +16,7 @@ import {
   assess,
   deployBlockers,
   latestRelease,
+  timeLeft,
 } from '../../plugins/factory/scripts/verify-plan.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { finding, STAGING } from './harness.mjs';
@@ -406,6 +407,79 @@ describe('verify-plan assess', () => {
   });
 });
 
+describe('verify-plan assess, for a mobile product', () => {
+  const url = 'https://github.com/o/r/actions/runs/7';
+  const flows = [{ platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 }];
+  const app = { url, ready: true, detail: '1 flow passed on ios', flows };
+  const warning = 'sentry: no test error was sent';
+  const mobile = {
+    ...{ platforms: ['mobile'], preview: null, app },
+    sentry: { ok: true, detail: 'Sentry', fix: '', warning },
+  };
+
+  it('gives the workflow the preview in place of staging', () => {
+    const result = plan(mobile);
+    assert.equal(result.next, 'verify');
+    const args = /** @type {any} */ (result.args);
+    assert.deepEqual([args.platform, args.preview], ['mobile', { url, flows }]);
+    assert.ok(!('stagingUrl' in args));
+    assert.deepEqual(args.warnings, [warning]);
+    assert.deepEqual(
+      result.checks.map((c) => c.id),
+      [
+        'guard',
+        'gate1',
+        'blocked-issues',
+        'develop-has-main',
+        'skills',
+        'develop-ci',
+        'preview',
+        'sentry',
+      ],
+    );
+    assert.equal(plan({ ...mobile, sentry: undefined }).next, 'read-sentry');
+  });
+
+  it('blocks with a fix when the preview is not ready or not readable', () => {
+    for (const [bad, detail, fix] of /** @type {const} */ ([
+      [
+        { ...app, ready: false, detail: 'ios: no flow ran' },
+        /ios: no flow ran/,
+        /runs\/7.*PR into develop/,
+      ],
+      [
+        { ...app, url: '', ready: false, detail: 'no run' },
+        /no run/,
+        /mobile-preview\.yml is on develop/,
+      ],
+      [
+        { ...app, url: '', ready: false, unread: true, detail: 'HTTP 502' },
+        /HTTP 502/,
+        /Once GitHub can be read/,
+      ],
+      [null, /not read/, /Once GitHub/],
+    ])) {
+      const result = plan({ ...mobile, app: bad });
+      assert.equal(result.next, 'blocked');
+      assert.equal(result.args, null);
+      const check = result.checks.find((c) => !c.ok);
+      assert.equal(check?.id, 'preview');
+      assert.match(check?.detail ?? '', detail);
+      assert.match(check?.fix ?? '', fix);
+      assert.doesNotMatch(result.detail, /staging|Railway/i);
+    }
+    const red = { ...facts().ci, conclusion: 'failure' };
+    assert.equal(plan({ ...mobile, ci: red, app: null }).checks.at(-1)?.id, 'develop-ci');
+  });
+
+  it('knows its release PR by the Preview line', () => {
+    const body = `## Evidence\n- Preview: ${url} (sha ${SHA.slice(0, 7)})\n`;
+    const releasePr = { number: 9, url: 'x', body };
+    assert.equal(plan({ ...mobile, releasePr }).next, 'gate2');
+    assert.equal(plan({ ...mobile, releasePr, developSha: 'f'.repeat(40) }).next, 'verify');
+  });
+});
+
 describe('verify-plan.mjs', () => {
   it('outside the product checkout: blocked on the guard, without reading GitHub', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -456,7 +530,7 @@ describe('verify-plan.mjs', () => {
    * @param {string} stub the gh stand-in, relative to this file
    * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string, args?: string[]) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
    */
-  async function withProduct(stub, use) {
+  async function withProduct(stub, use, platforms = 'web') {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
     try {
       const bin = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
@@ -513,7 +587,7 @@ describe('verify-plan.mjs', () => {
         const out = spawnSync(process.execPath, command, { encoding: 'utf8', cwd: product, env });
         assert.equal(out.status, 0, out.stderr);
       };
-      ledger('init', '--product', 'demo', '--repo', 'o/r', '--platforms', 'web');
+      ledger('init', '--product', 'demo', '--repo', 'o/r', '--platforms', platforms);
       ledger('gate', 'gate1', 'passed', '--pr', '3');
       await use({
         dir,
@@ -641,6 +715,76 @@ describe('verify-plan.mjs', () => {
     } finally {
       staging.close();
     }
+  });
+
+  it("takes ci's wait out of the mobile preview's", () => {
+    assert.equal(timeLeft(6600, 0), 6600);
+    assert.equal(timeLeft(6600, 30 * 60_000), 4800);
+    assert.equal(timeLeft(60, 90_000), 0);
+  });
+
+  it("reads a mobile product's preview run, in a cloud session, and blocks when it can't", async () => {
+    const use = async (/** @type {any} */ product) => {
+      const { sha } = product;
+      const home = { platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 };
+      const settings = {
+        ...{ name: 'demo', owner: 'o', factoryRepo: 'o/factory', platforms: ['mobile'] },
+        mobile: { id: 'com.example.demo', stores: ['ios'], expoProject: '', ascApp: '' },
+      };
+      const run = {
+        id: 7,
+        run_number: 1,
+        head_sha: sha,
+        status: 'completed',
+        conclusion: 'success',
+      };
+      const url = 'https://github.com/o/r/actions/runs/7';
+      const line = `factory:preview ${JSON.stringify({ platform: 'ios', sha, flows: [home] })}`;
+      const ci = { databaseId: 1, headSha: sha, status: 'completed', conclusion: 'success' };
+      const answers = {
+        ...{ '/releases': [], '/user': { login: 'octo' }, '/pulls': [], '/issues': [] },
+        '/actions/workflows/mobile-preview.yml/runs': {
+          workflow_runs: [{ ...run, html_url: url }],
+        },
+        '/actions/runs/7/jobs': { jobs: [{ id: 3, name: 'ios', conclusion: 'success' }] },
+        '/actions/jobs/3/logs': { text: line },
+        '/contents/.factory/product.json': {
+          content: Buffer.from(JSON.stringify(settings)).toString('base64'),
+        },
+        runs: [
+          { has: 'ci.yml', stdout: [{ ...ci, url: 'https://github.com/o/r/actions/runs/1' }] },
+        ],
+      };
+      const plan = (/** @type {Record<string, any>} */ more = {}) => {
+        const gh = cloud({ ...answers, ...more });
+        const session = Object.entries(gh.env).filter(([name]) => name.startsWith('FACTORY_GH_'));
+        return product.plan(Object.fromEntries(session), '', ['--preview-timeout', '0']);
+      };
+      const ready = await plan();
+      assert.equal(ready.json.next, 'verify', ready.text);
+      assert.deepEqual(ready.json.args.preview, { url, flows: [home] });
+      assert.match(ready.json.args.warnings.join(), /no test error was sent/);
+
+      const other = line.replace(sha, 'f'.repeat(40));
+      const wrong = await plan({ '/actions/jobs/3/logs': { text: other } });
+      assert.deepEqual([wrong.code, wrong.json.next], [1, 'blocked'], wrong.text);
+      assert.match(wrong.json.detail, /the app that ran was fffffff, not this commit/);
+      const unread = await plan({ '/actions/runs/7/jobs': { status: 502, body: {} } });
+      assert.deepEqual([unread.code, unread.json.next], [1, 'blocked'], unread.text);
+      assert.match(unread.json.detail, /couldn't be checked.*Once GitHub can be read/);
+      const none = { '/actions/workflows/mobile-preview.yml/runs': { status: 404, body: {} } };
+      assert.match(
+        (await plan(none)).json.detail,
+        /Check that .*mobile-preview\.yml is on develop/,
+      );
+      const going = { workflow_runs: [{ ...run, html_url: url, status: 'in_progress' }] };
+      const slow = await plan({ '/actions/workflows/mobile-preview.yml/runs': going });
+      assert.match(slow.json.detail, /gave up after.*Once it finishes/);
+      const broken = { content: Buffer.from('{').toString('base64') };
+      const settled = await plan({ '/contents/.factory/product.json': broken });
+      assert.match(settled.json.detail, /Correct \.factory\/product\.json/);
+    };
+    await withProduct('./gh-sentry-stub.mjs', use, 'mobile');
   });
 
   it('reads the release, ci, staging and Sentry, then hands Verify its args', async () => {

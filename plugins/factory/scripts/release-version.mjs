@@ -158,10 +158,14 @@ function git(args, cwd) {
 
 /** @param {string} cwd */
 function latestTag(cwd) {
-  const result = spawnSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'], {
-    cwd,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    'git',
+    ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*.[0-9]*.[0-9]*'],
+    {
+      cwd,
+      encoding: 'utf8',
+    },
+  );
   return result.status === 0 ? result.stdout.trim() : '';
 }
 

@@ -100,8 +100,22 @@ describe('new-repo', () => {
     ]) {
       assert.ok(tracked.includes(f), f);
     }
-    assert.ok(!tracked.some((f) => /^\.factory\/(ledger|product)\.json$/.test(f)));
-    assert.ok(existsSync(join(dir, '.factory', 'product.json')));
+    assert.ok(!tracked.includes('.factory/ledger.json'));
+    assert.ok(tracked.includes('.factory/product.json'), 'a new session can read the settings');
+    const settings = readFileSync(join(dir, '.factory', 'product.json'), 'utf8');
+    assert.deepEqual(JSON.parse(settings).platforms, ['web', 'api']);
+    assert.deepEqual(Object.keys(JSON.parse(settings)).sort(), [
+      'createdAt',
+      'description',
+      'factoryRepo',
+      'factoryVersion',
+      'name',
+      'owner',
+      'platforms',
+      'repo',
+      'title',
+      'visibility',
+    ]);
     assert.equal(box.git(['status', '--porcelain'], dir), '', 'nothing left uncommitted');
   });
 
@@ -144,6 +158,35 @@ describe('new-repo', () => {
   });
 });
 
+describe('new-repo for an app', () => {
+  const box = sandbox();
+  after(box.cleanup);
+
+  it('makes a mobile product with its settings committed', () => {
+    const dir = join(box.root, 'player');
+    const app = ['--app-id', 'com.example.player', '--stores', 'android,ios'];
+    const r = box.newRepo(['--name', 'player', '--platforms', 'mobile', ...app, '--dir', dir]);
+    assert.equal(r.status, 0, r.stderr);
+    const tracked = box.git(['ls-files'], dir).split('\n');
+    for (const f of ['apps/mobile/app.config.ts', '.github/workflows/mobile-preview.yml'])
+      assert.ok(tracked.includes(f), f);
+    assert.ok(!tracked.some((f) => f.startsWith('apps/web') || f.startsWith('apps/api')));
+    const settings = JSON.parse(box.git(['show', 'main:.factory/product.json'], dir));
+    assert.deepEqual(settings.platforms, ['mobile']);
+    assert.deepEqual(settings.mobile, {
+      id: 'com.example.player',
+      stores: ['ios', 'android'],
+      expoProject: '',
+      ascApp: '',
+    });
+    assert.ok(!('appId' in settings), 'said once');
+    const config = readFileSync(join(dir, 'apps', 'mobile', 'app.config.ts'), 'utf8');
+    assert.match(config, /com\.example\.player/);
+    const ledger = JSON.parse(readFileSync(join(dir, '.factory', 'ledger.json'), 'utf8'));
+    assert.deepEqual(ledger.platforms, ['mobile']);
+  });
+});
+
 describe('new-repo refuses', () => {
   const box = sandbox();
   after(box.cleanup);
@@ -159,6 +202,34 @@ describe('new-repo refuses', () => {
       const r = box.newRepo(args);
       assert.equal(r.status, 2, args.join(' '));
       assert.equal(box.calls().length, 0, 'nothing called before arguments are valid');
+    }
+  });
+
+  it('platforms it has no template for, and an app without its settings, by name', () => {
+    const id = ['--app-id', 'com.example.player'];
+    const stores = ['--stores', 'ios'];
+    for (const [platforms, rest, why] of /** @type {[string, string[], RegExp][]} */ ([
+      ['desktop', [], /^desktop: .*no template/],
+      ['web,desktop', [], /^desktop: /],
+      ['api', [], /^api without web/],
+      ['mobile,web', [...id, ...stores], /^mobile with web: /],
+      ['mobile,api', [...id, ...stores], /^mobile with api: /],
+      ['web,api,mobile', [...id, ...stores], /^mobile with web and api: /],
+      ['web,web', [], /once/],
+      ['mobile', stores, /^the app's identifier is missing/],
+      ['mobile', ['--app-id', 'com.Example.x', ...stores], /identifier "com\.Example\.x" must be/],
+      ['mobile', id, /^the stores must be ios, android or both/],
+      ['mobile', [...id, '--stores', 'ios,amazon'], /^the stores must be/],
+      ['web', id, /only for mobile/],
+      ['web', stores, /only for mobile/],
+    ])) {
+      const dir = join(box.root, 'refused');
+      const args = ['--name', 'refused', '--platforms', platforms, ...rest, '--dir', dir];
+      const r = box.newRepo(args);
+      assert.equal(r.status, 2, args.join(' '));
+      assert.match(r.stderr, why, args.join(' '));
+      assert.ok(!existsSync(dir), 'nothing on disk');
+      assert.equal(box.calls().length, 0, 'nothing on GitHub');
     }
   });
 

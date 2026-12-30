@@ -14,6 +14,21 @@ the run is incomplete and Verify blocks rather than release unchecked.
 | `security-performance`                                         | `factory:release-lead` (Opus) | `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, `pnpm audit --prod`                                  | A high or critical vulnerability; a `CONSTRAINTS.md` budget exceeded                                                      |
 | `docs`                                                         | `factory:tester` (Haiku)      | `agent-skills:documentation-and-adrs`                                                                                                | README run instructions that don't work; an ADR the code contradicts                                                      |
 
+## A mobile product
+
+There is no staging. GitHub built the app from `develop` HEAD and ran its flows on an emulator and a
+simulator (`mobile-preview.yml`); `preview-mobile.mjs` read that run's log, and the workflow gets it as
+`preview: {url, flows}` with `platform: "mobile"`. The checks keep their agents and models. Two differ
+in kind, and the others leave out what needs a deployment or a phone:
+
+| Check          | What it reads                                                | What blocks the release                                                                                      |
+| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `e2e`          | the run's flows, and the files in `apps/mobile/.maestro/`     | A flow that failed, or a smoke flow missing from the run                                                     |
+| `screen-sweep` | the screens the flows opened, and those in `spec/SPEC.md`     | A key screen in the spec that no flow opened; a flow that logged an uncaught error. Replaces `browser-sweep` |
+
+`verify-plan.mjs` blocks before the checks when the run failed, tested another commit or can't be read.
+It never blocks on Sentry for a mobile product, but warns in the release PR that no test error was sent.
+
 ## Weighing findings
 
 - **Blocking, `fixBy: "build"`:** a code change fixes it. It becomes a `found-in-verify` issue

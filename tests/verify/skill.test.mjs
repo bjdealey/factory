@@ -83,6 +83,8 @@ describe('the verify skill', () => {
     assert.match(SKILL, /then checks Sentry/);
     const limit = Number(/`timeout: (\d+)`/.exec(SKILL)?.[1]);
     assert.ok(limit > (30 + 15 + 15) * 60_000, 'longer than ci, staging and Sentry together');
+    assert.equal(limit, 120 * 60_000, "longer than a mobile product's 110 minutes");
+    assert.match(read('scripts/verify-plan.mjs'), /'preview-timeout'\], 6600\)/);
     assert.match(
       read('skills/verify/references/fix-loop.md'),
       /since Gate 1 or the previous release, whichever is later/,
@@ -110,6 +112,8 @@ describe('the verify skill', () => {
       assert.match(workflow, new RegExp(`id: '${id}'`), `verify.js runs ${id}`);
       assert.match(checks, new RegExp(`\\| \`${id}\``), `checks.md lists ${id}`);
     }
+    assert.match(workflow, /id: 'screen-sweep'/);
+    assert.match(checks, /\| `screen-sweep`/);
     assert.match(checks, /`factory:tester` \(Haiku\)/);
     assert.match(checks, /`factory:release-lead` \(Opus\)/);
   });

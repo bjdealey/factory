@@ -103,10 +103,101 @@ describe('the start skill', () => {
     );
   });
 
-  it('carries on in a cloud session, where the checklist cannot run', () => {
-    const step3 = skill.slice(skill.indexOf('## 3. '), skill.indexOf('## 4. '));
-    assert.match(step3, /In a cloud session [\s\S]*Carry on with\s+step 4[\s\S]*Known risks/);
-    assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't run/);
+  const step = (/** @type {number} */ n) =>
+    skill
+      .slice(skill.indexOf(`\n## ${n}. `), skill.indexOf(`\n## ${n + 1}. `))
+      .replace(/\s+/g, ' ');
+
+  it('carries on in a cloud session, where the checklist cannot check anything', () => {
+    assert.match(
+      step(3),
+      /In a cloud session\*\* the checklist checks nothing.*Carry on with step 4.*"Known risks" the setup steps that couldn't be checked/,
+    );
+    assert.match(read('skills/start/references/pr-body.md'), /setup steps couldn't be checked:/);
+    assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't check/);
+  });
+
+  it('in a cloud session starts with the doctor, and on a computer with the setup check', () => {
+    const [computer, cloud] = step(0).split('**In a cloud session**');
+    assert.match(computer, /setup-check\.mjs" ``` If it isn't all done, invoke `factory:setup`/);
+    assert.match(
+      cloud,
+      /run this instead.*doctor\.mjs" ``` On exit 0, go on.*On exit 1, .* stop\./,
+    );
+    assert.doesNotMatch(cloud, /setup-check/);
+  });
+
+  it('in a cloud session with no repo makes none, and says how to go on', () => {
+    const text = step(3);
+    const [cloud, computer] = text.split(' On a computer: ');
+    assert.match(cloud, /don't run `new-repo\.mjs`/);
+    const parts = ['Add a README', 'new cloud session on that repo', '/factory:start "<idea>"'];
+    const at = parts.map((part) => cloud.indexOf(part));
+    assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
+    assert.match(computer, /new-repo\.mjs" --name <name>/);
+    assert.match(computer, /add `--app-id <identifier> --stores <ios,android>`/);
+  });
+
+  it('offers to convert a repo with code, before any interview, and only the owner merges', () => {
+    const text = read('skills/start/references/convert.md').replace(/\s+/g, ' ');
+    const order = [
+      'status.mjs" --json',
+      '## Ask one question',
+      '## The interview',
+      '**read the existing code first**',
+      'adopt-repo.mjs" --platforms',
+      '**they** merge it, never you',
+      '## After the merge',
+      'adopt-repo.mjs" --finish',
+      'factory/spec origin/main',
+    ];
+    const at = order.map((part) => text.indexOf(part));
+    assert.ok(
+      at.every((n, i) => n > (at[i - 1] ?? -1)),
+      String(at),
+    );
+    for (const state of ['open', 'merged', 'define', 'closed'])
+      assert.match(text, new RegExp(`\\| ..adoption.*"${state}"`), state);
+    assert.match(text, /In a cloud session, don't offer the second/);
+    assert.match(text, /--app-id <identifier> --stores <ios,android>/);
+    assert.match(skill, /Another git repo, with its `origin` on GitHub.*do step 0/);
+  });
+
+  it("holds an adopted repo's interview once, and takes no request in its first cycle for a feature", () => {
+    const sequence = read('skills/start/references/sequence.md').replace(/\s+/g, ' ');
+    assert.match(sequence, /step 1 is done when `spec\/INTENT\.md` is on `origin\/main`: never/);
+    const flat = skill.replace(/\s+/g, ' ');
+    assert.match(flat, /has `existing` in `\.factory\/product\.json`: run the rebuild below first/);
+    assert.match(flat, /this is no feature: do what `--continue` does/);
+    assert.match(flat, /stage `define` and .* has `existing`,.*"After the merge" in/);
+  });
+
+  it('settles the platform, and for an app its stores and identifier, with what cannot be undone', () => {
+    const text = step(1);
+    assert.match(text, /a phone app \(`mobile`, made with Expo\)/);
+    assert.match(text, /can never change once a store has the app/);
+    assert.match(
+      text,
+      /\*\*Before they choose iOS, say\*\* that its signing keys are made once in a/,
+    );
+    assert.doesNotMatch(skill, /Record mobile/);
+    assert.match(step(3), /`mobile\.expoProject` or `mobile\.ascApp` .* on `<branch>`, and commit/);
+    assert.match(step(3), /--platforms mobile --stores <its stores>/);
+  });
+
+  it('has the planner and doubter know an app, and what no plan may change', () => {
+    const planner = read('agents/planner.md').replace(/\s+/g, ' ');
+    const doubter = read('agents/doubter.md');
+    for (const text of [planner, doubter]) assert.match(text, /`apps\/mobile`/);
+    assert.match(planner, /the area `mobile`/);
+    const never = /never plan changes to `mobile-preview\.yml`[^:]*/.exec(planner)?.[0] ?? '';
+    for (const file of ['.factory/product.json', 'apps/mobile/eas.json'])
+      assert.ok(never.includes(file), file);
+    assert.match(planner, /Never plan to remove or rewrite them/);
+    assert.match(
+      read('skills/start/references/feature.md').replace(/\s+/g, ' '),
+      /For a mobile product .*, skip the check of staging .* For any other, in a cloud session/,
+    );
   });
 
   it('keeps what a new session needs on the branch, each step before the next', () => {
@@ -148,6 +239,7 @@ describe('the start skill', () => {
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),
     ).sort();
     assert.deepEqual(refs, [
+      'convert.md',
       'feature.md',
       'issue-format.md',
       'pr-body.md',

@@ -83,6 +83,9 @@ describe('checkPlan', () => {
     assert.ok(!result.ok);
     assert.ok(result.problems.length >= 2, result.problems.join('\n'));
     assert.equal(checkPlan({ issues: [] }).ok, false);
+    const tv = checkPlan({ issues: [issue('a', [], { areas: ['mobile', 'tv'] })] });
+    assert.ok(!tv.ok);
+    assert.match(tv.problems.join(), /areas\/1: must be .* got "tv"/);
     assert.equal(checkPlan(null).ok, false);
   });
 });
@@ -126,6 +129,17 @@ describe('the task-issue format', () => {
       'area:api',
       'area:shared',
     ]);
+  });
+
+  it('takes mobile as an area, alone or with shared', () => {
+    for (const areas of [['mobile'], ['mobile', 'shared']]) {
+      const planned = /** @type {any} */ (issue('app', [], { areas }));
+      assert.equal(checkPlan({ issues: [planned] }).ok, true);
+      assert.deepEqual(
+        taskLabels(planned).filter((l) => l.startsWith('area:')),
+        areas.map((a) => `area:${a}`),
+      );
+    }
   });
 
   it('refuses to render before its dependencies have numbers', () => {

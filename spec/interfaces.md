@@ -128,12 +128,13 @@ given. Both use one shared function for that least.
     "existing": ["index.html", "ipod.js", "docs/notes.md"]
 
 `mobile` is there only with that platform. `id` is two or more dot-separated words of lower-case letters and digits, each
-starting with a letter: both stores take that. `expoProject` is Expo's project id and `ascApp` is App Store Connect's app id (iOS only). Neither
+starting with a letter and none a Java keyword: both stores take that. `expoProject` is Expo's project id and `ascApp` is App Store Connect's app id (iOS only). Neither
 is secret, and both start empty. The owner gives them in setup, and Define writes them on the spec branch, so the owner approves
 them by merging. Later changes come as a PR that the owner merges, since `merge-pr.mjs` refuses the file.
 
 `existing` is there only for an adopted repo: paths from the root, a folder (with `/`) only when the factory adds nothing inside it.
 `eslint.config.mjs` reads it, and the same paths are in `.prettierignore` and in `release.yml`'s `paths-ignore`, which also has `.factory/product.json`.
+An existing README and licence aren't in the list, since they aren't code, but Prettier and `release.yml` skip them too.
 
 `ledger rebuild` reads `platforms` from this file first, then from `apps/`.
 
@@ -163,7 +164,9 @@ ignore through `.git/info/exclude`. `merged` names each merged file and what was
 
 `node adopt-repo.mjs --finish`, after the merge, fetches the adoption PR's merge commit and its first parent (a shallow clone lacks them), and checks that every
 file of the parent is the same in the merge except the merged four. Then it pushes `develop` at `main`, and creates the labels
-and the ledger. It warns if the "pages build and deployment" run for that commit failed. Safe to run again. It exits as above.
+and the ledger. It warns if the "pages build and deployment" run for that commit failed. Safe to run again. It exits as above, and prints
+`{ok, sha, develop, labels, ledger, warnings}`: `develop` and `ledger` are `made` or `there`, and `labels` names the ones it made. A file that the merge
+changed is refused until `main` has it back as it was.
 
 ### Where an adoption is
 
@@ -173,11 +176,12 @@ and the ledger. It warns if the "pages build and deployment" run for that commit
 | the adoption PR open | gives its link; asks nothing | the same | waiting for the owner's merge |
 | it merged, no `develop` | does what `--continue` does | `--finish`, then step 4 | Claude's turn |
 | `develop` exists, no spec PR | the same | the first step whose file isn't there | Define |
-| the PR closed without merging | says so, and asks whether to start again | say so, and give the command | the same |
+| the PR closed without merging, or merged with no settings on `main` | says so, and asks whether to start again | say so, and give the command | the same |
 
 The first cycle of an adopted repo counts the interview as done when `spec/INTENT.md` is on `main`. "Adopted" means that the settings on
 `main` have `existing`, which is `[]` for a repo with only a README. In that cycle, `guard.mjs` being there doesn't make a request a feature.
-`ledger rebuild` takes these states as stage `define` without `--new`.
+`ledger rebuild` takes the merged states as stage `define` without `--new`, in a checkout that has the merge: in one from before it, it says to
+pull and to start a new session, since the guard isn't on there. A copy or fork of an adopted repo, with no adoption PR of its own, isn't one.
 
 `gh.mjs pr create` also takes base `main` from `factory/adopt`. `label create --force` gets a cloud form: create, and on "already exists", update.
 

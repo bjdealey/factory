@@ -17,7 +17,11 @@ describe('verify-findings.schema.json', () => {
   it('accepts a clean result and one with every kind of entry', () => {
     assert.deepEqual(validate(SCHEMA, { blocking: [], warnings: [], evidence: [] }), []);
     const full = {
-      blocking: [finding(), finding({ fixBy: 'you', risk: 'high', area: 'api', files: [] })],
+      blocking: [
+        finding(),
+        finding({ fixBy: 'you', risk: 'high', area: 'api', files: [] }),
+        finding({ area: 'mobile' }),
+      ],
       warnings: ['README mentions a script that no longer exists'],
       evidence: [{ label: 'E2E', detail: '41/42 passed against staging', url: '' }],
     };
@@ -35,7 +39,7 @@ describe('verify-findings.schema.json', () => {
   it('rejects unknown risks, areas and keys, and more than 5 files', () => {
     for (const extra of [
       { risk: 'critical' },
-      { area: 'mobile' },
+      { area: 'desktop' },
       { severity: 'high' },
       { files: ['a', 'b', 'c', 'd', 'e', 'f'] },
     ]) {

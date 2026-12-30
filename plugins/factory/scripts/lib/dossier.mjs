@@ -14,7 +14,13 @@ export const SECTIONS = [
   'Not in this release',
 ];
 const GATE_LINE =
-  /^\*\*Merging this PR is Gate 2\.\*\* It deploys v(\d+\.\d+\.\d+\S*) to production\./;
+  /^\*\*Merging this PR is Gate 2\.\*\* It (?:deploys v(\d+\.\d+\.\d+\S*) to production|sends v(\d+\.\d+\.\d+\S*) to testers on (?:TestFlight|Google Play|TestFlight and Google Play))\./;
+
+/** Files that an adopted repo shares with the factory: adopting merges or keeps its own. */
+const SHARED = [
+  ...['package.json', '.gitignore', '.gitattributes', '.prettierignore'],
+  ...['README.md', 'LICENSE'],
+];
 
 /** What must never appear in a public PR body. */
 const SECRETS = [
@@ -47,6 +53,15 @@ const SECRETS = [
  * @property {string[]} changedFiles every file the release PR changes
  * @property {{ calls: number, share: number, cap: number }} budget
  * @property {{ number: number, title: string }[]} deferred open factory:planned issues
+ * @property {MobileRelease} [mobile] for an app, which has no staging and no production
+ */
+/**
+ * @typedef {object} MobileRelease
+ * @property {string[]} stores ios, android or both
+ * @property {string} previewUrl the run that ran the app
+ * @property {string} expoProject empty until setup
+ * @property {string} ascApp empty until setup
+ * @property {string[]} [existing] in an adopted repo, its own files: paths, and folders ending in "/"
  */
 
 /** @param {string} text */
@@ -116,6 +131,96 @@ export function sectionItems(body, heading) {
 }
 
 /**
+ * The files of an adopted repo that a release changes: its own, and those it shares with the factory.
+ * @param {string[]} files
+ * @param {string[]} existing
+ */
+export const existingFiles = (files, existing) =>
+  files.filter(
+    (file) =>
+      SHARED.includes(file) ||
+      existing.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)),
+  );
+
+/**
+ * What each store still needs from the owner, as far as it can be told from here.
+ * @param {MobileRelease} mobile
+ * @param {boolean} first whether nothing was released before
+ */
+function storeNeeds({ stores, expoProject, ascApp }, first) {
+  const ios = stores.includes('ios');
+  const missing = [
+    ...(expoProject ? [] : ["Expo's project id (`mobile.expoProject`)"]),
+    ...(ios && !ascApp ? ["App Store Connect's app id (`mobile.ascApp`)"] : []),
+  ];
+  return [
+    ...(missing.length
+      ? [
+          `  - ⚠ Before merging: ${missing.join(' and ')} in \`.factory/product.json\`, on \`develop\`. Without ${missing.length > 1 ? 'them' : 'it'} the release stops before any build.`,
+        ]
+      : []),
+    ...(first
+      ? [
+          "  - ⚠ Before merging: the signing key and store key steps of the setup checklist. Nothing here can check them, and without them the release fails once it's building.",
+        ]
+      : []),
+    ...(ios
+      ? [
+          "  - TestFlight: Apple can still hold or refuse the build, and testers outside your team get it only after Apple's beta review. Check that they see it.",
+        ]
+      : []),
+    ...(stores.includes('android')
+      ? [
+          first
+            ? "  - Google Play: Google takes an app's first release only by hand. If this app hasn't had one, this release fails there, and its issue links the file to upload and says where."
+            : '  - Google Play: nothing. Check that testers see it.',
+        ]
+      : []),
+  ];
+}
+
+/** An app's own words in the dossier. @param {DossierInput} d @param {MobileRelease} mobile */
+function mobileText(d, mobile) {
+  const ios = mobile.stores.includes('ios');
+  const android = mobile.stores.includes('android');
+  const names = [...(ios ? ['TestFlight'] : []), ...(android ? ['Google Play'] : [])];
+  const changed = mobile.existing ? existingFiles(d.changedFiles, mobile.existing) : null;
+  const published = 'Merging also publishes them to whatever site `main` serves.';
+  return {
+    gate: `It sends v${d.version} to testers on ${names.join(' and ')}. Nothing goes to the public.`,
+    needs: ['- **Needed from you in the stores:**', ...storeNeeds(mobile, !d.previousTag)],
+    evidence: `- Preview: ${link('the run that ran the app', mobile.previewUrl)} (sha ${d.sha.slice(0, 7)})`,
+    ships: !changed
+      ? []
+      : changed.length
+        ? [
+            `- ⚠ It changes ${count(changed.length, 'file')} that ${changed.length === 1 ? 'was' : 'were'} here before the factory or that you share with it. ${published}`,
+            '',
+            ...folded(
+              'Those files',
+              changed.map((f) => `\`${f}\``),
+            ),
+          ]
+        : ['- It changes none of the files that were here before the factory.'],
+    wrong: [
+      `- If a build or an upload fails, nothing is published, and an issue says what each store has. ${d.previousTag ? `Testers keep ${d.previousTag}.` : 'Testers have no earlier version.'}`,
+      "- A store can't take a build back. To stop a bad one (you do this):",
+      ...(ios
+        ? [
+            '  - TestFlight: in App Store Connect, open TestFlight, then the build, and choose Expire Build.',
+          ]
+        : []),
+      ...(android
+        ? [
+            '  - Google Play: in the Play Console, open Testing, Internal testing, and choose Pause track.',
+          ]
+        : []),
+      '- Then fix it in a newer version, through a hotfix PR into `main`.',
+    ],
+  };
+}
+
+/**
  * The release PR body.
  * @param {DossierInput} d
  */
@@ -124,6 +229,7 @@ export function renderDossier(d) {
   const evidence = d.evidence.map((e) => `${e.label}: ${link(e.detail, e.url)}`);
   const high = d.ships.filter((s) => s.risk === 'high');
   const factory = factoryFiles(d.changedFiles);
+  const app = d.mobile && mobileText(d, d.mobile);
   const rollback = d.previousTag
     ? [
         `- Automatic: if the production smoke check fails, \`release.yml\` redeploys ${d.previousTag} within 15 minutes and opens an issue.`,
@@ -142,11 +248,12 @@ export function renderDossier(d) {
     ...(factory.length ? [`⚠ ${count(factory.length, 'factory file')} changed`] : []),
   ];
   const lines = [
-    `**Merging this PR is Gate 2.** It deploys v${d.version} to production. Nothing else is needed from you.`,
+    `**Merging this PR is Gate 2.** ${app?.gate ?? `It deploys v${d.version} to production. Nothing else is needed from you.`}`,
     '',
     `- **Ships:** ${d.ships.length ? count(d.ships.length, 'change') : 'maintenance only'}, listed below.`,
     '- **Checks:** none found anything that blocks the release.',
     `- **Read before merging:** ${look.length ? look.join(', ') : 'nothing in particular'}.`,
+    ...(app?.needs ?? []),
     '',
     '## What ships',
     ...(d.ships.length
@@ -155,9 +262,10 @@ export function renderDossier(d) {
             `- #${s.number} ${s.title} (risk: ${s.risk}${s.approved ? '; in the spec PR' : ''})`,
         )
       : ['- No factory issues: maintenance changes only.']),
+    ...(app?.ships ?? []),
     '## Evidence',
     `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}`,
-    `- Staging: the repo's \`STAGING_URL\` (sha ${d.sha.slice(0, 7)})`,
+    app?.evidence ?? `- Staging: the repo's \`STAGING_URL\` (sha ${d.sha.slice(0, 7)})`,
     '',
     ...(evidence.length ? folded(`What the checks saw (${evidence.length})`, evidence) : []),
     "## Risks and how they're handled",
@@ -181,7 +289,7 @@ export function renderDossier(d) {
       ? `- ⚠ This release changes ${factory.map((f) => `\`${f}\``).join(', ')}: ${link('the diff', compare)}. Check these before merging.`
       : '- None',
     '## If it goes wrong',
-    ...rollback,
+    ...(app?.wrong ?? rollback),
     '## Budget',
     `- This build-out: ~${d.budget.calls} agent calls ≈ ${percent(d.budget.share)} of the weekly allowance (cap ${percent(d.budget.cap)})${d.budget.share > d.budget.cap ? ' ⚠ over the cap' : ''}`,
     '## Not in this release',
@@ -204,7 +312,7 @@ export function checkDossier(text) {
   const problems = [];
   if (!GATE_LINE.test(body.split('\n')[0] ?? '')) {
     problems.push(
-      'the first line must be "**Merging this PR is Gate 2.** It deploys v<x.y.z> to production."',
+      'the first line must be "**Merging this PR is Gate 2.** It deploys v<x.y.z> to production." or, for an app, "… It sends v<x.y.z> to testers on <stores>."',
     );
   }
   let last = -1;
@@ -224,5 +332,8 @@ export function checkDossier(text) {
   return problems;
 }
 
-/** The version a dossier deploys, or null. @param {string} text */
-export const dossierVersion = (text) => GATE_LINE.exec(text.replace(/\r\n/g, '\n'))?.[1] ?? null;
+/** The version a dossier releases, or null. @param {string} text */
+export const dossierVersion = (text) => {
+  const line = GATE_LINE.exec(text.replace(/\r\n/g, '\n'));
+  return line?.[1] ?? line?.[2] ?? null;
+};

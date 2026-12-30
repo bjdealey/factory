@@ -5,6 +5,9 @@
 // spending model tokens, for ci on develop HEAD to finish and for staging to run it (up to 15
 // minutes), and then for the product's own test that errors on staging reach Sentry (up to 15 more),
 // so run it as a background shell command. It changes nothing but to start that test.
+//
+// A mobile product has no staging: there it waits for ci and the commit's mobile-preview run instead,
+// at most 110 minutes in all.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,15 +20,23 @@ import { usesRest } from './lib/gh-rest.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
-import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
+import {
+  checkMobileSentry,
+  checkSentry,
+  WORKFLOW as SENTRY_WORKFLOW,
+} from './lib/staging-sentry.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
+import { PRODUCT_FILE } from './lib/product.mjs';
 
 const BIN = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(BIN, '..');
 
-const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--staging-timeout <seconds>] [--interval <seconds>]
+const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--staging-timeout <seconds>]
+                             [--preview-timeout <seconds>] [--interval <seconds>]
   --ci-timeout  how long to wait for ci on develop HEAD (default 30)
   --staging-timeout  how long to wait for staging to run it (default 900)
+  --preview-timeout  for a mobile product, how long to wait for ci and its preview run together
+                (default 6600, 110 minutes)
   --interval    seconds between reads while waiting (default 30)
 Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIssues}.
   next: verify  run the verify workflow with args
@@ -37,7 +48,8 @@ Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIss
 exit codes: 0 decided, 1 blocked, 2 bad usage, 4 GitHub unreachable`;
 
 const MIGRATIONS = /(^|\/)(migrations?|drizzle|prisma\/migrations)\//;
-const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
+/** The release PR's line that names the commit Verify checked, for a web and a mobile product. */
+const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
@@ -66,12 +78,15 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
+ * @property {MobilePreview | null} [app] a mobile product's preview run, read with ci
  * @property {boolean} [cloud] this is a cloud session
  * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
  */
+
+/** @typedef {{ url: string, ready: boolean, detail: string, flows: import('./preview-mobile.mjs').Flow[], unread?: boolean }} MobilePreview */
 
 /** Facts not read yet: assess stops at the guard before it needs any of them. @type {Facts} */
 const UNREAD = {
@@ -167,6 +182,26 @@ function stagingProblem(facts) {
     fix: "Staging isn't running develop HEAD: look at the staging deploy logs in Railway, fix the deploy, then run /factory:verify again.",
   };
 }
+
+/**
+ * The one thing that gets a mobile product's preview ready.
+ * @param {MobilePreview | null | undefined} app
+ */
+function previewFix(app) {
+  const again = 'run /factory:verify again';
+  const missing = /\b404\b/.test(app?.detail ?? '');
+  if (!app || (app.unread && !missing)) return `Once GitHub can be read, ${again}.`;
+  if (app.detail.includes(PRODUCT_FILE))
+    return `Correct ${PRODUCT_FILE} in a PR into develop that you merge yourself. Then ${again}.`;
+  if (app.url && app.detail.startsWith('gave up after'))
+    return `The run (${app.url}) is still going, often in the queue for a Mac. Once it finishes, ${again}.`;
+  if (!app.url)
+    return `Check that .github/workflows/mobile-preview.yml is on develop, and merge a PR into develop, which starts it. Then ${again}.`;
+  return `Look at the run (${app.url}). If the app is at fault, fix it in a PR into develop, which starts a new run. If GitHub's machine was, re-run the failed jobs there. Then ${again}.`;
+}
+
+/** What is left of `seconds` after a wait: ci's comes out of the mobile preview's. @param {number} seconds @param {number} waitedMs */
+export const timeLeft = (seconds, waitedMs) => Math.max(seconds - Math.round(waitedMs / 1000), 0);
 
 /**
  * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', and
@@ -285,20 +320,36 @@ export function assess(facts, { plugin }) {
   );
   if (!green) return failed();
   const web = facts.platforms.includes('web');
+  const mobile = facts.platforms.includes('mobile');
   const preview = facts.preview;
+  const app = facts.app;
+  if (
+    mobile &&
+    !check(
+      'preview',
+      Boolean(app?.ready),
+      app?.ready
+        ? `the app ran as ${facts.developSha.slice(0, 7)}: ${app.detail}`
+        : `the mobile preview of ${facts.developSha.slice(0, 7)} isn't ready: ${app?.detail ?? 'not read'}`,
+      previewFix(app),
+    )
+  )
+    return failed();
   const problem = stagingProblem(facts);
-  const staged = check(
-    'staging',
-    !web || Boolean(preview?.ready),
-    !web
-      ? 'no web platform'
-      : preview?.ready
-        ? `staging runs ${facts.developSha.slice(0, 7)}`
-        : problem.detail,
-    problem.fix,
-  );
+  const staged = mobile
+    ? true
+    : check(
+        'staging',
+        !web || Boolean(preview?.ready),
+        !web
+          ? 'no web platform'
+          : preview?.ready
+            ? `staging runs ${facts.developSha.slice(0, 7)}`
+            : problem.detail,
+        problem.fix,
+      );
   if (!staged) return failed();
-  if (web) {
+  if (web || mobile) {
     if (facts.sentry === undefined) return decided('read-sentry', 'read Sentry');
     const { ok, detail, fix } = facts.sentry;
     if (!check('sentry', ok, detail, fix)) return failed();
@@ -310,7 +361,9 @@ export function assess(facts, { plugin }) {
     args: {
       repo,
       plugin,
-      stagingUrl: preview?.url ?? '',
+      ...(mobile
+        ? { platform: 'mobile', preview: { url: app?.url ?? '', flows: app?.flows ?? [] } }
+        : { stagingUrl: preview?.url ?? '' }),
       sha: facts.developSha,
       previousTag: facts.previousTag,
       migrations,
@@ -358,6 +411,25 @@ function waitForCi(repo, sha, timeoutMs, intervalMs) {
     const run = runs.find((r) => r.headSha === sha) ?? null;
     if ((run && run.status === 'completed') || Date.now() >= until) return run;
     sleepSync(intervalMs);
+  }
+}
+
+/**
+ * Asks preview-mobile.mjs about develop HEAD's preview run, waiting for it.
+ * @param {string} repo @param {string} sha @param {number} seconds @param {number} interval
+ * @returns {MobilePreview}
+ */
+function mobilePreview(repo, sha, seconds, interval) {
+  const command = [join(BIN, 'preview-mobile.mjs'), '--sha', sha, '--repo', repo];
+  const waits = ['--timeout', String(seconds), '--interval', String(Math.max(interval, 1))];
+  const out = spawnSync(process.execPath, [...command, ...waits], { encoding: 'utf8' });
+  try {
+    return JSON.parse(out.stdout);
+  } catch {
+    // Its last line says why; the ones before it, what it waited for.
+    const why = (out.stderr || '').trim().split('\n').at(-1) || `exit ${out.status}`;
+    const detail = `it couldn't be checked (${why})`;
+    return { url: '', ready: false, detail, flows: [], unread: true };
   }
 }
 
@@ -416,6 +488,7 @@ function main(argv) {
       options: {
         'ci-timeout': { type: 'string' },
         'staging-timeout': { type: 'string' },
+        'preview-timeout': { type: 'string' },
         interval: { type: 'string' },
         help: { type: 'boolean', default: false },
       },
@@ -430,7 +503,12 @@ function main(argv) {
   const ciTimeout = number(values['ci-timeout'], 30);
   const interval = number(values.interval, 30);
   const stagingTimeout = number(values['staging-timeout'], 900);
-  if (values.help || Number.isNaN(ciTimeout) || Number.isNaN(interval + stagingTimeout)) {
+  const previewTimeout = number(values['preview-timeout'], 6600);
+  if (
+    values.help ||
+    Number.isNaN(ciTimeout) ||
+    Number.isNaN(interval + stagingTimeout + previewTimeout)
+  ) {
     process.stderr.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
   }
@@ -535,8 +613,14 @@ function main(argv) {
     };
     let result = assess(facts, { plugin });
     if (result.next === 'read-deploy') {
+      const started = Date.now();
       facts.ci = waitForCi(repo, developSha, ciTimeout * 60_000, interval * 1000);
       facts.preview = null;
+      if (facts.ci?.conclusion === 'success' && facts.platforms.includes('mobile')) {
+        // It has been running beside ci since the same push.
+        const left = timeLeft(previewTimeout, Date.now() - started);
+        facts.app = mobilePreview(repo, developSha, left, interval);
+      }
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('web')) {
         /** @returns {CommitRun[]} */
         const runsOnHead = () =>
@@ -588,7 +672,9 @@ function main(argv) {
     }
     if (result.next === 'read-sentry') {
       const intervalMs = Math.max(interval, 1) * 1000;
-      facts.sentry = checkSentry({ repo, sha: developSha, git, intervalMs });
+      facts.sentry = facts.platforms.includes('mobile')
+        ? checkMobileSentry({ git })
+        : checkSentry({ repo, sha: developSha, git, intervalMs });
       result = assess(facts, { plugin });
     }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

@@ -127,6 +127,27 @@ describe('ledger rebuild', () => {
     assert.deepEqual(readLedgerFile(dir).platforms, ['web', 'api']);
   });
 
+  test('reads platforms from the committed settings before apps/, and refuses broken ones', () => {
+    const checkout = makeFactoryDir();
+    const dir = join(checkout, '.factory');
+    const file = join(dir, 'product.json');
+    mkdirSync(join(checkout, 'apps', 'web'), { recursive: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, '{"name": "player"');
+    const broken = ledger(dir, ['rebuild', '--new'], ghEnv('fresh'));
+    assert.equal(broken.code, 1);
+    assert.match(broken.stderr, /\.factory\/product\.json can't be read/);
+    assert.equal(existsSync(join(dir, 'ledger.json')), false);
+
+    const settings = {
+      ...{ name: 'player', owner: 'acme', factoryRepo: 'acme/factory', platforms: ['mobile'] },
+      mobile: { id: 'com.example.player', stores: ['ios'], expoProject: '', ascApp: '' },
+    };
+    writeFileSync(file, JSON.stringify(settings));
+    assert.equal(ledger(dir, ['rebuild', '--new'], ghEnv('fresh')).code, 0);
+    assert.deepEqual(readLedgerFile(dir).platforms, ['mobile']);
+  });
+
   test("won't start a ledger for a repo with nothing factory on GitHub, unless --new", () => {
     const checkout = makeFactoryDir();
     const dir = join(checkout, '.factory');

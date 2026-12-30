@@ -46,6 +46,30 @@ export const finding = (extra = {}) => ({
  * @property {Record<string, any>} opts
  */
 
+/**
+ * Runs of a web product that together use every prompt, and what a run did but for its schemas:
+ * tests/fixtures/web-verify-0.11.3.json holds what 0.11.3 did.
+ */
+export async function webRuns() {
+  const release = {
+    ...{ previousTag: 'v0.1.0', migrations: ['apps/api/migrations/2.sql'], devtools: true },
+    ...{ loop: 1, ciUrl: 'https://example.test/ci', warnings: ['sentry: not tested'] },
+  };
+  const found = (/** @type {Call} */ call) =>
+    ['e2e', 'docs'].includes(call.check)
+      ? { blocking: [finding()], warnings: ['slow'], evidence: [] }
+      : undefined;
+  const runs = [await runVerify(), await runVerify(release), await runVerify(release, found)];
+  return runs.map(({ result, calls, logs }) => ({
+    result,
+    logs,
+    calls: calls.map(({ check, prompt, opts: { schema, ...opts } }) => ({
+      ...{ check, prompt, opts },
+      returns: schema.required,
+    })),
+  }));
+}
+
 /** @param {Call} call */
 function defaults(call) {
   if (call.check === 'release') {

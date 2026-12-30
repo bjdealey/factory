@@ -876,5 +876,37 @@
       }
     ],
     "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bundle _2.4.1_ exec --gemfile Gemfile fastlane beta",
+    "commands": [
+      {
+        "argv": ["fastlane", "beta"],
+        "via": ["bundle"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "gem exec -g fastlane fastlane beta",
+    "commands": [
+      {
+        "argv": ["fastlane", "beta"],
+        "via": ["gem"]
+      }
+    ],
+    "opaque": []
+  },
+  {
+    "dialect": "bash",
+    "input": "bundle install",
+    "commands": [
+      {
+        "argv": ["bundle", "install"]
+      }
+    ],
+    "opaque": []
   }
 ]
