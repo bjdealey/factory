@@ -64,29 +64,50 @@ const FLOW_MINUTES = 10;
 /** @typedef {(command: string, args: string[], show?: boolean) => { ok: boolean, out: string }} Exec */
 
 /**
+ * The ids that a flow's own steps look for, in the two ways a flow may write that. Lines are read by
+ * their exact indent, so that a line of another step, or of a longer text, never counts.
+ * @param {string} steps
+ */
+function idsSeen(steps) {
+  /** @type {string[]} */
+  const seen = [];
+  let step = '';
+  let visible = false;
+  for (const line of steps.split('\n')) {
+    if (/^\S/.test(line)) {
+      step = /^- (assertVisible|extendedWaitUntil):\s*$/.exec(line)?.[1] ?? '';
+      visible = false;
+    } else if (/^ {1,4}\S/.test(line)) visible = /^ {4}visible:\s*$/.test(line);
+    const indent = step === 'assertVisible' ? 4 : step && visible ? 6 : 0;
+    const id = /^( +)id: *(.*?)(?:\s+#.*)?\s*$/.exec(line);
+    if (id && id[1].length === indent) seen.push(id[2].replace(/^(['"])(.*)\1$/, '$2'));
+  }
+  return seen;
+}
+
+/**
  * What a flow file says it does, from the part before its `---`, and what is wrong with it. A screen
  * counts only if a step of the flow itself looks for it, by its testID, and can't be skipped.
  * @param {string} text
  */
 export function readFlow(text) {
-  const [head, ...rest] = text.replace(/\r\n/g, '\n').split(/^---\s*$/m);
-  const steps = rest.join('---');
+  const [head, steps = '', ...more] = text.replace(/\r\n/g, '\n').split(/^(?:---|\.\.\.).*$/m);
   const screens = (/^# screens:(.*)/.exec(head)?.[1] ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
   const tags = /^tags:[ \t]*(\S.*|(?:\n[ \t]*-.*)*)/m.exec(head)?.[1] ?? '';
-  const seen = [
-    ...steps.matchAll(
-      /^- (?:assertVisible:\s*\n|extendedWaitUntil:\s*\n(?: {4}(?!visible:).*\n)* {4}visible:\s*\n)(?: +(?!id:).*\n)*? +id: *(.+)$/gm,
-    ),
-  ].map((m) => m[1].trim().replace(/^(['"])(.*)\1$/, '$2'));
+  const seen = idsSeen(steps);
   /** @type {string[]} */
   const problems = [];
   if (!screens.length) problems.push('its first line must name its screens, as "# screens: home"');
   for (const screen of screens.filter((s) => !seen.includes(s)))
-    problems.push(`it names the screen "${screen}" but no assertVisible step looks for that id`);
-  if (/\boptional:\s*['"]?true/i.test(steps)) problems.push('a step is optional');
+    problems.push(
+      `it names the screen "${screen}" but no step looks for it: write "- assertVisible:" and, indented by 4 on the next line, "id: ${screen}"`,
+    );
+  if (more.length) problems.push('steps after a second "---" never run');
+  if (/\boptional\b['"]?\s*:(?![ \t]*false[ \t]*$)/im.test(steps))
+    problems.push('a step is optional');
   return { screens, smoke: tags.split(/[\s,[\]'"-]+/).includes('smoke'), problems };
 }
 
@@ -107,6 +128,7 @@ export function readLog(log) {
  */
 export function device(platform, appId, exec) {
   if (platform === 'android') {
+    const crashedApp = new RegExp(`${appId.replaceAll('.', '\\.')}(?![\\w.])`);
     return {
       clear: () => exec('adb', ['logcat', '-b', 'main,crash', '-c']),
       log: () => exec('adb', ['logcat', '-d', '-v', 'raw', '-s', 'ReactNativeJS:V']),
@@ -114,7 +136,7 @@ export function device(platform, appId, exec) {
       // Holds the crashes of Java and native code alike, each with the process's name.
       crashes: () => {
         const { ok, out } = exec('adb', ['logcat', '-b', 'crash', '-d', '-v', 'raw']);
-        return { ok, crashed: out.includes(appId) };
+        return { ok, crashed: crashedApp.test(out) };
       },
     };
   }
@@ -149,14 +171,18 @@ export function device(platform, appId, exec) {
         `${reactLog} "native" AND eventMessage BEGINSWITH "Unhandled JS Exception"`,
       );
       const minutes = Math.ceil((Date.now() / 1000 - since) / 60) + 1;
+      const folder = `${process.env.HOME}/Library/Logs/DiagnosticReports`;
+      // It isn't there until something has crashed.
+      const there = exec('mkdir', ['-p', folder]);
       const reports = exec('find', [
-        `${process.env.HOME}/Library/Logs/DiagnosticReports`,
-        ...['-name', '*.ips', '-mmin', `-${minutes}`],
-        ...['-exec', 'grep', '-l', `"bundleID":"${appId}"`, '{}', '+'],
-      ]).out;
-      const crashed =
-        fatal.out.includes('[com.facebook.react.log:native]') || reports.trim() !== '';
-      return { ok: fatal.ok, crashed };
+        ...[folder, '-name', '*.ips', '-mmin', `-${minutes}`],
+        ...['-exec', 'grep', '-q', `"bundleID":"${appId}"`, '{}', ';', '-print'],
+      ]);
+      const died = fatal.out.includes('[com.facebook.react.log:native]');
+      return {
+        ok: fatal.ok && there.ok && reports.ok,
+        crashed: died || reports.out.trim() !== '',
+      };
     },
   };
 }
@@ -192,9 +218,6 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
     // The log and a crash report are written a moment after the app does something.
     await sleep(settle);
     if (!app.running()) wrong.push('the app was not running at the end');
-    const { ok, crashed } = app.crashes();
-    if (!ok) wrong.push("the device's crash reports couldn't be read");
-    if (crashed) wrong.push('the app crashed');
     const log = app.log();
     if (!log.ok) wrong.push("the app's log couldn't be read");
     const said = readLog(log.out);
@@ -203,6 +226,10 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
       wrong.push(`the app reported no commit (${lines} lines of its log read)`);
     }
     for (const sha of said.shas) shas.add(sha);
+    // Last, because macOS takes some seconds to write a crash report.
+    const { ok, crashed } = app.crashes();
+    if (!ok) wrong.push("the device's crash reports couldn't be read");
+    if (crashed) wrong.push('the app crashed');
     flows.push({ platform, name, ok: !wrong.length, screens, errors: said.errors });
     problems.push(...wrong.map((w) => `${name}: ${w}`));
   }

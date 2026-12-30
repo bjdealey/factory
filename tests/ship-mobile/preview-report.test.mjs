@@ -1,6 +1,7 @@
 // @ts-check
 // Cycle 3, R2.2: the mobile template's preview-report.mjs, with a stand-in for the device and Maestro.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,9 +36,16 @@ const flow = (screens) =>
 /**
  * A device whose app logs `log` during each flow.
  * @param {{ platform?: string, log?: string | ((flow: string) => string), fails?: string[],
- *   gone?: boolean, broken?: string[], crash?: string }} options  `broken`: commands that fail, such as 'logcat -d'
+ *   gone?: boolean, broken?: string[], crash?: string, reports?: string }} options  `broken`: commands that fail, such as 'logcat -d'
  */
-function phone({ log = started, fails = [], gone = false, broken = [], crash = '' } = {}) {
+function phone({
+  log = started,
+  fails = [],
+  gone = false,
+  broken = [],
+  crash = '',
+  reports = '',
+} = {}) {
   /** @type {string[]} */
   const calls = [];
   let current = '';
@@ -59,9 +67,8 @@ function phone({ log = started, fails = [], gone = false, broken = [], crash = '
       };
     }
     if (line.includes('-b crash -d')) return { ok: true, out: crash };
-    if (line.includes('Unhandled JS Exception') || command === 'find') {
-      return { ok: true, out: crash };
-    }
+    if (line.includes('Unhandled JS Exception')) return { ok: true, out: crash };
+    if (command === 'find') return { ok: true, out: reports };
     if (line.includes('logcat -d') || line.includes('log show')) {
       return { ok: true, out: typeof log === 'string' ? log : log(current) };
     }
@@ -112,6 +119,7 @@ describe('readFlow', () => {
       '- assertVisible:\n    id: home\n',
       "- assertVisible:\n    enabled: true\n    id: 'home'\n",
       '- extendedWaitUntil:\n    visible:\n      id: "home"\n    timeout: 9\n',
+      '- assertVisible:\n    id: home # the first screen\n',
       '- extendedWaitUntil:\n    timeout: 9\n    visible:\n      id: home\n',
     ])
       assert.deepEqual(problems(steps), [], steps);
@@ -125,11 +133,27 @@ describe('readFlow', () => {
       '- assertVisible:\n    text: x\n- tapOn:\n    id: home\n',
       '- runFlow:\n    when:\n      visible: x\n    commands:\n      - assertVisible:\n          id: home\n',
       '# - assertVisible:\n#    id: home\n',
+      '- extendedWaitUntil:\n    visible:\n      text: Hi\n    notVisible:\n      id: home\n',
+      '- assertVisible:\n    text: Hi\n    label: |\n      id: home\n',
+      '- extendedWaitUntil:\n    visible:\n      text: Hi\n    label: |\n      id: home\n',
     ])
-      assert.match(problems(steps).join(), /no assertVisible step looks for that id/, steps);
+      assert.match(problems(steps).join(), /no step looks for it: write/, steps);
+    for (const optional of [
+      'optional: true',
+      '"optional": true',
+      'optional : true',
+      'optional: # note\n      true',
+      'optional: yes',
+    ])
+      assert.deepEqual(
+        problems(`- assertVisible:\n    id: home\n    ${optional}\n`),
+        ['a step is optional'],
+        optional,
+      );
+    assert.deepEqual(problems('- assertVisible:\n    id: home\n    optional: false\n'), []);
     assert.match(
-      problems('- assertVisible:\n    id: home\n    optional: true\n').join(),
-      /optional/,
+      problems('- launchApp\n---\n- assertVisible:\n    id: home\n').join(),
+      /no step looks for it.*after a second "---" never run/,
     );
   });
 
@@ -228,16 +252,51 @@ describe('runFlows', () => {
     for (const line of shows) assert.match(line, /log show --info /);
   });
 
-  for (const [what, crash] of [
+  for (const [what, platform, options, expected] of /** @type {const} */ ([
     [
-      'what React Native died of',
-      'x F  CiCheck[4:9] [com.facebook.react.log:native] Unhandled JS Exception\n',
+      "Android's crash log",
+      'android',
+      { crash: `FATAL EXCEPTION: main\nProcess: ${APP}, PID: 42\n` },
+      ['home: the app crashed'],
     ],
-    ['a crash report', '/Users/runner/Library/Logs/DiagnosticReports/CiCheck-1.ips\n'],
-  ]) {
-    it(`sees a crash on iOS from ${what}`, async () => {
-      const { problems } = await report(phone({ crash }), undefined, 'ios');
-      assert.deepEqual(problems, ['home: the app crashed']);
+    [
+      'what React Native died of on iOS',
+      'ios',
+      { crash: 'x F  Player[4:9] [com.facebook.react.log:native] Unhandled JS Exception: x\n' },
+      ['home: the app crashed'],
+    ],
+    [
+      'a crash report on iOS',
+      'ios',
+      { reports: '/Users/runner/Library/Logs/DiagnosticReports/Player-1.ips\n' },
+      ['home: the app crashed'],
+    ],
+    ["no crash in another app's", 'android', { crash: `Process: ${APP}.beta, PID: 7\n` }, []],
+    [
+      "no answer in an Android log it can't read",
+      'android',
+      { broken: ['-b crash -d'] },
+      ["home: the device's crash reports couldn't be read"],
+    ],
+    [
+      "no answer in an iOS log it can't read",
+      'ios',
+      { broken: ['Unhandled JS Exception'] },
+      ["home: the device's crash reports couldn't be read"],
+    ],
+    [
+      "no answer in iOS reports it can't read",
+      'ios',
+      { broken: ['find '] },
+      ["home: the device's crash reports couldn't be read"],
+    ],
+  ])) {
+    it(`sees ${what}`, async () => {
+      const device = phone({
+        ...options,
+        broken: [...('broken' in options ? options.broken : [])],
+      });
+      assert.deepEqual((await report(device, undefined, platform)).problems, expected);
     });
   }
 
@@ -318,5 +377,12 @@ describe('the command', () => {
     assert.deepEqual(run(process.execPath, ['-e', 'console.log(1)']), { ok: true, out: '1\n' });
     assert.equal(run(process.execPath, ['-e', 'process.exit(3)']).ok, false);
     assert.equal(run('factory-no-such-program', []).ok, false);
+  });
+
+  it('runs from the command line', () => {
+    const script = join(TEMPLATES_DIR, 'mobile/apps/mobile/scripts/preview-report.mjs');
+    const r = spawnSync(process.execPath, [script, 'web', APP], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stdout, /^Usage: /);
   });
 });
