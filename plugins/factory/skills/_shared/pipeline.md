@@ -64,14 +64,14 @@ are in `skills/build/references/`.
 1. Implement, in its own worktree: `agent-skills:context-engineering`,
    `agent-skills:source-driven-development`, `agent-skills:test-driven-development`,
    `agent-skills:incremental-implementation`, `agent-skills:frontend-ui-engineering` (web
-   issues only), then `factory:verification-before-completion`.
+   and mobile issues only), then `factory:verification-before-completion`.
 2. Open the PR with `agent-skills:git-workflow-and-versioning`.
 3. Review, scaled by risk:
    - low: `agent-skills:code-review-and-quality` and `agent-skills:code-simplification`;
    - medium: the low panel plus `agent-skills:security-and-hardening`;
    - high: `agent-skills:code-review-and-quality` with `agent-skills:constraint-driven-development`
      (lead), `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, and
-     `agent-skills:accessibility-engineering` for web issues.
+     `agent-skills:accessibility-engineering` for web and mobile issues.
 4. Fix review findings and CI failures with `agent-skills:debugging-and-error-recovery`.
 5. Merge into `develop` once CI is green.
 

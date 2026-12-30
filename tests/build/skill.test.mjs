@@ -30,6 +30,15 @@ describe('Build agents', () => {
     assert.equal(frontmatter(read('agents/reviewer.md')).model, undefined);
   });
 
+  it('treat mobile screens as they do web ones', () => {
+    const implementer = read('agents/implementer.md');
+    assert.match(implementer, /frontend-ui-engineering` \(only for `area:web` and `area:mobile`/);
+    assert.match(implementer, /`apps\/mobile\/`, has no staging address: don't look for one/);
+    assert.match(implementer, /each new key screen a `testID` and a flow/);
+    const panel = read('skills/build/references/review-panel.md');
+    assert.match(panel, /accessibility-engineering` for `area:web` and `area:mobile` issues/);
+  });
+
   it('give the reviewer no way to change files', () => {
     const tools = frontmatter(read('agents/reviewer.md')).tools.split(/,\s*/);
     for (const tool of ['Write', 'Edit', 'Bash'])

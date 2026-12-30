@@ -8,7 +8,7 @@ in parallel; each is the `factory:reviewer` agent with its model set per call.
 | --- | --- |
 | low | Sonnet: `agent-skills:code-review-and-quality`, `agent-skills:code-simplification` |
 | medium | the low reviewer, plus Sonnet: `agent-skills:security-and-hardening` |
-| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web` issues |
+| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web` and `area:mobile` issues |
 
 An issue without a valid risk label is reviewed as high.
 
