@@ -67,8 +67,10 @@ jobs:
     permissions:
       actions: read # which branches the production environment allows
       contents: write # the tag and the GitHub Release
+      issues: write # the issue when a release fails
       pull-requests: read # release notes from the merged PR
     env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       SHA: ${{ github.sha }}
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -86,8 +88,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: node {0}
         run: |
-          const { appendFileSync, readFileSync } = require('node:fs');
-          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, HAS_TOKEN, VERSION } =
+          const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, HAS_TOKEN, RUNNER_TEMP, VERSION } =
             process.env;
           const problems = [];
 
@@ -167,6 +170,8 @@ jobs:
             await checkEnvironment();
             await checkReleased();
             for (const problem of problems) console.log(`::error title=Not released::${problem}`);
+            // For the issue, if this fails.
+            writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify(problems));
             if (problems.length) process.exitCode = 1;
           })();
 
@@ -186,9 +191,9 @@ jobs:
         shell: node {0}
         run: |
           const { execFileSync } = require('node:child_process');
-          const { readFileSync } = require('node:fs');
+          const { readFileSync, writeFileSync } = require('node:fs');
           const { dirname, join } = require('node:path');
-          const { STORES, VERSION } = process.env;
+          const { RUNNER_TEMP, STORES, VERSION } = process.env;
           const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
           const expo = dirname(require.resolve('expo/package.json', { paths: [join(process.cwd(), 'apps/mobile')] }));
           const out = execFileSync(
@@ -208,13 +213,15 @@ jobs:
                 : ['android.package', app.android?.package];
             expected.push([name, id, mobile.id, 'mobile.id in .factory/product.json']);
           }
-          for (const [name, is, should, source] of expected) {
-            if (is === should) continue;
-            console.log(
-              `::error title=Not released::${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR.`,
+          const problems = expected
+            .filter(([, is, should]) => is !== should)
+            .map(
+              ([name, is, should, source]) =>
+                `${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR.`,
             );
-            process.exitCode = 1;
-          }
+          for (const problem of problems) console.log(`::error title=Not released::${problem}`);
+          writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify(problems));
+          if (problems.length) process.exitCode = 1;
 
       # Builds for every store first, and submits only when all of them are built, so that a build
       # that fails doesn't leave the stores with different versions.
@@ -330,6 +337,13 @@ jobs:
             }
           }
 
+          /** Stops before any build. */
+          function refuse(problem) {
+            console.log(`::error title=Not released::${problem}`);
+            writeFileSync(join(RUNNER_TEMP, 'problems.json'), JSON.stringify([problem]));
+            process.exitCode = 1;
+          }
+
           async function start(result) {
             const { ok, json, said } = await eas(
               'build', '--platform', result.store, '--profile', 'production',
@@ -389,21 +403,18 @@ jobs:
           (async () => {
             const who = await eas('whoami', '--json');
             if (!who.ok || who.json?.status !== 'signed-in') {
-              const rejected = who.json?.status === 'token-rejected';
-              console.log(
-                rejected
-                  ? "::error title=Not released::Expo doesn't accept EXPO_TOKEN. Make a new token at expo.dev, and replace the secret in the production environment."
-                  : `::error title=Not released::Expo can't be asked who EXPO_TOKEN belongs to (${who.said}). Run this again.`,
+              refuse(
+                who.json?.status === 'token-rejected'
+                  ? "Expo doesn't accept EXPO_TOKEN. Make a new token at expo.dev, and replace the secret in the production environment."
+                  : `Expo can't be asked who EXPO_TOKEN belongs to (${who.said}). Run this again.`,
               );
-              process.exitCode = 1;
               return;
             }
             const project = await eas('project:info');
             if (!project.ok) {
-              console.log(
-                `::error title=Not released::Expo doesn't give this token the project ${mobile.expoProject} (${project.said}). Check mobile.expoProject in .factory/product.json, that the project's slug at expo.dev is the one in app.config.ts, and that the token's account can use it.`,
+              refuse(
+                `Expo doesn't give this token the project ${mobile.expoProject} (${project.said}). Check mobile.expoProject in .factory/product.json, that the project's slug at expo.dev is the one in app.config.ts, and that the token's account can use it.`,
               );
-              process.exitCode = 1;
               return;
             }
             for (const result of results) await start(result);
@@ -427,13 +438,28 @@ jobs:
           const { join } = require('node:path');
           const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, SHA, VERSION } = process.env;
           const results = JSON.parse(readFileSync(join(RUNNER_TEMP, 'release.json'), 'utf8'));
-          const github = (path, body) =>
+          const github = (path, body, method = body ? 'POST' : 'GET') =>
             fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
-              method: body ? 'POST' : 'GET',
+              method,
               headers: { authorization: `Bearer ${GH_TOKEN}` },
               ...(body && { body: JSON.stringify(body) }),
             });
           const where = { ios: 'TestFlight', android: "Google Play's internal track" };
+          /** An earlier run's issue about this version is over. Nothing here can fail the release. */
+          async function closeIssue() {
+            try {
+              const open = await github('issues?labels=bug&state=open&per_page=100').then((r) => r.json());
+              const marker = `<!-- factory:release-rollback v${VERSION} -->`;
+              for (const { number, user, body } of open) {
+                if (user?.login !== 'github-actions[bot]' || !body?.startsWith(marker)) continue;
+                const text = `v${VERSION} reached testers when the release ran again.`;
+                await github(`issues/${number}/comments`, { body: text });
+                await github(`issues/${number}`, { state: 'closed' }, 'PATCH');
+              }
+            } catch (err) {
+              console.log(`::warning::The issue about the earlier failure is still open (${err.message}).`);
+            }
+          }
           (async () => {
             const sent = results.map(
               (r) => `${where[r.store]}${r.number ? ` (build ${r.number})` : ''}`,
@@ -454,9 +480,14 @@ jobs:
             for (let attempt = 1; attempt <= 3; attempt += 1) {
               try {
                 status = (await github('releases', release)).status;
-                if (status === 201) return;
-                // An answer that got lost: the release may be there.
-                if ((await github(`releases/tags/v${VERSION}`)).status === 200) return;
+                const there =
+                  status === 201 ||
+                  // An answer that got lost: the release may be there.
+                  (await github(`releases/tags/v${VERSION}`)).status === 200;
+                if (there) {
+                  await closeIssue();
+                  return;
+                }
               } catch (err) {
                 status = err.message;
               }
@@ -465,4 +496,128 @@ jobs:
               `::error::Testers have v${VERSION}, but its GitHub Release couldn't be published (GitHub's answer: ${status}). Publish it by hand: gh release create v${VERSION} --target ${SHA}`,
             );
             process.exitCode = 1;
+          })();
+
+      # One issue for a version, however often it's tried. Operate reads it by its marker.
+      - name: Open an issue about the failed release
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: node {0}
+        run: |
+          const { existsSync, readFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, RUN_URL, SHA, VERSION } =
+            process.env;
+          const tag = `v${VERSION}`;
+          const read = (name) => {
+            const file = join(RUNNER_TEMP, name);
+            return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+          };
+          const results = read('release.json');
+          const problems = read('problems.json');
+          const STORE = { ios: 'TestFlight', android: "Google Play's internal track" };
+          /** Text from outside, as code: it can't then mention anyone or add a marker. */
+          const quote = (text) => `\`${String(text).replace(/[`\r\n]+/g, ' ').trim()}\``;
+          const link = (name, url) => (url ? `[${name}](${url})` : `the ${name}`);
+
+          /** What one store has. */
+          function line({ store, state, number, build, submission, problem }) {
+            const name = STORE[store];
+            const it = `${link('build', build)}${number ? ` ${number}` : ''}`;
+            const why = problem ? `: ${quote(problem)}` : '';
+            const said = {
+              submitted: `✅ ${name} took ${it}. Testers may already have it.`,
+              'wrong-track': `⚠️ Google Play took ${it}, but not for the internal track${why}. Look in the Play Console now.`,
+              'submit-failed': `❌ ${name} didn't get ${it}: ${link('submission', submission)} failed${why}`,
+              'submit-unknown': `❔ ${name} may still get ${it}: ${why.slice(2) || 'nobody knows'}. Look at it at Expo.`,
+              submitting: `❔ ${name} may have ${it}: this run stopped while sending it. Look at it at Expo.`,
+              built: `❌ ${name} didn't get ${it}. It was built, but not sent, because another store's build failed.`,
+              'build-failed': `❌ ${name} didn't get a build: ${link('build', build)} failed${why}`,
+              'build-unknown': `❌ ${name} didn't get ${it}: ${why.slice(2)}. Nothing sends it when it's done.`,
+            };
+            return said[state] ?? `❌ ${name} didn't get a build.`;
+          }
+
+          /** What a person has to do in Google Play before Expo can send anything there. */
+          function google() {
+            const android = results.find((r) => r.store === 'android' && r.state === 'submit-failed');
+            const why = android?.problem ?? '';
+            const build = link('build', android?.build);
+            const place = 'the Play Console, under Testing, Internal testing, Create new release';
+            if (/draft app/i.test(why))
+              return `Google takes only draft releases until the app itself is set up. Finish the setup steps on the app's dashboard in the Play Console, then publish ${build} by hand once: download its .aab file, and upload it in ${place}.`;
+            if (/manual|first (time|release|upload|submission|build)|package not found|application ?not ?found/i.test(why))
+              return `Google takes an app's first release only by hand. Download the .aab file of ${build} at Expo, and upload it in ${place}. The app must be there under the same identifier. Later releases go by themselves.`;
+            return '';
+          }
+
+          const some = results.some((r) => !['waiting', 'build-failed', 'build-unknown', 'built'].includes(r.state));
+          const all = results.length > 0 && results.every((r) => r.state === 'submitted');
+          const [title, status] = all
+            ? [
+                `Release ${tag} reached testers, but isn't published on GitHub`,
+                `Every store took ${tag}. Only its GitHub Release is missing. Don't run the release again: publish it with \`gh release create ${tag} --target ${SHA}\`.`,
+              ]
+            : some
+              ? [`Release ${tag} didn't reach every store`, `${tag} isn't released: not every store took it.`]
+              : [`Release ${tag} wasn't sent to testers`, `${tag} isn't released, and no store has it.`];
+          const first = google();
+          const body = [
+            `<!-- factory:release-rollback ${tag} -->`,
+            status,
+            '',
+            `Release: ${tag} (${SHA.slice(0, 7)}). Run: ${RUN_URL}`,
+            '',
+            ...(results.length
+              ? results.map((r) => `- ${line(r)}`)
+              : problems.length
+                ? problems.map((p) => `- ❌ ${quote(p)}`)
+                : ["- ❌ A step failed before any build started. The run's log says which."]),
+            ...(all
+              ? []
+              : [
+                  '',
+                  '## What to do',
+                  '',
+                  ...(first ? [`1. ${first}`] : []),
+                  `${first ? 2 : 1}. If the cause is a setting, or Expo or a store was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: each build gets a higher number, and ${tag} is published only when every store took it.`,
+                  `${first ? 3 : 2}. If the cause is in the app, fix it in a new version.`,
+                ]),
+            ...(some || all
+              ? [
+                  '',
+                  '## If testers have a bad build',
+                  '',
+                  "A store can't take a build back, so nothing was undone. The way back is a newer version with the fix. Until then:",
+                  '',
+                  '- TestFlight: in App Store Connect, open TestFlight, then the build, and choose Expire Build.',
+                  '- Google Play: in the Play Console, open Testing, Internal testing, and choose Pause track.',
+                ]
+              : []),
+          ].join('\n');
+
+          (async () => {
+            const github = async (method, path, data) => {
+              const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+                method,
+                headers: { authorization: `Bearer ${GH_TOKEN}` },
+                ...(data && { body: JSON.stringify(data) }),
+              });
+              if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+              return res.json();
+            };
+            // Anyone can write a marker, so only this workflow's own issue counts.
+            const open = await github('GET', 'issues?labels=bug&state=open&per_page=100').catch(() => []);
+            const mine = open.find(
+              (i) => i.user?.login === 'github-actions[bot]' && i.body?.startsWith(body.split('\n')[0]),
+            );
+            if (!mine) {
+              await github('POST', 'issues', { title, body, labels: ['bug'] });
+              return;
+            }
+            await github('PATCH', `issues/${mine.number}`, { title, body });
+            await github('POST', `issues/${mine.number}/comments`, {
+              body: `It was tried again: ${status} The text above is about ${RUN_URL}.`,
+            });
           })();

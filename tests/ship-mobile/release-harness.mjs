@@ -23,6 +23,7 @@ export const workflow = readFileSync(
   'utf8',
 );
 export const SHA = 'a'.repeat(40);
+export const RUN_URL = 'https://github.com/octo/demo/actions/runs/7';
 export const PROJECT = '01234567-89ab-cdef-0123-456789abcdef';
 
 /**
@@ -143,6 +144,22 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
         github.releases.push(body);
         github.tags.push(body.tag_name);
         answer(201, body);
+      } else if (path.startsWith('issues?labels=bug&state=open'))
+        answer(
+          200,
+          github.issues.filter((/** @type {any} */ i) => i.state === 'open'),
+        );
+      else if (path === 'issues' && req.method === 'POST') {
+        const issue = { ...body, number: github.issues.length + 1, state: 'open', comments: [] };
+        github.issues.push({ ...issue, user: { login: 'github-actions[bot]' } });
+        answer(201, issue);
+      } else if (/^issues\/\d+(\/comments)?$/.test(path)) {
+        const issue = github.issues.find(
+          (/** @type {any} */ i) => i.number === Number(path.split('/')[1]),
+        );
+        if (req.method === 'PATCH') Object.assign(issue, body);
+        else issue.comments.push(body.body);
+        answer(200, issue);
       } else if (path.startsWith('releases/tags/'))
         answer(github.tags.includes(path.slice(14)) ? 200 : 404);
       else answer(404);
@@ -175,14 +192,17 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
    */
   async function run(override = {}) {
     for (const key of Object.keys(outputs)) delete outputs[key];
-    rmSync(join(temp, 'release.json'), { force: true });
+    // Each run has a new machine.
+    for (const file of ['release.json', 'problems.json']) rmSync(join(temp, file), { force: true });
     let ok = true;
+    let failed = false;
     let log = '';
     /** @type {string[]} */
     const ran = [];
     for (const step of scripts()) {
-      if (!ok) continue;
-      if (step.condition === "steps.setup.outputs.released != 'true'") {
+      if (ok === (step.condition === 'failure()')) continue;
+      if (step.condition === 'failure()') failed = true;
+      else if (step.condition === "steps.setup.outputs.released != 'true'") {
         if (outputs.released === 'true') continue;
       } else assert.equal(step.condition, '', step.name);
       ran.push(step.name);
@@ -196,13 +216,15 @@ export async function world({ stores = ['ios', 'android'], token = true, ...more
         env: {
           ...{ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, SHA, VERSION: '1.2.0' },
           ...{ GITHUB_API_URL: `http://127.0.0.1:${address.port}`, GITHUB_REPOSITORY: 'octo/demo' },
-          ...{ GITHUB_OUTPUT: output, RUNNER_TEMP: temp, ...env },
+          ...{ GITHUB_OUTPUT: output, RUNNER_TEMP: temp, RUN_URL, ...env },
           ...('POLL_SECONDS' in env ? { POLL_SECONDS: '0', ...override } : {}),
         },
       });
       for (const stream of [child.stdout, child.stderr])
         stream.setEncoding('utf8').on('data', (text) => (log += text));
-      ok = (await new Promise((resolve) => child.on('close', resolve))) === 0;
+      const passed = (await new Promise((resolve) => child.on('close', resolve))) === 0;
+      if (failed) assert.ok(passed, `${step.name}: ${log}`);
+      else ok = passed;
       for (const line of readFileSync(output, 'utf8').split('\n').filter(Boolean))
         outputs[line.slice(0, line.indexOf('='))] = line.slice(line.indexOf('=') + 1);
     }

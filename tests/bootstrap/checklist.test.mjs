@@ -56,6 +56,24 @@ describe('setup.json files', () => {
     assert.equal(new Set(steps.map((s) => s.id)).size, steps.length);
   });
 
+  it("offer Operate's steps for a site and for an app, and Railway's only for a site", () => {
+    const ids = (/** @type {string} */ platform) =>
+      selectSteps(steps, {
+        ...{ scope: 'product', platforms: [platform] },
+        values: { repo: 'o/r', name: 'demo', owner: 'o', pluginRoot: '/plugin' },
+      });
+    const operate = steps.filter((s) => s.module === 'operate').map((s) => s.id);
+    assert.ok(operate.length >= 5);
+    for (const platform of ['web', 'mobile'])
+      assert.deepEqual(
+        ids(platform)
+          .filter((s) => s.module === 'operate')
+          .map((s) => s.id),
+        operate,
+      );
+    assert.doesNotMatch(JSON.stringify(ids('mobile')), /railway/i);
+  });
+
   it('have Claude apply the Railway config to staging, and the user apply it to production', () => {
     const byId = (/** @type {string} */ id) => steps.find((s) => s.id === id);
     const staging = byId('railway-config-staging');

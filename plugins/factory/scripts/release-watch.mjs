@@ -5,10 +5,13 @@
 // outcome. Success: `ledger release <tag>`, so the stage moves to operate. A failed or rolled-back
 // release: `ledger block` with the issue release.yml opened, which Operate triages. Run it as a
 // background shell command; it spends no model tokens while it waits.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
+import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 
 const USAGE = `usage: node release-watch.mjs <release pr> [--repo <owner/name>] [--timeout <minutes>]
@@ -32,8 +35,9 @@ const ROLLBACK = /<!--\s*factory:release-rollback\s+(\S+)\s*-->/;
  * @param {{ tagName: string, isDraft: boolean, publishedAt: string }[]} releases
  * @param {GhIssue[]} issues open issues labelled bug
  * @param {string} mergedAt
+ * @param {boolean} [mobile]  an app: its release goes to testers, not to the public
  */
-export function outcomeOf(run, releases, issues, mergedAt) {
+export function outcomeOf(run, releases, issues, mergedAt, mobile = false) {
   if (run.conclusion === 'success') {
     const release = releases
       .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName) && r.publishedAt >= mergedAt)
@@ -43,7 +47,9 @@ export function outcomeOf(run, releases, issues, mergedAt) {
         outcome: 'released',
         tag: release.tagName,
         issue: null,
-        detail: `${release.tagName} is live (${run.url})`,
+        detail: mobile
+          ? `${release.tagName} is with the stores for your testers, not public (${run.url})`
+          : `${release.tagName} is live (${run.url})`,
       };
     }
     return {
@@ -70,6 +76,16 @@ export function outcomeOf(run, releases, issues, mergedAt) {
     issue: null,
     detail: `release.yml ${run.conclusion} without opening an issue: ${run.url}`,
   };
+}
+
+/** Whether the ledger's product is an app. Without a ledger that can be read, it's taken for a site. */
+function isMobile() {
+  try {
+    const ledgerFile = join(resolveFactoryDir(), 'ledger.json');
+    return JSON.parse(readFileSync(ledgerFile, 'utf8')).platforms?.includes('mobile') === true;
+  } catch {
+    return false;
+  }
 }
 
 /** @param {string[]} argv */
@@ -169,7 +185,7 @@ function main(argv) {
       '--json',
       'number,title,body,createdAt',
     ]);
-    const result = outcomeOf(run, releases, issues, view.mergedAt);
+    const result = outcomeOf(run, releases, issues, view.mergedAt, isMobile());
     if (result.outcome === 'released' && result.tag) {
       note(ledger(['release', result.tag]));
     } else {
