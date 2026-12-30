@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// @ts-check
+// Adds the factory to a repo that has code already (spec/interfaces.md, "scripts/adopt-repo.mjs").
+// It finds everything that stands in the way before it changes anything, and names all of it at once.
+import { readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
+import { gitIn, lookAt, planAdoption } from './lib/adopt.mjs';
+import { GitHubUnavailableError } from './lib/gh.mjs';
+import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
+import { ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
+import { TemplateError, templateValues } from './lib/templates.mjs';
+
+const USAGE = `usage: node adopt-repo.mjs --platforms <web|web,api|mobile> --title "<title>" --description "<text>"
+                           --intent <file> [--check]
+                           mobile also needs: --app-id <com.example.name> --stores <ios,android>
+Run it in the repo to convert.
+  --check  only say what stands in the way, or what would change
+exit codes: 0 done, 1 refused and nothing changed (each problem has its fix), 2 bad usage,
+            4 GitHub couldn't be read`;
+
+/** @param {object} result */
+const print = (result) => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+/** @param {string | undefined} text */
+const list = (text) =>
+  (text ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+/** @param {string} message */
+const usage = (message) => {
+  process.stderr.write(`${message ? `${message}\n` : ''}${USAGE}\n`);
+  return 2;
+};
+
+/**
+ * @param {string[]} argv
+ * @returns {number}
+ */
+function main(argv) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        ...{ platforms: { type: 'string' }, title: { type: 'string' } },
+        ...{ description: { type: 'string' }, intent: { type: 'string' } },
+        ...{ 'app-id': { type: 'string' }, stores: { type: 'string' }, check: { type: 'boolean' } },
+      },
+    }));
+  } catch (err) {
+    return usage(err instanceof Error ? err.message : String(err));
+  }
+  const platforms = list(values.platforms);
+  if (!platforms.length || !values.title || !values.description || !values.intent) return usage('');
+  if (!values.check) return usage('--check is all it does so far');
+  const isMobile = platforms.includes('mobile');
+  if (!isMobile && (values['app-id'] !== undefined || values.stores !== undefined))
+    return usage('--app-id and --stores are only for mobile');
+
+  const env = process.env;
+  let intent;
+  try {
+    intent = readFileSync(values.intent, 'utf8');
+  } catch (err) {
+    return usage(`the intent file can't be read: ${/** @type {Error} */ (err).message}`);
+  }
+  if (!intent.trim()) return usage('the intent file is empty');
+  try {
+    const mobile = isMobile ? mobileSettings(values['app-id'], list(values.stores)) : undefined;
+    const { repo, problems } = lookAt(process.cwd(), {
+      ...{ intent: fromRoot(values.intent), env },
+    });
+    const [owner, name] = (repo?.name ?? 'owner/product').split('/');
+    const product = templateValues({
+      ...{ name: productName(name), title: values.title, description: values.description },
+      ...{ owner, factoryRepo: factoryRepo(), mobile },
+    });
+    // The repo keeps its own name on GitHub, whatever the product's is.
+    product.repo = `${owner}/${name}`;
+    const { title, description } = product;
+    const adoption =
+      repo?.base &&
+      planAdoption(repo, {
+        ...{ platforms, values: product, intent },
+        settings: {
+          ...{ name: product.name, title, owner, repo: product.repo, description },
+          ...{ factoryRepo: product.factoryRepo, platforms, mobile },
+          factoryVersion: pluginVersion(),
+          createdAt: env.FACTORY_NOW ?? new Date().toISOString(),
+        },
+      });
+    if (adoption) problems.push(...adoption.problems);
+    // With no code to plan for, the platforms are still wrong.
+    else {
+      const problem = platformProblem(platforms);
+      if (problem) problems.push({ problem, fix: 'choose web, or web and api, or mobile' });
+    }
+    if (!adoption || problems.length) {
+      print({ ok: false, problems });
+      return 1;
+    }
+    const { added, merged, existing, live } = adoption;
+    print({ ok: true, added, merged, existing, live });
+    return 0;
+  } catch (err) {
+    if (err instanceof ProductError || err instanceof TemplateError) return usage(err.message);
+    if (!(err instanceof GitHubUnavailableError)) throw err;
+    print({ ok: false, error: err.message });
+    return 4;
+  }
+}
+
+/** The product's name: the repo's, as the templates take it. @param {string} name */
+const productName = (name) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100) || 'product';
+
+/** A path as git writes it, from the repo's root. @param {string} file */
+function fromRoot(file) {
+  const top = gitIn(process.cwd(), ['rev-parse', '--show-toplevel']).out.trim();
+  if (!top) return undefined;
+  const path = relative(realpathSync(top), realpathSync(resolve(file)));
+  return isAbsolute(path) || path.startsWith('..') ? undefined : path.split(sep).join('/');
+}
+
+process.exitCode = main(process.argv.slice(2));

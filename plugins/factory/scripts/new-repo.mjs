@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { allSteps, checkStep, defaultExec, formatResults, selectSteps } from './lib/checklist.mjs';
 import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { installHooks } from './lib/hooks.mjs';
-import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
+import { PLUGIN_ROOT, factoryRepo, pluginVersion } from './lib/plugin.mjs';
 import { PRODUCT_FILE, ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
 import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
 
@@ -28,17 +28,6 @@ class Failure extends Error {}
 
 /** @param {string} text */
 const say = (text) => process.stdout.write(`${text}\n`);
-
-/**
- * The factory's own repo (owner/name), for the product's plugin marketplace setting.
- */
-function factoryRepo() {
-  const manifest = JSON.parse(
-    readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'),
-  );
-  const url = new URL(String(manifest.repository));
-  return url.pathname.replace(/^\/|\.git$|\/$/g, '');
-}
 
 /**
  * Runs git, returning stdout; throws Failure with git's message.
