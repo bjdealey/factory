@@ -448,18 +448,19 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
       `.gitattributes would give the factory's files other line endings, another encoding or a filter such as Git LFS: ${some(endings)}`,
       'limit that line to your own folders on main, then try again',
     );
-  // The owner's code: whatever is outside the factory's places, then what's theirs inside them.
+  // The owner's code is whatever is outside the factory's places. That comes first: the last match wins, and what
+  // the other lines skip inside those places stays skipped.
   const places = existing.length
-    ? `# Only the factory's own places are checked\n/*\n${[...FACTORY_FOLDERS.map((f) => `${f}/`), ...FACTORY_FILES].map((f) => `!/${f}\n`).join('')}`
+    ? `# Only the factory's own places are checked\n/*\n${[...FACTORY_FOLDERS.map((f) => `${f}/`), ...FACTORY_FILES].map((f) => `!/${f}\n`).join('')}\n`
     : '';
   const own = alone.length
-    ? `${places}# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
+    ? `# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
     : '';
   if (tree.has('.prettierignore')) {
     const lines = template('.prettierignore') + own;
-    files.set('.prettierignore', joined(read('.prettierignore'), lines));
-    merged['.prettierignore'] = added(lines);
-  } else files.set('.prettierignore', template('.prettierignore') + own);
+    files.set('.prettierignore', places + joined(read('.prettierignore'), lines));
+    merged['.prettierignore'] = added(places + lines);
+  } else files.set('.prettierignore', places + template('.prettierignore') + own);
 
   // An .editorconfig of the owner's says nothing about the factory's files once these are set.
   const style = { ...JSON.parse(template('.prettierrc.json')), useTabs: false, tabWidth: 2 };

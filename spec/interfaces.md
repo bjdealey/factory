@@ -158,7 +158,8 @@ ignore through `.git/info/exclude`. `merged` names each merged file and what was
 
 - `package.json`: the factory's fields and scripts win, a displaced script becomes `original:<name>`, and dependencies are joined. A dependency
   that both name with different versions is a problem.
-- `.gitignore`, `.prettierignore`: the factory's lines come after the existing ones.
+- `.gitignore`, `.prettierignore`: the factory's lines come after the existing ones. In `.prettierignore`, those that name the factory's own places come first,
+  so that they bring back nothing that another line skips.
 - `.gitattributes`: the factory's line comes **before** the existing ones, because there the last match wins.
 
 `live` lists what may serve the repo: GitHub Pages, and each existing workflow. With Pages on, and no `.nojekyll` or `_config.yml`, it adds a

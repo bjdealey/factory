@@ -100,7 +100,10 @@ describe('adopt-repo', () => {
     const text = (/** @type {string} */ file) => readFileSync(join(clone, file), 'utf8');
     assert.match(text('.gitignore'), /^\*\.tmp\n[\s\S]*node_modules/);
     assert.match(text('.gitattributes'), /\n\*\.svg binary\n$/);
-    assert.match(text('.prettierignore'), /^sounds\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/);
+    assert.match(
+      text('.prettierignore'),
+      /\n\/\*\n!\/apps\/\n[\s\S]*\nsounds\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/,
+    );
     const pkg = JSON.parse(text('package.json'));
     assert.equal(pkg.scripts.start, 'python3 serve.py');
     assert.match(pkg.scripts.test, /^vitest run/);
@@ -220,6 +223,8 @@ describe('adopt-repo', () => {
         if (/\.m?js$/.test(file))
           assert.ok(await eslint.isPathIgnored(join(clone, file)), `ESLint: ${file}`);
       }
+      for (const file of ['pnpm-lock.yaml', '.factory/product.json', '.factory/operate/TRIAGE.md'])
+        assert.ok((await getFileInfo(join(clone, file), { ignorePath })).ignored, file);
       for (const file of [
         'src/deep/new.js',
         'new.mjs',
