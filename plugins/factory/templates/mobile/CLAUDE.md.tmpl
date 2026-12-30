@@ -13,7 +13,9 @@ spec PR (Gate 1) and the release PR (Gate 2). Everything between them runs witho
   into `develop`. Never push to `main` or merge into it: that's the owner's Gate 2.
 - The guard hook blocks merges into `main`, store submissions, secret reads and edits to the
   factory's own files. When it blocks a call, do what its message says; don't look for a way round.
-- Don't edit `.claude/settings*.json`, `.factory/hooks/**` or `.github/workflows/release*.yml`.
+- Don't edit `.claude/settings*.json`, `.factory/hooks/**`, `.factory/product.json`, `eas.json`,
+  `.github/workflows/release*.yml`, `.github/workflows/mobile-preview.yml`,
+  `apps/mobile/scripts/preview-report.mjs` or `apps/mobile/src/factory/**`.
 - Secrets never pass through Claude. Refer to them by name only. The repo is public, and signing
   keys live at Expo: never put one here.
 - `apps/mobile/android/` and `ios/` are made by Expo and never committed. Change `app.config.ts`.

@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkDiff, parseDiff } from '../../plugins/factory/scripts/lib/constraint-check.mjs';
+import {
+  readFlow,
+  readTags,
+} from '../../plugins/factory/templates/mobile/apps/mobile/scripts/preview-report.mjs';
 
 const CLI = fileURLToPath(
   new URL('../../plugins/factory/scripts/constraint-check.mjs', import.meta.url),
@@ -173,17 +177,103 @@ describe('constraint check', () => {
     assert.deepEqual(rules(`diff --git a/${path} b/apps/mobile/.maestro/start.yaml\n`), []);
   });
 
+  it('reads the tag smoke as the preview does, however it is written', () => {
+    const path = 'apps/mobile/.maestro/home.yaml';
+    const head = ['# screens: home', 'appId: x'];
+    /** @type {[string[], string[], boolean][]} removed, added, still runs */
+    const edits = [
+      [['  - smoke'], ['  - "smoke" # the preview'], true],
+      [['tags:'], ['tags: # what runs this'], true],
+      [[], ['  # a note', ''], true],
+      [['tags:', '  - smoke'], ['tags: [slow, smoke]'], true],
+      [['tags:', '  - smoke'], ['tags: smoke'], true],
+      [['  - smoke'], ['  - smoke.off'], false],
+      [['  - smoke'], ['  - not-smoke'], false],
+      [['  - smoke'], ['  - slow', 'name: smoke test'], false],
+      [['  - smoke'], ['  - slow # not smoke'], false],
+      [['tags:', '  - smoke'], ['tags: [smoke-off]'], false],
+    ];
+    for (const [removed, added, runs] of edits) {
+      const tags =
+        removed.length === 2
+          ? added
+          : removed[0] === 'tags:'
+            ? [...added, '  - smoke']
+            : removed.length
+              ? ['tags:', ...added]
+              : ['tags:', ...added, '  - smoke'];
+      const text = [...head, ...tags, '---', '- assertVisible:', '    id: home', ''].join('\n');
+      assert.equal(readFlow(text).smoke, runs, text);
+      const lines = [...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`)];
+      const rules = checkDiff(diff(path, lines)).map((f) => f.rule);
+      assert.deepEqual(rules, runs ? [] : ['skipped-test'], lines.join());
+    }
+    assert.equal(readTags('tags:\n  - smoke.off\n---\n').unsure, true);
+    assert.equal(readTags('name: smoke\ntags:\n  - slow\n---\n').unsure, false);
+  });
+
+  it('finds an assertion moved to where it may not run', () => {
+    const path = 'apps/mobile/.maestro/home.yaml';
+    /** @param {string[]} lines */
+    const rules = (lines) => checkDiff(diff(path, lines)).map((f) => f.rule);
+    const when = ['- runFlow:', '    when:', '      platform: iOS', '    commands:'];
+    const wrapped = [...when, '      - assertVisible: Saved'].map((l) => `+${l}`);
+    assert.deepEqual(rules(['-- assertVisible: Saved', ...wrapped]), ['removed-assertion']);
+    assert.deepEqual(rules(wrapped), []);
+    assert.deepEqual(rules(['-- assertVisible: Saved', '+- assertWithAI: x']), [
+      'removed-assertion',
+    ]);
+    assert.deepEqual(rules(['-- assertVisible: Saved', '+- scrollUntilVisible:']), []);
+  });
+
+  it('follows a rename to where a test no longer runs, and a path git puts in quotes', () => {
+    /** @param {string} from @param {string} to */
+    const rules = (from, to) => checkDiff(`diff --git ${from} ${to}\n`).map((f) => f.rule);
+    for (const [from, to] of [
+      ['a/apps/mobile/.maestro/home.yaml', 'b/docs/.maestro/home.yaml'],
+      ['a/apps/mobile/src/Home.test.tsx', 'b/apps/mobile/tests/Home.test.tsx'],
+      ['a/apps/mobile/src/Home.test.tsx', 'b/apps/mobile/src/__tests__/Home.tsx'],
+      ['a/tests/a.test.ts', 'b/tests/a.ts'],
+    ])
+      assert.deepEqual(rules(from, to), ['deleted-test'], to);
+    for (const [from, to] of [
+      ['a/tests/helpers/make.ts', 'b/packages/shared/src/make.ts'],
+      ['a/apps/mobile/src/size.test.ts', 'b/packages/shared/src/size.test.ts'],
+    ])
+      assert.deepEqual(rules(from, to), [], to);
+    const report = 'a/apps/mobile/src/factory/report.ts';
+    assert.deepEqual(rules(report, '"b/docs/\\303\\251.ts"'), ['protected-path']);
+    const cafe = 'apps/mobile/.maestro/caf\\303\\251 "1\\".yaml'.replace(' "1', ' \\"1');
+    const deleted = `diff --git "a/${cafe}" "b/${cafe}"\ndeleted file mode 100644\n`;
+    assert.deepEqual(
+      checkDiff(deleted).map((f) => [f.rule, f.file]),
+      [['deleted-test', 'apps/mobile/.maestro/café "1".yaml']],
+    );
+    assert.throws(() => parseDiff('diff --git x y\n'), /can't read this line/);
+  });
+
   it("holds the app's own tests to the same rules", () => {
     const path = 'apps/mobile/src/screens/Home.test.tsx';
     /** @param {string} file @param {string[]} lines */
     const rules = (file, lines) => checkDiff(diff(file, lines)).map((f) => f.rule);
-    for (const skipped of ['test.skip(', 'xit(', 'fit(', 'fdescribe('])
+    for (const skipped of ['test.skip(', 'xit(', 'fit(', 'fdescribe(', 'it.failing('])
       assert.deepEqual(rules(path, [`+${skipped}'x', () => {});`]), ['skipped-test'], skipped);
     assert.deepEqual(rules(path, ['-  expect(a).toBe(1);']), ['removed-assertion']);
     assert.deepEqual(rules('apps/mobile/jest.config.mjs', ['-  lines: 80,', '+  lines: 60,']), [
       'lowered-threshold',
     ]);
-    assert.deepEqual(rules('apps/mobile/src/size.ts', ['+  fit(box);']), []);
+    for (const each of ['describe.skip.each([1])(', 'fit.each([1])(', 'it.only.each`', 'fit('])
+      assert.deepEqual(rules(path, [`+${each}`]), ['skipped-test'], each);
+    for (const call of ['  expect(fit(box)).toEqual(x);', '  addon.fit();', '  fit(box);'])
+      assert.deepEqual(rules(path, [`+${call}`]), [], call);
+    const jest = 'apps/mobile/jest.config.mjs';
+    for (const lines of [
+      ['-  global: { branches: 80, lines: 80 },', '+  global: { branches: 80, lines: 60 },'],
+      ['-  statements: 80,', '+  statements: -500,'],
+      ['-  coverageThreshold: { global: { lines: 80 } },'],
+    ])
+      assert.deepEqual(rules(jest, lines), ['lowered-threshold'], lines.join());
+    assert.deepEqual(rules('apps/mobile/src/page.ts', ['-  lines: 80,']), []);
   });
 
   it('names each protected path, and a raised warning limit', () => {

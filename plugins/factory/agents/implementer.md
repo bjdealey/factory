@@ -81,7 +81,10 @@ successfully. Say in the PR body which secret the owner must set and where
 
 ## Never
 
-- Change `spec/`, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/` or `.github/workflows/release*`.
+- Change `spec/`, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/`, `.factory/product.json`, `eas.json`,
+  `.github/workflows/release*` or `.github/workflows/sentry-issues.yml`. In a mobile product also
+  `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.mjs` and
+  `apps/mobile/src/factory/`.
 - Weaken the quality bar: no `@ts-ignore`, `eslint-disable`, skipped or deleted tests, removed
   assertions, stubs or lowered thresholds. The constraint check blocks the PR if you do.
 - Go beyond the acceptance criteria. Anything else you find needed becomes a new issue:

@@ -24,22 +24,31 @@ const TEST_FILE = /(^|\/)(tests?|e2e|__tests__|\.maestro)\/|\.(test|spec)\.[cm]?
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SUPPRESSION = /@ts-(ignore|nocheck|expect-error)\b|eslint-disable/;
 const SKIPPED_TEST =
-  /\b(it|test|describe)\.(skip|only|todo)\s*\(|\bx(it|describe|test)\s*\(|\btest\.fixme\s*\(|\bskip\s*:\s*true\b/;
-/** Jest's short names for .only. Only in test files: elsewhere, fit() is an ordinary name. */
-const FOCUSED_TEST = /\bf(it|describe)\s*\(/;
+  /\b(it|test|describe)\.(skip|only|todo|failing|fails)(\.each)?\s*[(`]|\bx(it|describe|test)\s*\(|\btest\.fixme\s*\(|\bskip\s*:\s*true\b/;
+/** Jest's short names for .only, with a test's name: fit() is an ordinary function's name too. */
+const FOCUSED_TEST = /^\s*f(it|describe)\s*(\.each\b|\(\s*(['"`]|$))/;
 /** A mobile app's end-to-end test. */
 const FLOW_FILE = /(^|\/)\.maestro\/.*\.ya?ml$/;
-const FLOW_ASSERTION = /^\s*-?\s*['"]?(assert\w*|extendedWaitUntil)\b/;
-/** Only flows tagged smoke run in the preview. */
-const FLOW_TAGS = [/^tags\s*:/, /^[^#]*\bsmoke\b/];
+/** The steps that fail a flow. Maestro's assertions by AI don't, unless they're told to. */
+const FLOW_ASSERTION =
+  /^\s*-\s+['"]?(assertVisible|assertNotVisible|assertTrue|extendedWaitUntil|scrollUntilVisible)\b/;
+/** Only flows tagged smoke run in the preview, whose preview-report.mjs reads the tag the same way. */
+const FLOW_TAGS = [
+  /^['"]?tags['"]?\s*:/,
+  /^\s*-\s+(['"]?)smoke\1\s*(\s#.*)?$|^['"]?tags['"]?\s*:[^#]*[\s,['"]smoke(?=[\s,\]'"]|$)/,
+];
+/** A test by its own name, whatever folder it's in. */
+const NAMED_TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
+/** Where a mobile app's tests and flows run from: its jest.config.mjs and preview-report.mjs. */
+const MOBILE_TEST = /^apps\/mobile\/(src\/.*\.test\.tsx?|\.maestro\/[^/]+\.ya?ml)$/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
 const STUB = /not implemented|\bTODO\b.{0,20}\bimplement|\bstub(bed)?\b/i;
 /** Numbers that must not go down: coverage and other thresholds. */
 const THRESHOLD =
-  /\b(lines|branches|functions|statements|threshold)\b["']?\s*[:=]\s*(\d+(?:\.\d+)?)/;
+  /\b(lines|branches|functions|statements|threshold)\b["']?\s*[:=]\s*(-?\d+(?:\.\d+)?)/g;
 /** Numbers that must not go up: allowed warnings. */
-const WARNINGS = /\b(maxWarnings|max-warnings)\b["']?[\s:=]+(\d+)/;
+const WARNINGS = /\b(maxWarnings|max-warnings)\b["']?[\s:=]+(\d+)/g;
 
 /**
  * @typedef {object} DiffFile
@@ -60,6 +69,39 @@ const WARNINGS = /\b(maxWarnings|max-warnings)\b["']?[\s:=]+(\d+)/;
  */
 
 /**
+ * The two paths of a `diff --git` line, or null. Git puts a path in quotes when it holds a character
+ * it escapes, such as an accent, whose bytes it writes in octal.
+ * @param {string} line
+ * @returns {[string, string] | null}
+ */
+function headerPaths(line) {
+  const m =
+    /^diff --git (?:"a\/((?:[^"\\]|\\.)+)"|a\/(.+?)) (?:"b\/((?:[^"\\]|\\.)+)"|b\/(.+))$/.exec(
+      line,
+    );
+  if (!m) return null;
+  const plain = (/** @type {string} */ quoted) => {
+    const names = /** @type {Record<string, string>} */ ({ t: '\t', n: '\n', r: '\r' });
+    const bytes = quoted.replace(/\\([0-7]{3})|\\(.)/g, (_, octal, c) =>
+      octal ? String.fromCharCode(parseInt(octal, 8)) : (names[c] ?? c),
+    );
+    return Buffer.from(bytes, 'latin1').toString('utf8');
+  };
+  return [m[2] ?? plain(m[1]), m[4] ?? plain(m[3])];
+}
+
+/**
+ * Whether a rename leaves a test, or a mobile app's flow, where nothing runs it.
+ * @param {string} from
+ * @param {string} to
+ */
+function stopsRunning(from, to) {
+  if (MOBILE_TEST.test(from) && to.startsWith('apps/mobile/')) return !MOBILE_TEST.test(to);
+  if (FLOW_FILE.test(from)) return !MOBILE_TEST.test(to);
+  return NAMED_TEST.test(from) && !NAMED_TEST.test(to);
+}
+
+/**
  * Parses a unified diff (`git diff`, `gh pr diff`) into files with their added and removed lines.
  * @param {string} text
  * @returns {DiffFile[]}
@@ -71,11 +113,12 @@ export function parseDiff(text) {
   let file;
   let lineNo = 0;
   for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
-    const header = /^diff --git a\/(.+?) b\/(.+)$/.exec(raw);
-    if (header) {
+    if (raw.startsWith('diff --git ')) {
+      const paths = headerPaths(raw);
+      if (!paths) throw new Error(`can't read this line of the diff: ${raw}`);
       file = {
-        oldPath: header[1] ?? '',
-        path: header[2] ?? '',
+        oldPath: paths[0],
+        path: paths[1],
         deleted: false,
         added: [],
         removed: [],
@@ -116,8 +159,7 @@ export function checkDiff(diff) {
     }
     const isTest = TEST_FILE.test(file.path);
     const isFlow = FLOW_FILE.test(file.path);
-    const renamedAway =
-      (TEST_FILE.test(file.oldPath) && !isTest) || (FLOW_FILE.test(file.oldPath) && !isFlow);
+    const renamedAway = file.path !== file.oldPath && stopsRunning(file.oldPath, file.path);
 
     if ((file.deleted && isTest) || renamedAway) {
       findings.push({
@@ -177,11 +219,18 @@ export function checkDiff(diff) {
           fix: 'Keep the tag; make the app pass the flow.',
         });
       }
-      if (count(file.removed, assertion) > count(addedText, assertion)) {
+      const unconditional = (/** @type {string[]} */ lines) =>
+        lines.filter((l) => /^-/.test(l) && assertion.test(l)).length;
+      const fewer = count(file.removed, assertion) > count(addedText, assertion);
+      // Inside another step, such as a runFlow with a condition, an assertion may never run.
+      const nested = isFlow && unconditional(file.removed) > unconditional(addedText);
+      if (fewer || nested) {
         findings.push({
           rule: 'removed-assertion',
           file: file.path,
-          problem: 'removes more assertions than it adds',
+          problem: fewer
+            ? 'removes more assertions than it adds'
+            : 'moves an assertion into another step, where it may not run',
           fix: 'Keep the assertions; make the code satisfy them.',
         });
       }
@@ -205,23 +254,35 @@ function thresholdChanges(file) {
   ])) {
     /** @type {Map<string, number>} */
     const before = new Map();
-    for (const text of file.removed) {
-      const m = re.exec(text);
-      if (m) before.set(m[1] ?? '', Number(m[2]));
-    }
+    for (const text of file.removed)
+      for (const m of text.matchAll(re)) before.set(m[1] ?? '', Number(m[2]));
+    /** @type {Set<string>} */
+    const kept = new Set();
     for (const { line, text } of file.added) {
-      const m = re.exec(text);
-      const key = m?.[1] ?? '';
-      const old = before.get(key);
-      if (m && old !== undefined && worse(old, Number(m[2]))) {
+      for (const [, key = '', value] of text.matchAll(re)) {
+        kept.add(key);
+        const old = before.get(key);
+        if (old === undefined || !worse(old, Number(value))) continue;
         findings.push({
           rule: 'lowered-threshold',
           file: file.path,
           line,
-          problem: `changes ${key} from ${old} to ${m[2]}`,
+          problem: `changes ${key} from ${old} to ${value}`,
           fix: 'Keep the threshold; meet it.',
         });
       }
+    }
+    // Only in a test runner's settings: elsewhere, such a number can be anything.
+    if (re !== THRESHOLD || !/(^|\/)(jest|vitest|vite)\.config\.[cm]?[jt]s$/.test(file.path))
+      continue;
+    for (const key of before.keys()) {
+      if (kept.has(key)) continue;
+      findings.push({
+        rule: 'lowered-threshold',
+        file: file.path,
+        problem: `removes the threshold for ${key}`,
+        fix: 'Keep the threshold; meet it.',
+      });
     }
   }
   return findings;

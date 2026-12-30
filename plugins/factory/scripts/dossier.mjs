@@ -182,7 +182,7 @@ function gather(result, repo, filesPath) {
   } else {
     trackAllBranches();
     git(['fetch', '--quiet', 'origin', 'main', 'develop']);
-    changedFiles = git(['diff', '--name-only', 'origin/main...origin/develop'])
+    changedFiles = git(['diff', '--name-only', '--no-renames', 'origin/main...origin/develop'])
       .split('\n')
       .filter(Boolean);
   }

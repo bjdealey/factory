@@ -232,6 +232,12 @@ describe('runFlows', () => {
       { 'home.yaml': '# screens: home\n---\n' },
     ],
     ['there are no flows', {}, /no flow with the tag smoke/, {}],
+    [
+      "a flow's tag is misspelt, though another flow runs",
+      {},
+      /^play\.yaml: its tags mention smoke/,
+      { 'home.yaml': flow('home'), 'play.yaml': 'tags: [smoke.off]\n---\n' },
+    ],
   ];
   for (const [name, options, problem, files] of cases) {
     it(`has a problem when ${name}`, async () => {

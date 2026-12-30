@@ -86,6 +86,33 @@ function idsSeen(steps) {
 }
 
 /**
+ * Whether a flow has the tag smoke, and whether it seems meant to but doesn't: such a flow would go
+ * unrun without anyone noticing. The factory's constraint check reads the tag the same way.
+ * @param {string} text
+ */
+export function readTags(text) {
+  const [head] = text.replace(/\r\n/g, '\n').split(/^(?:---|\.\.\.).*$/m);
+  const lines = head
+    .split('\n')
+    .map((l) => l.replace(/(^|\s)#.*$/, '').trimEnd())
+    .filter(Boolean);
+  const at = lines.findIndex((l) => /^(['"]?)tags\1\s*:/.test(l));
+  if (at < 0) return { smoke: false, unsure: false };
+  const first = lines[at].replace(/^[^:]*:\s*/, '');
+  const after = lines.slice(at + 1);
+  const end = after.findIndex((l) => !/^[\s\]-]/.test(l));
+  const rest = end < 0 ? after : after.slice(0, end);
+  const names = first
+    ? [first, ...rest]
+        .join(' ')
+        .replace(/^\[|\]\s*$/g, '')
+        .split(',')
+    : rest.map((l) => /^\s*-\s+(.*)$/.exec(l)?.[1] ?? '');
+  const smoke = names.some((n) => /^(['"]?)smoke\1$/.test(n.trim()));
+  return { smoke, unsure: !smoke && /smoke/i.test([first, ...rest].join(' ')) };
+}
+
+/**
  * What a flow file says it does, from the part before its `---`, and what is wrong with it. A screen
  * counts only if a step of the flow itself looks for it, by its testID, and can't be skipped.
  * @param {string} text
@@ -96,7 +123,6 @@ export function readFlow(text) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const tags = /^tags:[ \t]*(\S.*|(?:\n[ \t]*-.*)*)/m.exec(head)?.[1] ?? '';
   const seen = idsSeen(steps);
   /** @type {string[]} */
   const problems = [];
@@ -108,7 +134,7 @@ export function readFlow(text) {
   if (more.length) problems.push('steps after a second "---" never run');
   if (/\boptional\b['"]?\s*:(?![ \t]*false[ \t]*$)/im.test(steps))
     problems.push('a step is optional');
-  return { screens, smoke: tags.split(/[\s,[\]'"-]+/).includes('smoke'), problems };
+  return { screens, smoke: readTags(text).smoke, problems };
 }
 
 /**
@@ -203,6 +229,10 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
   for (const [file, text] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const { screens, smoke, problems: wrong } = readFlow(text);
     if (!smoke) {
+      if (readTags(text).unsure)
+        problems.push(
+          `${file}: its tags mention smoke, but not as the tag "smoke", so it can't run`,
+        );
       note(`Flow ${file} is not tagged smoke, so it doesn't run here`);
       continue;
     }

@@ -121,6 +121,8 @@ describe('renderDossier', () => {
         '.github/workflows/mobile-preview.yml',
         '.factory/product.json',
         'apps/mobile/eas.json',
+        'apps/mobile/scripts/preview-report.mjs',
+        'apps/mobile/src/factory/report.ts',
         'apps/mobile/.maestro/home.yaml',
       ]),
       [
@@ -132,6 +134,8 @@ describe('renderDossier', () => {
         '.github/workflows/mobile-preview.yml',
         '.factory/product.json',
         'apps/mobile/eas.json',
+        'apps/mobile/scripts/preview-report.mjs',
+        'apps/mobile/src/factory/report.ts',
       ],
     );
   });
