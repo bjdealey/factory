@@ -12,6 +12,7 @@ import { ESTIMATES } from './budget.mjs';
 import { readRuns, usedByRuns } from './lib/build-runs.mjs';
 import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { GH, PLUGIN_ROOT } from './lib/plugin.mjs';
 import { UNREAD } from './lib/protection.mjs';
@@ -379,6 +380,8 @@ function main(argv) {
   const r = ['--repo', repo];
   let facts;
   try {
+    // Build's agents branch from origin/develop.
+    trackAllBranches();
     const gate1 = ledger.gates?.gate1 ?? null;
     const gate1Merged =
       gate1?.pr != null &&

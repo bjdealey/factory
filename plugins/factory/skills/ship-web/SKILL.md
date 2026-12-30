@@ -15,7 +15,7 @@ four steps. Staging runs `develop` and deploys itself; production changes only t
 From the product repo:
 
 ```bash
-git fetch origin develop
+git fetch origin +refs/heads/develop:refs/remotes/origin/develop
 node "${CLAUDE_PLUGIN_ROOT}/scripts/preview-web.mjs" --sha "$(git rev-parse origin/develop)"
 ```
 
