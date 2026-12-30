@@ -23,7 +23,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 | 0    | Rebuilt.                                                                   | Go on.                                                                  |
 | 4    | GitHub couldn't be read, so nothing changed.                               | Go on with the local ledger, and say once that it may be out of date.   |
 | 5    | Another factory run holds the ledger.                                      | Say so and stop.                                                        |
-| 1    | Not a factory product yet, or it can't tell which platforms the repo has. | Pass on its message and stop.                                           |
+| 1    | Not a factory product yet, its PR that adds the factory isn't merged, or it can't tell which platforms the repo has. | Pass on its message, with any link in it, and stop. |
 
 Never add `--new` or `--platforms` yourself. Starting a product is `/factory:start`'s job.
 

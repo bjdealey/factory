@@ -138,6 +138,40 @@ describe('the start skill', () => {
     assert.match(computer, /add `--app-id <identifier> --stores <ios,android>`/);
   });
 
+  it('offers to convert a repo with code, before any interview, and only the owner merges', () => {
+    const text = read('skills/start/references/convert.md').replace(/\s+/g, ' ');
+    const order = [
+      'status.mjs" --json',
+      '## Ask one question',
+      '## The interview',
+      '**read the existing code first**',
+      'adopt-repo.mjs" --platforms',
+      '**they** merge it, never you',
+      '## After the merge',
+      'adopt-repo.mjs" --finish',
+      'factory/spec origin/main',
+    ];
+    const at = order.map((part) => text.indexOf(part));
+    assert.ok(
+      at.every((n, i) => n > (at[i - 1] ?? -1)),
+      String(at),
+    );
+    for (const state of ['open', 'merged', 'define', 'closed'])
+      assert.match(text, new RegExp(`\\| ..adoption.*"${state}"`), state);
+    assert.match(text, /In a cloud session, don't offer the second/);
+    assert.match(text, /--app-id <identifier> --stores <ios,android>/);
+    assert.match(skill, /Another git repo, with its `origin` on GitHub.*do step 0/);
+  });
+
+  it("holds an adopted repo's interview once, and takes no request in its first cycle for a feature", () => {
+    const sequence = read('skills/start/references/sequence.md').replace(/\s+/g, ' ');
+    assert.match(sequence, /step 1 is done when `spec\/INTENT\.md` is on `origin\/main`: never/);
+    const flat = skill.replace(/\s+/g, ' ');
+    assert.match(flat, /has `existing` in `\.factory\/product\.json`: run the rebuild below first/);
+    assert.match(flat, /this is no feature: do what `--continue` does/);
+    assert.match(flat, /stage `define` and .* has `existing`,.*"After the merge" in/);
+  });
+
   it('settles the platform, and for an app its stores and identifier, with what cannot be undone', () => {
     const text = step(1);
     assert.match(text, /a phone app \(`mobile`, made with Expo\)/);
@@ -205,6 +239,7 @@ describe('the start skill', () => {
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),
     ).sort();
     assert.deepEqual(refs, [
+      'convert.md',
       'feature.md',
       'issue-format.md',
       'pr-body.md',

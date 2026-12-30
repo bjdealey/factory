@@ -1,6 +1,6 @@
 ---
 name: start
-description: Starts a new factory product from an idea, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
+description: Starts a new factory product from an idea, converts an existing repo into one, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
 allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(pnpm:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -12,9 +12,14 @@ release PR. The stage order and skill names are in [pipeline.md](../_shared/pipe
 
 Arguments: `$ARGUMENTS`
 
-- `"<idea>"`: if this folder is a product repo (`.factory/hooks/guard.mjs` is in it), it's **a feature
-  for that product**: go to [feature.md](references/feature.md), which says how each step below differs.
-  Anywhere else it's a new product. Start at step 0.
+- `"<idea>"`, by the folder this session is in:
+  - **A product repo** (`.factory/hooks/guard.mjs` is in it): it's **a feature for that product**. Go to
+    [feature.md](references/feature.md), which says how each step below differs. The one exception is a repo that the factory
+    was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
+    its first cycle isn't over, so this is no feature: do what `--continue` does.
+  - **Another git repo, with its `origin` on GitHub**: do step 0, then go to [convert.md](references/convert.md), which offers
+    to add the factory to it.
+  - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
 - `--wait`: the spec PR is open, or has just merged. Go straight to step 12.
@@ -34,7 +39,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 
 If it says that this doesn't look like a factory product yet, and `git ls-remote --heads origin factory/spec`
 prints a branch, it's a new product with no spec PR yet: run it again with `--new`. If it fails otherwise, pass on
-its message and stop. Then the open spec PR's branch gives the slug and the branch:
+its message, with any link in it, and stop. If it prints stage `define` and `.factory/product.json` has `existing`, the factory
+was added to a repo with code of its own: do "After the merge" in [convert.md](references/convert.md) first. Then the open spec PR's branch gives the slug and the branch:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
@@ -120,6 +126,9 @@ invoke `agent-skills:idea-refine`, add its outcome to the intent file, and confi
 lines with the user.
 
 ## 3. The product repo and its setup
+
+For a repo that the factory was added to, [convert.md](references/convert.md) takes the place of everything here before the
+product checklist.
 
 **In a cloud session, with no repo to go on in, don't run `new-repo.mjs`:** a repo with the factory's settings can't
 be made from there. Give the user the confirmed intent in a code block, then these three steps, and stop:
