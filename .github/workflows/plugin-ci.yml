@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: plugin-ci-${{ github.ref }}
-  # On main every commit gets its result.
+  # A push to a PR replaces the run before it. On main every commit gets its own result.
+  group: plugin-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

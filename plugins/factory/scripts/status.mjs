@@ -90,12 +90,12 @@ function openOnGitHub(checkout) {
 }
 
 /**
- * Whether a release has been published since this block: then the failed one was run again, or replaced, and the
+ * Whether a release has been published since a block on a failed release: then the failed one was run again, or replaced, and the
  * block is over. The ledger doesn't know until it's rebuilt.
  * @param {Ledger} ledger @param {string} checkout
  */
 function releasedSinceBlock({ blocked, repo }, checkout) {
-  if (!blocked || blocked.resumeStage === 'operate') return false;
+  if (blocked?.resumeStage !== 'gate2') return false;
   try {
     const releases = ghJson(
       ['release', 'list', '--repo', repo, '--limit', '10', '--json', 'tagName,isDraft,publishedAt'],

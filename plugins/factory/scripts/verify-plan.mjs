@@ -54,7 +54,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
- * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string }} GhRun
+ * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string, event?: string }} GhRun
  * @typedef {{ number: number, title: string, labels: { name: string }[] }} GhIssue
  * @typedef {{ databaseId: number, workflowName: string, status: string, conclusion: string, attempt: number, url: string }} CommitRun
  *
@@ -507,9 +507,10 @@ function releaseRun(repo, merge) {
     '--limit',
     '10',
     '--json',
-    'databaseId,headSha,status,conclusion,url',
+    'databaseId,headSha,status,conclusion,url,event',
   ]);
-  const run = runs.find((r) => r.headSha === merge);
+  // A rollback is started by hand, on the same commit.
+  const run = runs.find((r) => r.headSha === merge && r.event !== 'workflow_dispatch');
   if (!run) return 'none';
   if (run.status !== 'completed') return 'running';
   return run.conclusion === 'success' ? 'done' : 'failed';
@@ -541,6 +542,18 @@ function onlyBumped(body, head) {
 /** How often this starts over because develop moved on, and until when it does so without a preview's time limit. */
 const RESTARTS = 3;
 const RESTART_MS = 45 * 60_000;
+/** The seconds that a new commit's preview needs at the least. */
+const RESTART_LEFT = 20 * 60;
+
+/** Whether develop has moved on since. If that can't be read, what was found stands. @param {string} sha */
+function developMoved(sha) {
+  try {
+    git(['fetch', '--quiet', 'origin', 'develop']);
+    return git(['rev-parse', 'origin/develop']).trim() !== sha;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * @param {string[]} argv
@@ -686,7 +699,11 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
     let result = assess(facts, { plugin });
     if (result.next === 'read-deploy') {
       const started = Date.now();
-      facts.ci = waitForCi(repo, developSha, ciTimeout * 60_000, interval * 1000);
+      // An app's whole wait, ci's part included, ends with the preview's.
+      const ciMs = facts.platforms.includes('mobile')
+        ? Math.min(ciTimeout * 60_000, previewTimeout * 1000)
+        : ciTimeout * 60_000;
+      facts.ci = waitForCi(repo, developSha, ciMs, interval * 1000);
       facts.preview = null;
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('mobile')) {
         // It has been running beside ci since the same push.
@@ -742,11 +759,10 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
       }
       result = assess(facts, { plugin });
       if (result.next === 'blocked' && restarts < RESTARTS) {
-        git(['fetch', '--quiet', 'origin', 'develop']);
         const mobile = facts.platforms.includes('mobile');
         const left = timeLeft(previewTimeout, Date.now() - started);
-        const time = mobile ? left > 0 : Date.now() - began < RESTART_MS;
-        if (time && git(['rev-parse', 'origin/develop']).trim() !== developSha) {
+        const time = mobile ? left >= RESTART_LEFT : Date.now() - began < RESTART_MS;
+        if (time && developMoved(developSha)) {
           process.stderr.write('verify-plan: develop has a newer commit: starting over with it\n');
           return main([...argv, ...(mobile ? ['--preview-timeout', String(left)] : [])], {
             began,

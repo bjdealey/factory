@@ -283,7 +283,27 @@ describe('preview-mobile', { concurrency: 4 }, () => {
       assert.equal(byHand.json.detail, 'ios: the build ended as cancelled');
       assert.equal(reruns(byHand.calls).length, 0);
       const refused = await ask({ runs: [[stopped]], jobs: none, notes: [NOTE], refuse: true });
-      assert.deepEqual([refused.status, refused.json.cause], [1, 'machine']);
+      assert.deepEqual([refused.status, refused.json.cause], [1, undefined]);
+      assert.match(refused.json.detail, /may not start its failed jobs again .*HTTP 403/);
+      const unknown = await ask({ runs: [[stopped]], jobs: none, notes: [NOTE], develop: null });
+      assert.equal(unknown.status, 4);
+      assert.equal(reruns(unknown.calls).length, 0);
+    });
+
+    it("doesn't hide what the other phone showed", async () => {
+      const broken = none.map((j) =>
+        j.name === 'build-android' ? { ...j, conclusion: 'failure' } : j,
+      );
+      const build = await ask({ runs: [[stopped]], jobs: broken, notes: [NOTE] });
+      assert.equal(build.json.cause, undefined);
+      assert.match(build.json.detail, /no machine free; android: the build ended as failure/);
+      assert.equal(reruns(build.calls).length, 0);
+      const flows = [{ ...FLOWS[0], platform: 'android', ok: false }];
+      const failed = none.map((j) => (j.name === 'android' ? { ...j, conclusion: 'failure' } : j));
+      const line = result({ platform: 'android', sha: SHA, flows });
+      const logs = { 4: edit(LOGS.android, line) };
+      const flow = await ask({ runs: [[stopped]], jobs: failed, logs, notes: [NOTE] });
+      assert.equal(flow.json.cause, 'flows', flow.json.detail);
     });
 
     it('says that develop moved on instead, for a commit that nobody needs any more', async () => {

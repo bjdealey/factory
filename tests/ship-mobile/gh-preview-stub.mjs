@@ -53,6 +53,8 @@ if (/\/actions\/runs\/\d+\/jobs\?/.test(path)) {
 }
 if (path.endsWith('/annotations'))
   say(JSON.stringify((state.notes ?? []).map((/** @type {string} */ message) => ({ message }))));
+if (path.endsWith('/git/ref/heads/develop') && state.develop === null)
+  fail('Bad Gateway (HTTP 502)');
 if (path.endsWith('/git/ref/heads/develop'))
   say(JSON.stringify({ object: { sha: state.develop } }));
 const log = /\/actions\/jobs\/(\d+)\/logs$/.exec(path)?.[1];

@@ -120,8 +120,9 @@ describe('status', () => {
     };
     assert.match(next(-1000).text, /published since, so this block is over\. Run \/factory:resume/);
     assert.match(next(1000).text, /^Blocked: /);
-    // A block from Operate isn't about a release.
-    assert.match(next(-1000, 'operate').text, /^Blocked: /);
+    // Another block isn't about a release: a hotfix can go out during the next cycle.
+    for (const stage of ['build', 'verify', 'operate'])
+      assert.match(next(-1000, stage).text, /^Blocked: /);
     assert.match(next(-1000, 'gate2', ['--json', '--offline']).text, /^Blocked: /);
   });
 

@@ -26,7 +26,7 @@ exit codes: 0 released, 1 the release failed or rolled back, 2 bad usage (or the
 const ROLLBACK = /<!--\s*factory:release-rollback\s+(\S+)\s*-->/;
 
 /**
- * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string }} GhRun
+ * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string, event?: string }} GhRun
  * @typedef {{ number: number, title: string, body: string, createdAt: string }} GhIssue
  */
 
@@ -150,9 +150,12 @@ function main(argv) {
         '--limit',
         '10',
         '--json',
-        'databaseId,headSha,status,conclusion,url',
+        'databaseId,headSha,status,conclusion,url,event',
       ]);
-      run = runs.find((candidate) => candidate.headSha === view.mergeCommit.oid) ?? null;
+      // A rollback is started by hand, on the same commit.
+      const release = (/** @type {GhRun} */ candidate) =>
+        candidate.headSha === view.mergeCommit.oid && candidate.event !== 'workflow_dispatch';
+      run = runs.find(release) ?? null;
       if ((run && run.status === 'completed') || Date.now() >= until) break;
       sleepSync(interval * 1000);
     }

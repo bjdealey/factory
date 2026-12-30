@@ -533,10 +533,10 @@ jobs:
               if (took) {
                 Object.assign(result, { ...known(took), number: took.appBuildVersion });
                 judge(result, took.sent.find((s) => s.status === 'FINISHED'));
-              } else if (going || unsent) {
-                if (going) sending.add(going.id);
-                note(result, { state: 'building', ...known(going ?? unsent) });
-              }
+              } else if (going) {
+                sending.add(going.id);
+                note(result, { state: 'submitting', ...known(going), number: going.appBuildVersion });
+              } else if (unsent) note(result, { state: 'building', ...known(unsent) });
               return null;
             }
             return said;
@@ -633,6 +633,8 @@ jobs:
               refuse(`Expo can't say what an earlier try of this release did (${said}), so nothing new was started. Run this again.`);
               return;
             }
+            // What's on its way to a store is followed to its end, whatever the others come to.
+            const following = Promise.all(results.filter((r) => sending.has(r.id)).map(submit));
             // Each build counts against the account's limit, so one that can't start is the last to try.
             for (const result of results) {
               if (result.state !== 'waiting') continue;
@@ -641,8 +643,10 @@ jobs:
               else await start(result);
             }
             await Promise.all(results.map(waitForBuild));
-            if (results.every((r) => ['built', 'submitted'].includes(r.state)))
+            const fine = (r) => sending.has(r.id) || ['built', 'submitted'].includes(r.state);
+            if (results.every(fine))
               await Promise.all(results.filter((r) => r.state === 'built').map(submit));
+            await following;
             for (const { store, state, problem } of results) {
               if (state === 'submitted') continue;
               console.log(`::error title=Not released::${store}: ${state}${problem ? `: ${problem}` : ''}`);
@@ -825,7 +829,7 @@ jobs:
             `Release: ${tag} (${SHA.slice(0, 7)}). Run: ${RUN_URL}`,
             '',
             ...(results.length
-              ? results.map((r) => `- ${line(r)}`)
+              ? [...results.map((r) => `- ${line(r)}`), ...problems.map((p) => `- ❌ ${quote(p)}`)]
               : problems.length
                 ? problems.map((p) => `- ❌ ${quote(p)}`)
                 : lost

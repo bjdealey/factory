@@ -22,6 +22,8 @@ const NO_RUN_SECONDS = 600;
 const RETRIES = 5;
 /** How often one wait has GitHub try again for a machine. GitHub looks for 15 minutes each time. */
 const MACHINE_RETRIES = 3;
+/** GitHub's own no, which asking again doesn't change. */
+const REFUSED = /HTTP 4\d\d/;
 /** What GitHub notes on a job that it found no machine for. */
 const NO_MACHINE = /not acquired by Runner/i;
 
@@ -150,13 +152,13 @@ function neverStarted(repo, job) {
   return { machine, why };
 }
 
-/** Whether develop has a commit after this one, as far as GitHub says. @param {string} repo @param {string} sha */
+/** Whether develop has a commit after this one, or null when it can't be told. @param {string} repo @param {string} sha */
 function moved(repo, sha) {
   try {
     const head = ghJson(['api', `repos/${repo}/git/ref/heads/develop`]).object?.sha;
-    return typeof head === 'string' && head !== sha;
+    return typeof head === 'string' ? head !== sha : null;
   } catch (err) {
-    if (err instanceof GitHubUnavailableError) return false;
+    if (REFUSED.test(String(err)) || err instanceof NotReadableHereError) return null;
     throw err;
   }
 }
@@ -219,9 +221,10 @@ function judge(repo, sha, run) {
   /** @type {Cause | undefined} */
   const cause = !problems.length
     ? undefined
-    : machine
+    : machine === problems.length
       ? 'machine'
-      : onlyFlows === problems.length
+      : // The flow that failed needs a fix first, whatever another phone would show.
+        onlyFlows + machine === problems.length
         ? 'flows'
         : undefined;
   return {
@@ -265,10 +268,11 @@ export async function preview({ repo, sha, timeout, interval }) {
     // GitHub takes a moment to show that the jobs were started again.
     if (again.has(attempt)) return null;
     const found = judge(repo, sha, run);
-    if (found.ready || found.cause === 'flows') return answer(found);
-    if (moved(repo, sha))
-      return answer({ ...found, cause: 'moved', detail: 'develop has a newer commit' });
-    if (found.cause !== 'machine' || waited() >= timeout) return answer(found);
+    if (found.ready) return answer(found);
+    const newer = moved(repo, sha);
+    if (newer) return answer({ ...found, cause: 'moved', detail: 'develop has a newer commit' });
+    // Not without knowing that: starting an old commit's jobs again stops the run of a newer one.
+    if (found.cause !== 'machine' || newer === null || waited() >= timeout) return answer(found);
     if (again.size >= MACHINE_RETRIES) {
       const detail = `${found.detail} (after ${again.size} more tries)`;
       return answer({ ...found, detail });
@@ -276,8 +280,13 @@ export async function preview({ repo, sha, timeout, interval }) {
     try {
       ghRun(['api', '-X', 'POST', `repos/${repo}/actions/runs/${run.id}/rerun-failed-jobs`]);
     } catch (err) {
-      if (err instanceof GitHubUnavailableError) return answer(found);
-      throw err;
+      if (!REFUSED.test(String(err)) && !(err instanceof NotReadableHereError)) throw err;
+      const { message } = /** @type {Error} */ (err);
+      return answer({
+        ...found,
+        cause: undefined,
+        detail: `${found.detail}, and this session may not start its failed jobs again (${message})`,
+      });
     }
     again.add(attempt);
     process.stderr.write(`preview-mobile: ${found.detail}: started its failed jobs again\n`);

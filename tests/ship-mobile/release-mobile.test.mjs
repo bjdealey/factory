@@ -356,6 +356,25 @@ describe('release-mobile', () => {
     assert.deepEqual(await second(unsent, {}), ['submit android']);
   });
 
+  it('follows what is on its way to a store, though another store fails again', async () => {
+    const expo = { stuck: 's', submit: {} };
+    await using({ expo }, async (w) => {
+      assert.ok(!(await w.run({ WAIT_MINUTES: '0.05' })).ok);
+      // Google refused its build, and Apple still has the other one.
+      const { submissions } = w.expo();
+      const refused = { status: 'ERRORED', error: { message: 'No.' } };
+      for (const s of submissions) if (s.platform === 'ANDROID') s.over = refused;
+      w.change({ submissions, stuck: '', build: { android: 'ERRORED' } });
+      assert.ok(!(await w.run({}, { failedOnly: true })).ok);
+      assert.deepEqual(
+        w.results().map((/** @type {any} */ r) => r.state),
+        ['submitted', 'build-failed'],
+      );
+      assert.equal(w.expo().submissions.length, 2);
+      assert.match(w.github.issues[0].comments.at(-1) ?? '', /not every store took it/);
+    });
+  });
+
   it("uses no build of someone else's, or an expired one, and starts none when Expo can't be read", async () => {
     const build = { id: 'b1', platform: 'IOS', appBuildVersion: '1', looks: 9 };
     const message = `Factory release v1.2.0 from ${SHA}`;
@@ -375,6 +394,7 @@ describe('release-mobile', () => {
       assert.ok(!ok);
       assert.match(errors[0], /can't say what an earlier try.*Error: down.*Run this again/);
       assert.deepEqual(sent(w), []);
+      assert.match(w.github.issues[0].body, /can't say what an earlier try/);
     });
   });
 
