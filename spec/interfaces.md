@@ -176,7 +176,7 @@ changed is refused until `main` has it back as it was.
 | the adoption PR open | gives its link; asks nothing | the same | waiting for the owner's merge |
 | it merged, no `develop` | does what `--continue` does | `--finish`, then step 4 | Claude's turn |
 | `develop` exists, no spec PR | the same | the first step whose file isn't there | Define |
-| the PR closed without merging | says so, and asks whether to start again | say so, and give the command | the same |
+| the PR closed without merging, or merged with no settings on `main` | says so, and asks whether to start again | say so, and give the command | the same |
 
 The first cycle of an adopted repo counts the interview as done when `spec/INTENT.md` is on `main`. "Adopted" means that the settings on
 `main` have `existing`, which is `[]` for a repo with only a README. In that cycle, `guard.mjs` being there doesn't make a request a feature.

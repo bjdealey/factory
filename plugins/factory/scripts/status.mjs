@@ -6,10 +6,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { whereAdoption } from './lib/adoption.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { originRepo } from './lib/gh-rest.mjs';
 import { validateLedger } from './lib/ledger-core.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { findPluginSkill } from './lib/plugin.mjs';
+import { ProductError } from './lib/product.mjs';
 import { agentCallsThisWeek, commandSkill, issueCounts, nextAction } from './lib/summary.mjs';
 
 /** @typedef {import('./lib/ledger-core.mjs').Ledger} Ledger */
@@ -29,18 +32,15 @@ const SCHEMA = JSON.parse(
   readFileSync(new URL('../schemas/ledger.schema.json', import.meta.url), 'utf8'),
 );
 const LISTED = 5;
+const NO_LEDGER =
+  'No factory ledger here. /factory:resume rebuilds it from GitHub; /factory:start begins a new product.';
 
 /**
  * @param {string} path
  * @returns {{ ledger: Ledger } | { problem: string }}
  */
 function loadLedger(path) {
-  if (!existsSync(path)) {
-    return {
-      problem:
-        'No factory ledger here. /factory:resume rebuilds it from GitHub; /factory:start begins a new product.',
-    };
-  }
+  if (!existsSync(path)) return { problem: NO_LEDGER };
   let value;
   try {
     value = JSON.parse(readFileSync(path, 'utf8'));
@@ -84,6 +84,31 @@ function openOnGitHub(checkout) {
     return { unavailable: false, prs: list('pr', '100'), issues: list('issue', '200') };
   } catch (err) {
     if (err instanceof GitHubUnavailableError) return { unavailable: true, reason: err.message };
+    throw err;
+  }
+}
+
+/** What each state of an adoption is called here. */
+const ADOPTING = {
+  open: 'its PR is open',
+  closed: 'its PR was closed',
+  merged: 'its PR merged',
+  define: 'ready for Define',
+};
+
+/**
+ * Where the adoption of this repo is, without a ledger: null when it isn't being adopted, or why GitHub couldn't say.
+ * @param {string} checkout
+ */
+function adoptionReport(checkout) {
+  try {
+    const repo = originRepo(checkout, process.env);
+    const { state, pr, next } = whereAdoption(repo, { cwd: checkout });
+    if (state === 'none' || state === 'past') return null;
+    return { repo, adoption: ADOPTING[state], state, pr, next };
+  } catch (err) {
+    if (err instanceof GitHubUnavailableError || err instanceof ProductError)
+      return `GitHub couldn't be checked, so whether this repo is being added to the factory isn't known (${err.message}).`;
     throw err;
   }
 }
@@ -240,6 +265,28 @@ function main(argv) {
   }
   const factoryDir = resolveFactoryDir(process.cwd(), process.env);
   const loaded = loadLedger(join(factoryDir, 'ledger.json'));
+  if ('problem' in loaded && loaded.problem === NO_LEDGER && !values.offline) {
+    const adopting = adoptionReport(dirname(factoryDir));
+    if (typeof adopting === 'string') loaded.problem += ` ${adopting}`;
+    else if (adopting) {
+      const { repo, adoption, state, pr, next } = adopting;
+      const lines = [
+        `${repo}, being added to the factory: ${adoption}`,
+        `Next (${next.who === 'you' ? 'You' : 'Claude'}): ${next.text}${next.url ? ` ${next.url}` : ''}`,
+        ...(next.command ? [`Command: ${next.command}`] : []),
+      ];
+      const json = {
+        repo,
+        adoption: state,
+        pr,
+        next: { ...next, ...describeCommand(next.command) },
+      };
+      process.stdout.write(
+        values.json ? `${JSON.stringify(json, null, 2)}\n` : `${lines.join('\n')}\n`,
+      );
+      return 0;
+    }
+  }
   if ('problem' in loaded) {
     if (values.json) process.stdout.write(`${JSON.stringify({ error: loaded.problem })}\n`);
     else process.stdout.write(`${loaded.problem}\n`);

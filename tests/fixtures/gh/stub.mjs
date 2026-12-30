@@ -70,7 +70,12 @@ if (args[0] === 'api' && /\/pulls\/\d+\/files\?/.test(args[1])) {
   process.stdout.write('[]');
   process.exit(0);
 }
-if (args[0] === 'api' && args[1].includes('/contents/spec/cycles?')) {
+// Nor is it a repo that the factory was added to.
+if (args[0] === 'api' && /^repos\/[^/]+\/[^/]+$/.test(args[1])) {
+  process.stdout.write('{}');
+  process.exit(0);
+}
+if (args[0] === 'api' && /\/contents\/(?:spec\/cycles|\.factory\/product\.json)\?/.test(args[1])) {
   process.stderr.write('gh: Not Found (HTTP 404)\n');
   process.exit(1);
 }

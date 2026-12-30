@@ -23,6 +23,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs"
   ledger.
 - If it says there is no ledger, pass that on (it names `/factory:resume` and `/factory:start`)
   and stop.
+- In a repo that the factory is being added to, it says how far that is, from GitHub. That's the whole answer too.
 - After the code block, add at most one sentence. When the next action is the user's (a gate to
   merge, or a block to fix), repeat it with its link. Don't end with a question.
 

@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { whereAdoption } from './lib/adoption.mjs';
 import { readApproval } from './lib/cycle.mjs';
 import { lastBuildRun, readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
@@ -283,7 +284,7 @@ function main(argv) {
     case 'rebuild': {
       const { values } = parse(rest, { platforms: STRING, new: FLAG }, 0);
       const checkout = dirname(paths.dir);
-      const platforms =
+      let platforms =
         typeof values.platforms === 'string'
           ? values.platforms
               .split(',')
@@ -299,9 +300,17 @@ function main(argv) {
       const nothingOnGitHub =
         github.specPrs.length + github.releasePrs.length + github.issues.length === 0;
       if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
-        throw new core.UsageError(
-          `GitHub shows no factory PRs or issues in ${github.repo.nameWithOwner}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
-        );
+        const name = github.repo.nameWithOwner;
+        // An existing repo that the factory was added to is at Define before it has a spec PR.
+        const { state, settings, next } = whereAdoption(name, { cwd: checkout });
+        if (state === 'open' || state === 'closed')
+          throw new core.UsageError(`${next.text} ${next.url}`);
+        if (state !== 'merged' && state !== 'define')
+          throw new core.UsageError(
+            `GitHub shows no factory PRs or issues in ${name}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
+          );
+        // The checkout may be from before the merge.
+        if (!platforms.length) platforms = settings?.platforms ?? [];
       }
       trackAllBranches(checkout);
       mkdirSync(paths.dir, { recursive: true });
