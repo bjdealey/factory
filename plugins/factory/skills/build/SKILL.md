@@ -52,10 +52,12 @@ dealt with the block. Then act on the exit code:
 ## 2. Launch the workflow
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start build
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-start build --issues <the numbers in step 1's args.issues, with commas> --limit <args.maxAgentCalls>
 ```
 
-It prints the run id. Then call the **Workflow** tool with `name: "factory:build-workflow"` and
+It records the run on the spec PR, so what Build spends survives a lost session, and prints the run
+id. If it fails, no run started: tell the user its message and that `/factory:resume` tries again, and
+stop. Never launch the workflow without a run id. Then call the **Workflow** tool with `name: "factory:build-workflow"` and
 `args` set to step 1's `args` object with `runId` added. Pass it as a JSON **object**, never as
 a string. Tell the user in two lines: how many issues in how many waves, the agent-call budget,
 and that `/workflows` shows progress. Then end your turn: the workflow runs in the background
@@ -68,7 +70,9 @@ lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
 
 1. Record the run:
    `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-end <runId> <ok|interrupted|failed> --agent-calls <agentCalls> --note "<n merged, n blocked, n left>"`.
-   `ok` and `blocked` both record `ok`, because the run itself finished.
+   `ok` and `blocked` both record `ok`, because the run itself finished. On exit 4 GitHub didn't take
+   it and nothing changed: run it once more after a minute. If it still fails, carry on: the next run
+   counts this one's calls approximately.
 2. For each `blocked` entry with `recorded: false`, record it yourself:
    `node "${CLAUDE_PLUGIN_ROOT}/bin/block-issue.mjs" <number> --phase <phase> [--pr <pr>] --reason "<reason>" --action "<action>"`.
 3. If the result has no `status` (the workflow itself failed), record the run as `failed` with

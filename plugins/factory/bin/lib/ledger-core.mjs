@@ -127,9 +127,10 @@ export function upsertIssue(ledger, number, state, { pr, attempt = false } = {})
  * @param {Ledger} ledger
  * @param {string} workflow
  * @param {string} now
+ * @param {number} [least] the highest run number used elsewhere, on another machine
  * @returns {{ ledger: Ledger, id: string }}
  */
-export function startRun(ledger, workflow, now) {
+export function startRun(ledger, workflow, now, least = 0) {
   if (!WORKFLOW_NAME.test(workflow)) {
     throw new UsageError(`workflow name "${workflow}" must be lower-case letters, digits and -`);
   }
@@ -138,7 +139,7 @@ export function startRun(ledger, workflow, now) {
   const latest = runs
     .filter((run) => run.workflow === workflow)
     .map((run) => Number(run.id.slice(prefix.length)))
-    .reduce((max, n) => Math.max(max, n), 0);
+    .reduce((max, n) => Math.max(max, n), least);
   const id = `${workflow}-${latest + 1}`;
   // One session runs a workflow at a time, so an earlier run still marked running was cut off
   // (its session was killed or closed) before it could record an end (CP6).

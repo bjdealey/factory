@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import * as core from './lib/ledger-core.mjs';
@@ -23,6 +24,9 @@ const USAGE = `usage: node ledger.mjs <command>
   gate <gate1|gate2> <pending|passed> --pr <n>
   issue <n> <state> [--pr <m>] [--attempt]
   run-start <workflow>                prints the run id
+  run-start build --issues <n,n,...> --limit <n>
+                                      also records the run on the spec PR; if GitHub doesn't take
+                                      that, no run starts
   run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
   release <tag>                       a published release, e.g. v0.1.0; stage operate
   block "<reason>" [--issue <n>]
@@ -350,11 +354,35 @@ function main(argv) {
     }
 
     case 'run-start': {
-      const [workflow] = parse(rest, {}, 1).positionals;
+      const { values, positionals } = parse(rest, { issues: STRING, limit: STRING }, 1);
+      const [workflow] = positionals;
+      const checkout = dirname(paths.dir);
       let id = '';
-      mutate(paths, 'run-start', { workflow }, (ledger, at) => {
-        id = core.startRun(ledger, workflow, at).id;
-      });
+      if (workflow === 'build') {
+        const issues = required(values.issues, '--issues')
+          .split(',')
+          .map((n) => wholeNumber(n, '--issues'));
+        const limit = wholeNumber(values.limit, '--limit');
+        // GitHub first: a run it doesn't know of would spend unseen. Not inside the lock, which
+        // others would break if GitHub was slow.
+        const current = readLedger(paths.ledger);
+        const pr = current.gates.gate1?.pr;
+        if (!pr) throw new core.UsageError('the ledger has no spec PR to record a Build run on');
+        const last = readRuns(current.repo, pr, checkout).at(-1);
+        const { id: next } = core.startRun(current, workflow, now(), last ? runNumber(last.id) : 0);
+        recordStart(current.repo, pr, { id: next, issues, limit, used: null }, checkout);
+        mutate(paths, 'run-start', { workflow, issues, limit }, (ledger, at) => {
+          id = core.startRun(ledger, workflow, at, runNumber(next) - 1).id;
+          if (id !== next) throw new core.UsageError('another Build run started at the same time');
+        });
+      } else {
+        if (values.issues !== undefined || values.limit !== undefined) {
+          throw new core.UsageError('--issues and --limit are for `run-start build`');
+        }
+        mutate(paths, 'run-start', { workflow }, (ledger, at) => {
+          id = core.startRun(ledger, workflow, at).id;
+        });
+      }
       print(id);
       return EXIT.ok;
     }
@@ -364,6 +392,14 @@ function main(argv) {
       const [id, status] = positionals;
       const agentCalls = wholeNumber(values['agent-calls'], '--agent-calls', { allowZero: true });
       const note = typeof values.note === 'string' ? values.note : '';
+      if (runNumber(id)) {
+        const current = core.endRun(readLedger(paths.ledger), id, status, agentCalls, note, now());
+        const pr = current.gates.gate1?.pr;
+        const checkout = dirname(paths.dir);
+        // A run from before 0.11.0 has no comment.
+        const recorded = pr && readRuns(current.repo, pr, checkout).find((run) => run.id === id);
+        if (recorded) recordEnd(current.repo, recorded, agentCalls, checkout);
+      }
       mutate(
         paths,
         'run-end',

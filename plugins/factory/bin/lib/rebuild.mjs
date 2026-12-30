@@ -2,7 +2,8 @@
 // Rebuilds the ledger from GitHub (SPEC-foundation, "GitHub is the durable truth"). Fetching is
 // separate from deriving, so the rules below are pure and tested against recorded gh output.
 
-import { UsageError } from './ledger-core.mjs';
+import { mergeRuns, parseRuns, readComments } from './build-runs.mjs';
+import { MAX_RUNS, UsageError } from './ledger-core.mjs';
 
 /** @typedef {import('./ledger-core.mjs').Ledger} Ledger */
 /** @typedef {import('./ledger-core.mjs').Stage} Stage */
@@ -13,7 +14,8 @@ import { UsageError } from './ledger-core.mjs';
 /**
  * @typedef {{
  *   repo: { nameWithOwner: string, name: string },
- *   specPrs: GhPr[], releasePrs: GhPr[], issues: GhIssue[], releases: GhRelease[]
+ *   specPrs: GhPr[], releasePrs: GhPr[], issues: GhIssue[], releases: GhRelease[],
+ *   specComments?: Parameters<typeof parseRuns>[0]
  * }} GitHubState
  */
 
@@ -38,9 +40,14 @@ export function fetchGitHubState(gh) {
       '--json',
       'number,state,createdAt,mergedAt',
     ]);
+  const repo = gh(['repo', 'view', '--json', 'nameWithOwner,name']);
+  const specPrs = prs('factory:spec');
+  const spec = latest(specPrs);
   return {
-    repo: gh(['repo', 'view', '--json', 'nameWithOwner,name']),
-    specPrs: prs('factory:spec'),
+    repo,
+    specPrs,
+    // Build's runs are recorded there, once it's merged.
+    specComments: spec?.state === 'MERGED' ? readComments(gh, repo.nameWithOwner, spec.number) : [],
     releasePrs: prs('factory:release'),
     issues: gh([
       'issue',
@@ -60,7 +67,7 @@ export function fetchGitHubState(gh) {
 
 /**
  * Derives a ledger from GitHub. From the previous ledger (if any) it keeps only what GitHub
- * can't know: the product name, platforms, runs, attempt counts, a block, and `operate`.
+ * can't know: the product name, platforms, runs other than Build's, attempt counts, a block, and `operate`.
  * @param {GitHubState} github
  * @param {Ledger | null} previous
  * @param {{ platforms?: string[], now: string }} options
@@ -98,7 +105,7 @@ export function rebuildLedger(github, previous, { platforms, now }) {
     gates,
     issues,
     release: latestRelease(github.releases),
-    runs: previous?.runs ?? [],
+    runs: mergeRuns(previous?.runs ?? [], parseRuns(github.specComments ?? [])).slice(-MAX_RUNS),
     blocked: null,
     updatedAt: now,
   };

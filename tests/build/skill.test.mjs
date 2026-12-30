@@ -177,7 +177,14 @@ describe('/factory:build', () => {
 
   it('refuses to build unguarded and records each run', () => {
     assert.match(SKILL, /\*\*The guard must be on\.\*\*/);
-    assert.match(SKILL, /ledger\.mjs" run-start build/);
+    assert.match(
+      SKILL,
+      /ledger\.mjs" run-start build --issues <[^>]+> --limit <args\.maxAgentCalls>/,
+    );
+    assert.match(
+      SKILL,
+      /If it fails, no run started[\s\S]*Never launch the workflow without a run id/,
+    );
     assert.match(SKILL, /ledger\.mjs" run-end <runId>/);
     assert.match(SKILL, /block-issue\.mjs" <number>/);
   });

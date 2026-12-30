@@ -336,6 +336,7 @@ describe('the rest of bin/ in a cloud session', () => {
       'gh.mjs: args': allowedCommands(),
       // The callback that lib/rebuild.mjs calls with the lists checked there.
       'ledger.mjs: args': [],
+      'lib/build-runs.mjs: args': [['api', 'repos/o/n/issues/3/comments']],
       // A setup step's own command. Those need the owner's computer.
       'lib/checklist.mjs: args': [],
     };
