@@ -82,7 +82,7 @@
     "scope": "product",
     "platforms": ["mobile"],
     "who": "you",
-    "do": "Make a Sentry account (the free plan is enough) and a project for this app (platform React Native), then save its organization and project slugs as repo variables, which Operate's poller reads.",
+    "do": "Make a Sentry account (the free plan is enough) and a project for this app (platform React Native), then save its organization and project slugs as repo variables, which Operate's poller reads. If your Sentry isn't in its US region, set SENTRY_URL too, such as https://de.sentry.io.",
     "command": "gh variable set SENTRY_ORG --repo {{repo}} --body <organization slug> && gh variable set SENTRY_PROJECT --repo {{repo}} --body <project slug>",
     "browser": "Sign up at https://sentry.io/signup/ and make a project with the platform React Native. Then, on https://github.com/{{repo}}/settings/variables/actions, choose \"New repository variable\" twice: SENTRY_ORG with the organization's slug, and SENTRY_PROJECT with the project's. If your Sentry isn't in its US region, add SENTRY_URL too, such as https://de.sentry.io.",
     "verify": {

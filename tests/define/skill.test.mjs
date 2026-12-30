@@ -162,7 +162,7 @@ describe('the start skill', () => {
     assert.match(planner, /Never plan to remove or rewrite them/);
     assert.match(
       read('skills/start/references/feature.md').replace(/\s+/g, ' '),
-      /Skip this for a mobile product .* no staging\. In a cloud session/,
+      /For a mobile product .*, skip the check of staging .* For any other, in a cloud session/,
     );
   });
 

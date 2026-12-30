@@ -106,7 +106,8 @@ one question at a time like the rest:
     terminal, on any computer: there's no way to do that in a browser. Say too that Apple's programme is paid each year
     and Google's account once, and that releases go to testers only.
   - **Identifier:** such as `com.example.player`, from a domain or name of theirs (guess one). Two or more
-    words of lower-case letters and digits, with dots between them. **Say that it can never change once a store has the
+    words of lower-case letters and digits, with dots between them, each starting with a letter and none a Java
+    keyword (such as `new` or `class`). **Say that it can never change once a store has the
     app**, so they must confirm it.
 
 **Factory override:** when the user gives an explicit yes, don't stop. Write the confirmed
@@ -155,14 +156,21 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --
 
 For a mobile product, end it with `--platforms mobile --stores <its stores>` instead. When the user gives you Expo's project ID
 or the app's Apple ID, write it to `mobile.expoProject` or `mobile.ascApp` in `.factory/product.json`, on `<branch>`, and commit
-it: neither is secret. Change nothing else there. Keys and tokens they enter themselves, never through you.
+it: neither is secret. Change nothing else there. Once the spec PR has merged, it goes in a PR into `develop` that the user
+merges, since `merge-pr.mjs` refuses that file. Keys and tokens they enter themselves, never through you.
+
+**A mobile product's Expo, store and Sentry steps can stay open**, on a computer too: some wait for Apple for days, and the iOS signing
+keys can be made only after the spec PR has merged. Of its steps, only the protection and those that aren't about Expo, a store
+or Sentry must be ✅. Tell the user what stays open and that **all of it must be done before they merge the release PR**: before it
+builds, the release checks only Expo's token, the two IDs and the environment. Without a signing key or a store's key, it fails
+during the build or after it. List the open steps, and that, under the PR's "Known risks" in step 11.
 
 **In a cloud session** the checklist checks nothing: it lists the steps, and exits 1. Carry on with
 step 4, and in step 11 list under the PR's "Known risks" the setup steps that couldn't be checked. For a mobile
 product, show the user the list now, since each step says how to do it in a browser, ask for the two IDs if they have them, and
-don't wait for the rest: Build needs only the protection, and the release checks the others before it builds. For
-a web product, also say there that the user should run `/factory:start --continue` in the product folder on their
-computer before merging: it starts with that checklist. (`/factory:setup` checks only the computer.)
+don't wait for the rest: Build needs only the protection. For a web product, also say there that the user
+should run `/factory:start --continue` in the product folder on their computer before merging: it starts with that
+checklist. (`/factory:setup` checks only the computer.)
 
 ## 4. Spec → `spec/SPEC.md`
 
@@ -246,8 +254,8 @@ approval. Never write or change `approval.json` by hand.
 
 ## 11. Open the spec PR
 
-Re-run the product checklist from step 3: everything required must be ✅ (in a cloud
-session, see step 3; the steps for a mobile product's stores can stay open, listed under "Known risks"). Then write the body
+Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
+product or in a cloud session. Then write the body
 from [pr-body.md](references/pr-body.md), using `table` from create-issues and `markdown` from
 the last budget run, push, and open it:
 

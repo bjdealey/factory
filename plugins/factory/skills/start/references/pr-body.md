@@ -27,7 +27,8 @@ release PR (Gate 2).
 <each doubt-review finding you didn't fix: what it is, and why it's acceptable for this release.
 "None." if every finding was fixed.
 In a cloud session, also: "These setup steps couldn't be checked:", one line for each step the checklist listed for the user, with
-what it is, and which of them Build needs first (protect-repo) and the release needs later (the rest)>
+what it is, and which of them Build needs first (protect-repo) and which must be done before the release PR is merged (the rest).
+For a mobile product on a computer, the same for each step that is still open>
 
 ## Budget
 <the `markdown` that budget.mjs printed when it wrote the approval: the number merging approves, and the

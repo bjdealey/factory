@@ -159,6 +159,11 @@ function storeNeeds({ stores, expoProject, ascApp }, first) {
           `  - ⚠ Before merging: ${missing.join(' and ')} in \`.factory/product.json\`, on \`develop\`. Without ${missing.length > 1 ? 'them' : 'it'} the release stops before any build.`,
         ]
       : []),
+    ...(first
+      ? [
+          "  - ⚠ Before merging: the signing key and store key steps of the setup checklist. Nothing here can check them, and without them the release fails once it's building.",
+        ]
+      : []),
     ...(ios
       ? [
           "  - TestFlight: Apple can still hold or refuse the build, and testers outside your team get it only after Apple's beta review. Check that they see it.",
