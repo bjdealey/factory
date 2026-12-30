@@ -12,9 +12,9 @@ import {
   ghRun,
   ghStatus,
   ghSucceeds,
-} from '../../plugins/factory/bin/lib/gh.mjs';
+} from '../../plugins/factory/scripts/lib/gh.mjs';
 import { cloud, dir, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
-import { closedIssues, usesRest } from '../../plugins/factory/bin/lib/gh-rest.mjs';
+import { closedIssues, usesRest } from '../../plugins/factory/scripts/lib/gh-rest.mjs';
 
 after(removeClouds);
 

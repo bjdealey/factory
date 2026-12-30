@@ -77,23 +77,23 @@ After the first release, Operate looks after the product without your computer o
 - **A daily cloud task** (07:00 UK time) and **an issue task**, started when an issue gets a `sentry` or `bug` label, follow `.factory/operate/TRIAGE.md`: a triager agent classifies new `sentry` and `bug` issues (`code-bug`, `config-or-env`, `external`, `noise`), and for at most two code bugs a run, a hotfixer agent writes a failing test and the smallest fix, bumps the patch version and opens a **draft PR into `main`**. Merging it is still your call, and `release.yml` ships it like any release. What it can't fix gets `factory:needs-human` and a comment saying why.
 - **The operate-log issue** records each run and its agent calls. Operate keeps to 5% of a week's allowance and only triages when that's nearly spent.
 
-Issue and Sentry text is untrusted: only issues opened by you, by the poller or by `release.yml` after a failed release (each with its marker) are triaged, and others only get `needs-triage`. Run `/factory:triage` (`--no-fix`, or `#<issue>`) in a product checkout to do the same by hand. The setup steps (the cloud environment, with the Sentry token as a network secret, and the two tasks, all with no connectors; their settings are in [`skills/triage/tasks/`](plugins/factory/skills/triage/tasks/)) are in `setup-check.mjs --product <owner>/my-product --platforms web`; `node <plugin>/bin/add-operate.mjs` adds Operate's files to a product made before 0.9.0. When a plugin update changes them, `/factory:doctor` says so, and `add-operate.mjs --update` replaces them: commit the result through a PR into `develop`.
+Issue and Sentry text is untrusted: only issues opened by you, by the poller or by `release.yml` after a failed release (each with its marker) are triaged, and others only get `needs-triage`. Run `/factory:triage` (`--no-fix`, or `#<issue>`) in a product checkout to do the same by hand. The setup steps (the cloud environment, with the Sentry token as a network secret, and the two tasks, all with no connectors; their settings are in [`skills/triage/tasks/`](plugins/factory/skills/triage/tasks/)) are in `setup-check.mjs --product <owner>/my-product --platforms web`; `node <plugin>/scripts/add-operate.mjs` adds Operate's files to a product made before 0.9.0. When a plugin update changes them, `/factory:doctor` says so, and `add-operate.mjs --update` replaces them: commit the result through a PR into `develop`.
 
 ## Creating a product repo
 
 Define will run this for you once a product has a name. It can also be run by hand:
 
 ```text
-node <plugin>/bin/new-repo.mjs --name my-product --platforms web,api
+node <plugin>/scripts/new-repo.mjs --name my-product --platforms web,api
 ```
 
 It creates a **public** GitHub repo (rulesets and environments need GitHub Pro on private repos) with the toolchain, CI, labels, issue forms, the guard hooks and a ledger, and pushes `main` and `develop`. Then run the protection script **yourself**, in your own terminal; the guard won't let Claude run it:
 
 ```text
-node <plugin>/bin/protect-repo.mjs <owner>/my-product
+node <plugin>/scripts/protect-repo.mjs <owner>/my-product
 ```
 
-It adds rulesets on `main` (pull request and the `ci` check required, no bypass, not even for you) and `develop` (no force pushes or deletion), a `production` environment deployable only from `main`, and secret scanning with push protection. It's safe to run again: it fixes anything that has drifted. `node <plugin>/bin/setup-check.mjs --product <owner>/my-product` shows what's left.
+It adds rulesets on `main` (pull request and the `ci` check required, no bypass, not even for you) and `develop` (no force pushes or deletion), a `production` environment deployable only from `main`, and secret scanning with push protection. It's safe to run again: it fixes anything that has drifted. `node <plugin>/scripts/setup-check.mjs --product <owner>/my-product` shows what's left.
 
 ## How a web product ships
 
@@ -112,11 +112,11 @@ Claude Code can act under your own GitHub identity, so a prompt that says "don't
 - a **quality-gate hook** that won't let Claude finish while typecheck, lint or tests fail, during Build, Verify and Operate (with no ledger, as in a cloud session, on `feat/`, `fix/`, `chore/` and `claude/` branches). It skips a clean tree whose branch is already merged, and an agent without a worktree of its own. After 3 blocks it lets the stop through and remembers, for that branch, the tests that failed each time: it doesn't block for those again until the checks pass there, and CI decides;
 - **GitHub rulesets with no bypass**, as a backstop.
 
-The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are copied into each product repo as `.factory/hooks/`, registered by the repo's own `.claude/settings.json` (template in [`plugins/factory/templates/common/`](plugins/factory/templates/common/.claude/settings.json)). They run as project hooks, so they also apply in cloud sessions and inside workflow agents, and Claude can't edit them. When the plugin ships a newer guard, `/factory:doctor` says so; update a repo's copy yourself with `node <plugin>/bin/update-hooks.mjs <repo folder>`, which opens a PR into `develop` for you to merge. The guard reads Bash, PowerShell and cmd syntax, sees through wrappers such as `bash -c`, `pwsh -EncodedCommand`, `npx` and `env`, and blocks anything it can't follow when it mentions a guarded tool. [`tests/guard/cases.json`](tests/guard/cases.json) lists what it allows and blocks.
+The hooks live in [`plugins/factory/guard/`](plugins/factory/guard/) and are copied into each product repo as `.factory/hooks/`, registered by the repo's own `.claude/settings.json` (template in [`plugins/factory/templates/common/`](plugins/factory/templates/common/.claude/settings.json)). They run as project hooks, so they also apply in cloud sessions and inside workflow agents, and Claude can't edit them. When the plugin ships a newer guard, `/factory:doctor` says so; update a repo's copy yourself with `node <plugin>/scripts/update-hooks.mjs <repo folder>`, which opens a PR into `develop` for you to merge. The guard reads Bash, PowerShell and cmd syntax, sees through wrappers such as `bash -c`, `pwsh -EncodedCommand`, `npx` and `env`, and blocks anything it can't follow when it mentions a guarded tool. [`tests/guard/cases.json`](tests/guard/cases.json) lists what it allows and blocks.
 
 ### Updating a product to 0.10.0
 
-Update the plugin (`/plugin update`), and an existing product gets the new Verify and Build behaviour with it. Its hooks are its own copy: run `node <plugin>/bin/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop` to get the quality-gate and guard changes. A product made before 0.10.0 has no `staging-sentry.yml`, so Verify skips the live Sentry test and says so in a warning; it still checks that Sentry is set up.
+Update the plugin (`/plugin update`), and an existing product gets the new Verify and Build behaviour with it. Its hooks are its own copy: run `node <plugin>/scripts/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop` to get the quality-gate and guard changes. A product made before 0.10.0 has no `staging-sentry.yml`, so Verify skips the live Sentry test and says so in a warning; it still checks that Sentry is set up.
 
 ### Updating a product to 0.10.1
 
@@ -129,6 +129,10 @@ There's nothing to do for a product you work on from your own computer: update t
 A spec PR from before 0.11.0 approved no number of calls, so Build keeps its earlier limit for it: 160 calls a run, and `/factory:build` again for the rest. If its plan needs more than that, Build says so before it starts. The next feature's spec PR has a number of its own.
 
 If a spec PR was opened with an older version on a product that's already released, and its issues aren't built yet, run `/factory:start --continue`: they aren't built without the approval file that 0.11.0 writes. An open PR gets the file; for one you've merged, it prepares another spec PR.
+
+### Updating a product to 0.11.1
+
+The plugin's scripts moved from `bin/` to `scripts/`, because claude.ai refuses a plugin with a `bin/` folder. If you have a command with `<plugin>/bin/` written down, use `<plugin>/scripts/`. A product's own copy of the hooks still looks in `bin/`: everything it blocks, it still blocks, but it can't record a failed quality gate in the ledger until you run `node <plugin>/scripts/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop`.
 
 ## Repository layout
 

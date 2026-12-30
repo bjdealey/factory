@@ -2,7 +2,7 @@
 // CP7: product repos are public, so no issue, PR or comment the factory writes names a Railway URL.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { publicGhText, redactRailwayUrls } from '../../plugins/factory/bin/lib/public-text.mjs';
+import { publicGhText, redactRailwayUrls } from '../../plugins/factory/scripts/lib/public-text.mjs';
 
 describe('redactRailwayUrls', () => {
   it('swaps each Railway address for the variable that holds it', () => {

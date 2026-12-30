@@ -28,7 +28,7 @@ const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b', '--comment', '-c'])
 /**
  * For a `gh issue ...` or `gh pr ...` call, which writes public text, the arguments and stdin with
  * Railway addresses swapped out, given as `--title x` or `--title=x`. A `--body-file` other than
- * stdin is gh's to read, so pass its text as stdin instead, as bin/gh.mjs does. Any other call is returned as it is: `gh variable set
+ * stdin is gh's to read, so pass its text as stdin instead, as scripts/gh.mjs does. Any other call is returned as it is: `gh variable set
  * STAGING_URL --body <url>` must keep its URL.
  * @param {string[]} args
  * @param {string | undefined} input

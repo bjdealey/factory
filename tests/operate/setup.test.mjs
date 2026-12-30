@@ -8,12 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { allSteps, checkStep, selectSteps } from '../../plugins/factory/bin/lib/checklist.mjs';
-import { addOperate, operateStatus } from '../../plugins/factory/bin/add-operate.mjs';
-import { templateValues } from '../../plugins/factory/bin/lib/templates.mjs';
+import { allSteps, checkStep, selectSteps } from '../../plugins/factory/scripts/lib/checklist.mjs';
+import { addOperate, operateStatus } from '../../plugins/factory/scripts/add-operate.mjs';
+import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const TASKS = fileURLToPath(new URL('../../plugins/factory/skills/triage/tasks/', import.meta.url));
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/add-operate.mjs', import.meta.url));
+const BIN = fileURLToPath(
+  new URL('../../plugins/factory/scripts/add-operate.mjs', import.meta.url),
+);
 const IDS = [
   'operate-files',
   'operate-log-issue',

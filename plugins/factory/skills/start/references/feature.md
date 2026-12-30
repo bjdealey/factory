@@ -11,14 +11,14 @@ It must be the product's own checkout, with the guard on (see the rules). There'
 new repo and no setup checklist. Run these two:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
 ```
 
 If it fails, pass on its message and stop: on exit 4 GitHub couldn't be read, so what's in progress isn't
 known.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" new-cycle
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" new-cycle
 ```
 
 If it refuses, a release, a feature or a block is still in progress, and nothing changed. Say what, from
@@ -32,7 +32,7 @@ the product's Claude settings.
 First look for issues left blocked from before:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" issue list --state open --label factory:blocked --json number,title
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" issue list --state open --label factory:blocked --json number,title
 ```
 
 If there are any, list them for the user first: they'd stop this feature's Verify until they're fixed or
@@ -72,7 +72,7 @@ session finds it, and a draft can't be merged by accident. Its body for now is o
 will be marked ready for review."
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
 ```
 
 ## Steps 4 to 10
@@ -93,11 +93,11 @@ needs. If a step shows that the table was wrong, correct it. Then:
 The PR is open already, so write its real body from [pr-body.md](pr-body.md), then mark it ready:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr edit <number> --body-file <body file>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr edit <number> --body-file <body file>
 ```
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr ready <number>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr ready <number>
 ```
 
 If GitHub refuses that, ask the user to press "Ready for review" on the PR before merging it, with its link,

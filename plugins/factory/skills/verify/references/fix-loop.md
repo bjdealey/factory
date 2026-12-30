@@ -1,7 +1,7 @@
 # The fix loop
 
 When a check blocks, Verify doesn't stop: it sends the problem back through Build and checks
-again. `bin/fix-loop.mjs` makes every decision; the skill only follows it.
+again. `scripts/fix-loop.mjs` makes every decision; the skill only follows it.
 
 1. Each blocking finding with `fixBy: "build"` becomes an issue labelled `factory:task`,
    `factory:ready`, `factory:found-in-verify`, `risk:<level>` and `area:<area>`, in the issue

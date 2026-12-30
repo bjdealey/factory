@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { resolveFactoryDir } from '../../plugins/factory/bin/lib/paths.mjs';
+import { resolveFactoryDir } from '../../plugins/factory/scripts/lib/paths.mjs';
 import {
   NOW,
   initLedger,

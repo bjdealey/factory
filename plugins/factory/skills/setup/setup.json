@@ -137,7 +137,7 @@
     "scope": "product",
     "who": "you",
     "do": "Protect the repo: rulesets for main and develop, the production environment, and secret scanning. The guard stops Claude doing this, so run it in your own terminal.",
-    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "verify": {
       "run": ["gh", "api", "repos/{{repo}}/rulesets"],
       "includes": { "field": "name", "values": ["factory-main", "factory-develop"] }
@@ -149,7 +149,7 @@
     "scope": "product",
     "who": "you",
     "do": "protect-repo creates the production environment, limited to main.",
-    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "verify": { "run": ["gh", "api", "repos/{{repo}}/environments/production", "--jq", ".name"] }
   },
   {
@@ -158,7 +158,7 @@
     "scope": "product",
     "who": "you",
     "do": "protect-repo turns on secret scanning and push protection.",
-    "command": "node \"{{pluginRoot}}/bin/protect-repo.mjs\" {{repo}}",
+    "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "verify": {
       "run": [
         "gh",

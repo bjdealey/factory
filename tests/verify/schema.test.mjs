@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validate } from '../../plugins/factory/bin/lib/schema.mjs';
+import { validate } from '../../plugins/factory/scripts/lib/schema.mjs';
 import { finding } from './harness.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));

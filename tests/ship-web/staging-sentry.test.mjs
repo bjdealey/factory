@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
+import { TEMPLATES_DIR } from '../../plugins/factory/scripts/lib/templates.mjs';
 import {
   checkStaging,
   TIMEOUT_SECONDS,

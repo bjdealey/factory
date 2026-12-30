@@ -8,11 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parsePipelineSkills } from '../../plugins/factory/bin/lib/doctor-core.mjs';
-import { ghRun } from '../../plugins/factory/bin/lib/gh.mjs';
-import { decide, findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
-import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
-import { assess, deployBlockers, latestRelease } from '../../plugins/factory/bin/verify-plan.mjs';
+import { parsePipelineSkills } from '../../plugins/factory/scripts/lib/doctor-core.mjs';
+import { ghRun } from '../../plugins/factory/scripts/lib/gh.mjs';
+import { decide, findingIssue } from '../../plugins/factory/scripts/lib/fix-loop.mjs';
+import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
+import {
+  assess,
+  deployBlockers,
+  latestRelease,
+} from '../../plugins/factory/scripts/verify-plan.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { finding, STAGING } from './harness.mjs';
 
@@ -406,7 +410,7 @@ describe('verify-plan.mjs', () => {
   it('outside the product checkout: blocked on the guard, without reading GitHub', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
     try {
-      const bin = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+      const bin = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
       const env = {
         ...process.env,
         FACTORY_DIR: join(dir, 'factory'),
@@ -455,7 +459,7 @@ describe('verify-plan.mjs', () => {
   async function withProduct(stub, use) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
     try {
-      const bin = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+      const bin = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
       const product = join(dir, 'product');
       const env = {
         ...process.env,

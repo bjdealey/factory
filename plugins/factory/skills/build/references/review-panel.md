@@ -14,7 +14,7 @@ An issue without a valid risk label is reviewed as high.
 
 ## The constraint check
 
-Every reviewer runs `node "<plugin>/bin/constraint-check.mjs" --pr <n>` first, and the fixer runs
+Every reviewer runs `node "<plugin>/scripts/constraint-check.mjs" --pr <n>` first, and the fixer runs
 it again just before merging. Each finding is **blocking**:
 
 | Rule | What it catches |

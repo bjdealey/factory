@@ -1,20 +1,20 @@
 // @ts-check
-// Changing GitHub from a cloud session (R1), and that every GitHub command in bin/ works there.
+// Changing GitHub from a cloud session (R1), and that every GitHub command in scripts/ works there.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { defaultExec } from '../../plugins/factory/bin/lib/checklist.mjs';
-import { ALLOWED } from '../../plugins/factory/bin/gh.mjs';
-import { UnsupportedGhError, restGh } from '../../plugins/factory/bin/lib/gh-rest.mjs';
-import { ghRun, ghStatus, ghSucceeds } from '../../plugins/factory/bin/lib/gh.mjs';
+import { defaultExec } from '../../plugins/factory/scripts/lib/checklist.mjs';
+import { ALLOWED } from '../../plugins/factory/scripts/gh.mjs';
+import { UnsupportedGhError, restGh } from '../../plugins/factory/scripts/lib/gh-rest.mjs';
+import { ghRun, ghStatus, ghSucceeds } from '../../plugins/factory/scripts/lib/gh.mjs';
 import { cloud, dir, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 
 after(removeClouds);
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const REPO = ['--repo', 'octo/todo-app'];
 const PR_URL = 'https://github.com/octo/todo-app/pull/70';
 const ISSUE_URL = 'https://github.com/octo/todo-app/issues/71';
@@ -265,7 +265,7 @@ describe('issues and workflows', () => {
   });
 });
 
-describe('the rest of bin/ in a cloud session', () => {
+describe('the rest of scripts/ in a cloud session', () => {
   test('event listen answers as an older gh, so wait-pr.mjs polls', () => {
     const { env } = cloud({
       '/pulls/70': open,
@@ -317,7 +317,7 @@ describe('the rest of bin/ in a cloud session', () => {
     assert.deepEqual(starts, ['lib/gh.mjs']);
   });
 
-  test('every GitHub command in bin/ has a cloud form, with its flags and fields', () => {
+  test('every GitHub command in scripts/ has a cloud form, with its flags and fields', () => {
     const NEEDS_COMPUTER = ['new-repo.mjs: repo create', 'new-repo.mjs: label create'];
     // Commands built elsewhere than in the call: what they are, checked by hand.
     /** @type {Record<string, string[][]>} */
@@ -390,7 +390,7 @@ describe('the rest of bin/ in a cloud session', () => {
   });
 });
 
-/** Everything bin/gh.mjs lets through: each command alone, then with each of its flags. */
+/** Everything scripts/gh.mjs lets through: each command alone, then with each of its flags. */
 function allowedCommands() {
   /** @type {Record<string, string>} */
   const VALUES = { json: 'number', jq: '.number', state: 'open', reason: 'completed' };

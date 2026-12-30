@@ -30,17 +30,17 @@ A session with no activity is paused, and may later be reclaimed with everything
    ([ADR 3](../docs/adr/0003-rest-in-one-place.md)). That includes scripts that start `gh` themselves.
 2. A command or field with no REST form fails with its name. It never returns a partial answer.
 3. Lists are read page by page up to the limit asked for. A failed page fails the call.
-4. A test lists every GitHub command in `bin/` and fails if one has no cloud form.
+4. A test lists every GitHub command in `scripts/` and fails if one has no cloud form.
 5. A PR's draft state has no public REST call. The cloud uses the session's own route for it. If that
    route fails, `block-issue.mjs` still records the block, and `build-plan.mjs` asks the owner to press
    "Ready for review" on that PR.
 
 ### R2 The agents work in the cloud, and merging stays safe
 
-1. Build's, Verify's and Define's instructions use `bin/gh.mjs` for issues, PRs and runs, everywhere.
+1. Build's, Verify's and Define's instructions use `scripts/gh.mjs` for issues, PRs and runs, everywhere.
    It accepts only the commands in interfaces.md, and none of them merges, releases, deletes, starts a
    workflow or changes a PR's base.
-2. Build's PRs are merged by `bin/merge-pr.mjs`, locally and in the cloud. It merges only into
+2. Build's PRs are merged by `scripts/merge-pr.mjs`, locally and in the cloud. It merges only into
    `develop`, only a ready PR from the same repo that passes the constraint check, and only a commit
    whose `ci` passed and which has no failed or unfinished check
    ([ADR 4](../docs/adr/0004-merge-script.md)).

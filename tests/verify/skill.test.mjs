@@ -32,7 +32,7 @@ describe('the verify skill', () => {
   });
 
   it('runs every script it names, and each exists', () => {
-    const scripts = [...SKILL.matchAll(/bin\/([\w-]+\.mjs)/g)].map((m) => m[1]);
+    const scripts = [...SKILL.matchAll(/scripts\/([\w-]+\.mjs)/g)].map((m) => m[1]);
     for (const script of [
       'verify-plan.mjs',
       'ledger.mjs',
@@ -45,13 +45,13 @@ describe('the verify skill', () => {
       assert.ok(scripts.includes(script), `the skill runs ${script}`);
     }
     for (const script of new Set(scripts)) {
-      assert.ok(existsSync(`${PLUGIN}bin/${script}`), `bin/${script} exists`);
+      assert.ok(existsSync(`${PLUGIN}scripts/${script}`), `scripts/${script} exists`);
     }
   });
 
   it('merges the version bump itself, before opening the release PR (T36)', () => {
-    const merge = SKILL.indexOf('bin/merge-bump.mjs');
-    const dossier = SKILL.indexOf('bin/dossier.mjs');
+    const merge = SKILL.indexOf('scripts/merge-bump.mjs');
+    const dossier = SKILL.indexOf('scripts/dossier.mjs');
     assert.ok(merge > 0 && dossier > merge, 'merge-bump runs before the dossier');
     assert.match(SKILL, /Don't merge it any other\s+way\./);
   });

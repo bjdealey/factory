@@ -93,7 +93,7 @@ const REVIEW_SCHEMA = {
   },
 };
 
-// From bin/lib/waves.mjs
+// From scripts/lib/waves.mjs
 /**
  * @typedef {object} BuildIssue
  * @property {number} number
@@ -263,7 +263,7 @@ const ACCESSIBILITY = {
   skills: ['agent-skills:accessibility-engineering'],
 };
 
-// leastCalls (bin/lib/waves.mjs) counts these.
+// leastCalls (scripts/lib/waves.mjs) counts these.
 function panelFor(issue) {
   if (issue.risk === 'low') return [QUALITY];
   if (issue.risk === 'medium') return [QUALITY, SECURITY];
@@ -379,7 +379,7 @@ function quote(text, max = 300) {
 
 function blockPrompt(issue, pr, phase, reason, action) {
   const command =
-    `node "${plugin}/bin/block-issue.mjs" ${issue.number} --repo ${repo} --phase ${phase}` +
+    `node "${plugin}/scripts/block-issue.mjs" ${issue.number} --repo ${repo} --phase ${phase}` +
     // The owner reads these on the issue, so they get more room than a title (CP6).
     `${pr ? ` --pr ${pr}` : ''} --reason "${quote(reason, MAX_REASON)}" --action "${quote(action, 600)}"`;
   return [

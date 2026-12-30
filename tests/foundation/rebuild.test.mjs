@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
-import { rebuildLedger } from '../../plugins/factory/bin/lib/rebuild.mjs';
+import { rebuildLedger } from '../../plugins/factory/scripts/lib/rebuild.mjs';
 import {
   NOW,
   ledger,

@@ -7,18 +7,21 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
-import { addOperate } from '../../plugins/factory/bin/add-operate.mjs';
-import { checkSkills, parsePipelineSkills } from '../../plugins/factory/bin/lib/doctor-core.mjs';
-import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
-import { templateValues } from '../../plugins/factory/bin/lib/templates.mjs';
-import { COMMANDS } from '../../plugins/factory/bin/lib/summary.mjs';
+import { addOperate } from '../../plugins/factory/scripts/add-operate.mjs';
+import {
+  checkSkills,
+  parsePipelineSkills,
+} from '../../plugins/factory/scripts/lib/doctor-core.mjs';
+import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
+import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
+import { COMMANDS } from '../../plugins/factory/scripts/lib/summary.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
 after(removeFactoryDirs);
 after(removeClouds);
 
-const DOCTOR = fileURLToPath(new URL('../../plugins/factory/bin/doctor.mjs', import.meta.url));
+const DOCTOR = fileURLToPath(new URL('../../plugins/factory/scripts/doctor.mjs', import.meta.url));
 const GH_STUB = fileURLToPath(new URL('../fixtures/gh/stub.mjs', import.meta.url));
 const PIPELINE_TEXT = readFileSync(join(PLUGIN_ROOT, 'skills', '_shared', 'pipeline.md'), 'utf8');
 const PIPELINE = parsePipelineSkills(PIPELINE_TEXT);

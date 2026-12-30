@@ -1,6 +1,6 @@
 // @ts-check
 // What the ledger means for a person: the one next action, issue counts, and the short summary
-// the SessionStart hook prints. Shared by hooks/session-start.mjs, bin/status.mjs and the
+// the SessionStart hook prints. Shared by hooks/session-start.mjs, scripts/status.mjs and the
 // resume skill, so they can never disagree. Pure functions: no I/O.
 
 /** @typedef {import('./ledger-core.mjs').Ledger} Ledger */

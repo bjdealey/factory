@@ -15,10 +15,10 @@ import {
   oldGitError,
   setPackageVersion,
   updateChangelog,
-} from '../../plugins/factory/bin/release-version.mjs';
+} from '../../plugins/factory/scripts/release-version.mjs';
 
 const SCRIPT = fileURLToPath(
-  new URL('../../plugins/factory/bin/release-version.mjs', import.meta.url),
+  new URL('../../plugins/factory/scripts/release-version.mjs', import.meta.url),
 );
 
 /** @param {string} subject @param {string} [body] */

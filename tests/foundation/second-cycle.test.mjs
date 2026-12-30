@@ -3,10 +3,10 @@
 // GitHub at each step, with and without the ledger from before.
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
-import { runComment } from '../../plugins/factory/bin/lib/build-runs.mjs';
-import { ApprovalError } from '../../plugins/factory/bin/lib/cycle.mjs';
-import { fetchGitHubState, rebuildLedger } from '../../plugins/factory/bin/lib/rebuild.mjs';
-import { nextAction, sessionSummary } from '../../plugins/factory/bin/lib/summary.mjs';
+import { runComment } from '../../plugins/factory/scripts/lib/build-runs.mjs';
+import { ApprovalError } from '../../plugins/factory/scripts/lib/cycle.mjs';
+import { fetchGitHubState, rebuildLedger } from '../../plugins/factory/scripts/lib/rebuild.mjs';
+import { nextAction, sessionSummary } from '../../plugins/factory/scripts/lib/summary.mjs';
 import {
   NOW,
   initLedger,

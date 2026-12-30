@@ -22,12 +22,14 @@ import {
   defaultExec,
   formatResults,
   selectSteps,
-} from '../../plugins/factory/bin/lib/checklist.mjs';
+} from '../../plugins/factory/scripts/lib/checklist.mjs';
 
-/** @typedef {import('../../plugins/factory/bin/lib/checklist.mjs').Step} Step */
-/** @typedef {import('../../plugins/factory/bin/lib/checklist.mjs').ExecResult} ExecResult */
+/** @typedef {import('../../plugins/factory/scripts/lib/checklist.mjs').Step} Step */
+/** @typedef {import('../../plugins/factory/scripts/lib/checklist.mjs').ExecResult} ExecResult */
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/setup-check.mjs', import.meta.url));
+const CLI = fileURLToPath(
+  new URL('../../plugins/factory/scripts/setup-check.mjs', import.meta.url),
+);
 
 /**
  * A step with a verify command, answered by `reply`.
@@ -131,7 +133,7 @@ describe('selectSteps', () => {
       /^railway init --name p && /,
     );
     const protect = product.find((s) => s.id === 'protect-repo');
-    assert.equal(protect?.command, 'node "/plug/bin/protect-repo.mjs" o/p');
+    assert.equal(protect?.command, 'node "/plug/scripts/protect-repo.mjs" o/p');
     assert.deepEqual(protect?.verify?.run, ['gh', 'api', 'repos/o/p/rulesets']);
     const files = product.find((s) => s.id === 'operate-files');
     assert.match(
@@ -427,7 +429,7 @@ describe('setup-check CLI', () => {
     });
     assert.match(
       text,
-      /then confirm: node "C:\/Users\/u\/\.claude\/plugins\/cache\/factory\/factory\/1\.0\.0\/bin\/setup-check\.mjs" --confirm m$/m,
+      /then confirm: node "C:\/Users\/u\/\.claude\/plugins\/cache\/factory\/factory\/1\.0\.0\/scripts\/setup-check\.mjs" --confirm m$/m,
     );
   });
 

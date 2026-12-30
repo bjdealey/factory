@@ -132,7 +132,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.protection.detail,
     facts.protection.unread
       ? 'Run /factory:build again once GitHub answers. If it keeps saying this, its reason above is what to fix.'
-      : `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
+      : `Run node "${plugin}/scripts/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
   );
   check(
     'skills',

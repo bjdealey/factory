@@ -12,12 +12,12 @@ import {
   TEMPLATES_DIR,
   renderText,
   templateValues,
-} from '../../plugins/factory/bin/lib/templates.mjs';
+} from '../../plugins/factory/scripts/lib/templates.mjs';
 import {
   FIX_RUN_CALLS,
   OPERATE_SHARE,
   WEEKLY_AGENT_CALLS,
-} from '../../plugins/factory/bin/operate-log.mjs';
+} from '../../plugins/factory/scripts/operate-log.mjs';
 
 const VALUES = templateValues({ name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' });
 const OPERATE = join(TEMPLATES_DIR, 'operate');

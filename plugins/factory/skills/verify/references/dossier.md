@@ -1,7 +1,7 @@
 # The release dossier
 
 The release PR's body (SPEC-verify). It tells the user everything they need to decide Gate 2,
-so they never have to open another page to merge with confidence. `bin/dossier.mjs` renders and
+so they never have to open another page to merge with confidence. `scripts/dossier.mjs` renders and
 checks it; never write or edit one by hand.
 
 ## Where each section comes from
@@ -20,7 +20,7 @@ checks it; never write or edit one by hand.
 
 ## The format check
 
-`node "${CLAUDE_PLUGIN_ROOT}/bin/dossier.mjs" --check <file>` passes when:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/dossier.mjs" --check <file>` passes when:
 
 - the first line is `**Merging this PR is Gate 2.** It deploys v<x.y.z> to production.`
 - every section heading appears exactly once, in the order above;

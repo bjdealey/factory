@@ -15,8 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
-import { findFactoryDirFast, resolveFactoryDir } from '../../plugins/factory/bin/lib/paths.mjs';
-import { nextAction, sessionSummary } from '../../plugins/factory/bin/lib/summary.mjs';
+import { findFactoryDirFast, resolveFactoryDir } from '../../plugins/factory/scripts/lib/paths.mjs';
+import { nextAction, sessionSummary } from '../../plugins/factory/scripts/lib/summary.mjs';
 import { makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
 after(removeFactoryDirs);

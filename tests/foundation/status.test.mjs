@@ -11,7 +11,7 @@ import { NOW, makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
 after(removeFactoryDirs);
 
-const STATUS = fileURLToPath(new URL('../../plugins/factory/bin/status.mjs', import.meta.url));
+const STATUS = fileURLToPath(new URL('../../plugins/factory/scripts/status.mjs', import.meta.url));
 const LEDGERS = fileURLToPath(new URL('../fixtures/ledgers/', import.meta.url));
 const GH_STUB = fileURLToPath(new URL('../fixtures/gh/stub.mjs', import.meta.url));
 const GH_FIXTURES = fileURLToPath(new URL('../fixtures/gh/', import.meta.url));

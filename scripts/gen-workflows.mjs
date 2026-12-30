@@ -29,7 +29,7 @@ function inlineModule(path) {
     .trim();
   if (/^\s*import\s/m.test(code))
     throw new Error(`${path} imports a module, so it can't be inlined`);
-  return `// From bin/${path.replace(/^bin\//, '')}\n${code}`;
+  return `// From scripts/${path.replace(/^scripts\//, '')}\n${code}`;
 }
 
 /**
@@ -52,7 +52,7 @@ function inlineSchema(name, path) {
 const PARTS = {
   'workflows/build.js': [
     () => inlineSchema('REVIEW_SCHEMA', 'schemas/review-findings.schema.json'),
-    () => inlineModule('bin/lib/waves.mjs'),
+    () => inlineModule('scripts/lib/waves.mjs'),
   ],
   'workflows/verify.js': [
     () => inlineSchema('VERIFY_SCHEMA', 'schemas/verify-findings.schema.json'),
@@ -88,7 +88,7 @@ export const generateBuild = (current) => generate(BUILD_JS, current);
  * @type {Record<string, string>}
  */
 const COPIES = {
-  'templates/operate/.factory/operate/operate-log.mjs': 'bin/operate-log.mjs',
+  'templates/operate/.factory/operate/operate-log.mjs': 'scripts/operate-log.mjs',
 };
 export const COPY_TARGETS = Object.keys(COPIES).map((path) => `${PLUGIN}${path}`);
 

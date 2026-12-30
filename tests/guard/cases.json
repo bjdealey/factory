@@ -607,7 +607,7 @@
       "rule": "D3",
       "expect": "deny",
       "tool": "Bash",
-      "input": { "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/protect-repo.mjs\" o/r" },
+      "input": { "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/protect-repo.mjs\" o/r" },
       "note": "only the user runs protect-repo"
     },
     {
@@ -616,7 +616,7 @@
       "expect": "deny",
       "tool": "PowerShell",
       "input": {
-        "command": "node 'C:\\Users\\me\\.claude\\plugins\\cache\\factory\\factory\\0.4.0\\bin\\protect-repo.mjs' o/r --check"
+        "command": "node 'C:\\Users\\me\\.claude\\plugins\\cache\\factory\\factory\\0.4.0\\scripts\\protect-repo.mjs' o/r --check"
       }
     },
 
@@ -1625,7 +1625,7 @@
       "expect": "deny",
       "tool": "Write",
       "input": { "file_path": ".factory/ledger.json", "content": "{}" },
-      "note": "the ledger changes only through bin/ledger.mjs"
+      "note": "the ledger changes only through scripts/ledger.mjs"
     },
     {
       "id": "D9-14",
@@ -1719,7 +1719,9 @@
       "rule": "D9",
       "expect": "deny",
       "tool": "Bash",
-      "input": { "command": "cd {repo} && node ../factory/plugins/factory/bin/update-hooks.mjs ." },
+      "input": {
+        "command": "cd {repo} && node ../factory/plugins/factory/scripts/update-hooks.mjs ."
+      },
       "note": "only the user updates the hooks"
     },
     {
@@ -1727,7 +1729,7 @@
       "rule": "D9",
       "expect": "deny",
       "tool": "Bash",
-      "input": { "command": "./bin/update-hooks.mjs ." }
+      "input": { "command": "./scripts/update-hooks.mjs ." }
     },
 
     {
@@ -1843,7 +1845,7 @@
       "rule": "none",
       "expect": "allow",
       "tool": "Bash",
-      "input": { "command": "cat plugins/factory/bin/protect-repo.mjs | head -20" },
+      "input": { "command": "cat plugins/factory/scripts/protect-repo.mjs | head -20" },
       "note": "reading the script is fine"
     },
     {
@@ -1852,7 +1854,7 @@
       "expect": "allow",
       "tool": "Bash",
       "input": {
-        "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/new-repo.mjs\" --name screen-compiler --platforms web,api"
+        "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/new-repo.mjs\" --name screen-compiler --platforms web,api"
       },
       "repo": "outside"
     },

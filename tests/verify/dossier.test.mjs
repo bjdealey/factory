@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ESTIMATES } from '../../plugins/factory/bin/budget.mjs';
+import { ESTIMATES } from '../../plugins/factory/scripts/budget.mjs';
 import {
   budgetFromRuns,
   checkDossier,
@@ -17,13 +17,13 @@ import {
   renderDossier,
   SECTIONS,
   sectionItems,
-} from '../../plugins/factory/bin/lib/dossier.mjs';
+} from '../../plugins/factory/scripts/lib/dossier.mjs';
 import { STAGING } from './harness.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/', import.meta.url));
+const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const STUB = fileURLToPath(new URL('../build/gh-stub.mjs', import.meta.url));
 
-/** @type {import('../../plugins/factory/bin/lib/dossier.mjs').DossierInput} */
+/** @type {import('../../plugins/factory/scripts/lib/dossier.mjs').DossierInput} */
 const INPUT = {
   repo: 'o/r',
   version: '0.2.0',

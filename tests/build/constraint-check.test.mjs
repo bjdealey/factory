@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkDiff, parseDiff } from '../../plugins/factory/bin/lib/constraint-check.mjs';
+import { checkDiff, parseDiff } from '../../plugins/factory/scripts/lib/constraint-check.mjs';
 
 const CLI = fileURLToPath(
-  new URL('../../plugins/factory/bin/constraint-check.mjs', import.meta.url),
+  new URL('../../plugins/factory/scripts/constraint-check.mjs', import.meta.url),
 );
 
 /**

@@ -1,16 +1,16 @@
 // @ts-check
 // T41: Build's preconditions and the workflow's args, from what build-plan.mjs reads.
 import assert from 'node:assert/strict';
-import { GH } from '../../plugins/factory/bin/lib/plugin.mjs';
+import { GH } from '../../plugins/factory/scripts/lib/plugin.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assess } from '../../plugins/factory/bin/build-plan.mjs';
+import { assess } from '../../plugins/factory/scripts/build-plan.mjs';
 
-const CLI = fileURLToPath(new URL('../../plugins/factory/bin/build-plan.mjs', import.meta.url));
+const CLI = fileURLToPath(new URL('../../plugins/factory/scripts/build-plan.mjs', import.meta.url));
 const OPTIONS = {
   plugin: '/p/factory',
   maxAgentCalls: 160,
@@ -32,7 +32,7 @@ const task = (number, labels, { state = 'OPEN', dependsOn = [] } = {}) => ({
   body: `<!-- factory:task v1 key=k${number} -->\n## Goal\nx\n## Depends on\n${dependsOn.map((d) => `- #${d}`).join('\n') || 'None'}\n## Risk\nlow: x`,
 });
 
-/** @param {Partial<import('../../plugins/factory/bin/build-plan.mjs').Facts>} [overrides] */
+/** @param {Partial<import('../../plugins/factory/scripts/build-plan.mjs').Facts>} [overrides] */
 const facts = (overrides = {}) => ({
   repo: 'o/r',
   gate1: { state: 'passed', pr: 1 },

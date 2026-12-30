@@ -16,7 +16,7 @@ use, and what blocks the release.
 2. Test **staging**, the deployed `develop`, never a local build: pass staging's URL to every
    tool (for Playwright, `E2E_BASE_URL=<url> pnpm e2e`). Install with
    `pnpm install --frozen-lockfile` first if `node_modules` is missing.
-   Before Playwright, run `node "<plugin>/bin/browsers.mjs"`. If it prints a folder, export that as
+   Before Playwright, run `node "<plugin>/scripts/browsers.mjs"`. If it prints a folder, export that as
    `PLAYWRIGHT_BROWSERS_PATH`. If it says Chromium can't start, run
    `pnpm exec playwright install chromium` once and try it again, but not in a cloud session
    (`CLAUDE_CODE_REMOTE` is `true`), where that download is blocked: there, report what it said as

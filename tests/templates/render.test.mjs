@@ -19,7 +19,7 @@ import {
   renderText,
   targetName,
   templateValues,
-} from '../../plugins/factory/bin/lib/templates.mjs';
+} from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const VALUES = templateValues({
   name: 'screen-compiler',

@@ -91,7 +91,7 @@ jobs:
       - name: Render a web product, with Operate
         run: |
           node --input-type=module -e '
-            import { renderTemplates, templateValues, TEMPLATES_DIR } from "./plugins/factory/bin/lib/templates.mjs";
+            import { renderTemplates, templateValues, TEMPLATES_DIR } from "./plugins/factory/scripts/lib/templates.mjs";
             import { join } from "node:path";
             const values = templateValues({ name: "ci-check", owner: "o", factoryRepo: "o/factory" });
             renderTemplates(["common", "web", "operate"].map((t) => join(TEMPLATES_DIR, t)), process.argv[1], values);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { breakLock, readLock, withLock } from '../../plugins/factory/bin/lib/lock.mjs';
+import { breakLock, readLock, withLock } from '../../plugins/factory/scripts/lib/lock.mjs';
 import { makeFactoryDir, removeFactoryDirs } from './ledger-helpers.mjs';
 
 after(removeFactoryDirs);
@@ -22,7 +22,7 @@ function lockDir() {
 
 /**
  * @param {string} path
- * @returns {import('../../plugins/factory/bin/lib/lock.mjs').LockFile}
+ * @returns {import('../../plugins/factory/scripts/lib/lock.mjs').LockFile}
  */
 function read(path) {
   const held = readLock(path);

@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/gate1-passed.mjs', import.meta.url));
+const BIN = fileURLToPath(
+  new URL('../../plugins/factory/scripts/gate1-passed.mjs', import.meta.url),
+);
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('../fixtures/ledgers/gate1-pending.json', import.meta.url));
 

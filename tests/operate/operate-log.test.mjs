@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ESTIMATES } from '../../plugins/factory/bin/budget.mjs';
+import { ESTIMATES } from '../../plugins/factory/scripts/budget.mjs';
 import {
   FIX_RUN_CALLS,
   WEEKLY_AGENT_CALLS,
@@ -16,14 +16,16 @@ import {
   readComments,
   state,
   weekOf,
-} from '../../plugins/factory/bin/operate-log.mjs';
+} from '../../plugins/factory/scripts/operate-log.mjs';
 
-const BIN = fileURLToPath(new URL('../../plugins/factory/bin/operate-log.mjs', import.meta.url));
+const BIN = fileURLToPath(
+  new URL('../../plugins/factory/scripts/operate-log.mjs', import.meta.url),
+);
 const WED = new Date('2026-12-16T07:00:00Z');
 
 /**
  * An entry comment as an earlier run would have posted it.
- * @param {Partial<import('../../plugins/factory/bin/operate-log.mjs').Entry>} extra
+ * @param {Partial<import('../../plugins/factory/scripts/operate-log.mjs').Entry>} extra
  * @param {string} [author]
  */
 function logged(extra = {}, author = 'owner') {

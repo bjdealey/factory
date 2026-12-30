@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
-import { TEMPLATES_DIR } from '../../plugins/factory/bin/lib/templates.mjs';
+import { TEMPLATES_DIR } from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const run = promisify(execFile);
 const SMOKE = join(TEMPLATES_DIR, 'web', 'scripts', 'smoke-web.mjs');

@@ -9,7 +9,7 @@ allowed-tools: Bash(node:*)
 Run the doctor script and show its output to the user unchanged, in a code block:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/bin/doctor.mjs"
+node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs"
 ```
 
 - Use the Bash tool (not PowerShell), and run the command exactly as written, with nothing

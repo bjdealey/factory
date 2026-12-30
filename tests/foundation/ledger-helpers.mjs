@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const LEDGER_CLI = fileURLToPath(
-  new URL('../../plugins/factory/bin/ledger.mjs', import.meta.url),
+  new URL('../../plugins/factory/scripts/ledger.mjs', import.meta.url),
 );
 export const SCHEMA_PATH = fileURLToPath(
   new URL('../../plugins/factory/schemas/ledger.schema.json', import.meta.url),
