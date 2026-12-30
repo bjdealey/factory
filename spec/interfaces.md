@@ -180,7 +180,8 @@ changed is refused until `main` has it back as it was.
 
 The first cycle of an adopted repo counts the interview as done when `spec/INTENT.md` is on `main`. "Adopted" means that the settings on
 `main` have `existing`, which is `[]` for a repo with only a README. In that cycle, `guard.mjs` being there doesn't make a request a feature.
-`ledger rebuild` takes these states as stage `define` without `--new`.
+`ledger rebuild` takes the merged states as stage `define` without `--new`, in a checkout that has the merge: in one from before it, it says to
+pull and to start a new session, since the guard isn't on there. A copy or fork of an adopted repo, with no adoption PR of its own, isn't one.
 
 `gh.mjs pr create` also takes base `main` from `factory/adopt`. `label create --force` gets a cloud form: create, and on "already exists", update.
 

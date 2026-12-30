@@ -129,7 +129,7 @@ describe('the adoption PR', () => {
     for (const pages of [{ build_type: 'workflow' }, REFUSED]) {
       const { added, body } = of({ '/pages': pages }, { ...PLAYER, [flow]: uses });
       assert.deepEqual(added, []);
-      assert.match(body, /A workflow of yours publishes it when you merge/);
+      assert.match(body, /A workflow of yours publishes it, and decides when/);
       assert.doesNotMatch(body, kept);
     }
     const unknown = of({ '/pages': REFUSED });

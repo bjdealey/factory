@@ -69,7 +69,7 @@ export function nextAction(ledger) {
     case 'define':
       return {
         who: 'claude',
-        text: 'Finish Define (interview, spec, plan, issues) and open the spec PR.',
+        text: 'Finish Define, up to the spec, the plan and the issues, and open the spec PR.',
         command: '/factory:start --continue',
         url: null,
       };

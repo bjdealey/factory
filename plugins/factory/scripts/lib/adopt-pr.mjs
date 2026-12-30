@@ -2,6 +2,7 @@
 // The PR that adds the factory to a repo with code (spec/interfaces.md, "scripts/adopt-repo.mjs"). Only
 // the owner merges it, so it says all that it adds and what it could affect.
 import { GitHubUnavailableError, ghRun } from './gh.mjs';
+import { AFTER_MERGE } from './adoption.mjs';
 import { ADOPT_BRANCH, allowedBuilds, gitIn } from './adopt.mjs';
 
 /**
@@ -73,11 +74,10 @@ export function adoptionBody({ added, merged, renamed, live, jekyll }, builds, s
   const site = {
     added: `There is no ${file}, so this PR adds one that keeps the new files out of the site. Everything else is served as before.`,
     workflow:
-      'A workflow of yours publishes it when you merge, and decides what is on it. If it publishes the whole repo, the new files will be there too: to avoid that, have it publish only the site. There are no secrets in them.',
+      'A workflow of yours publishes it, and decides when, and what is on it. If it publishes the whole repo, the new files will be there too: to avoid that, have it publish only the site. There are no secrets in them.',
     elsewhere: `It's built from the branch ${code(branch)}, which this PR doesn't change.`,
     'add-lines': `Its ${file} stays as it is, so the new files would be on the site too. To keep them out, add these lines under \`exclude:\` there, on \`main\`. You can do that before you merge:\n\n\`\`\`yaml\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}\`\`\`\n`,
-    'all-served':
-      'It has a `.nojekyll`, so GitHub serves every file in the repo, and will serve the new ones too. There are no secrets in them.',
+    'all-served': `It has a \`.nojekyll\`, so GitHub serves every file in ${folder ? code(folder) : 'the repo'}, and will serve the new ones there too. There are no secrets in them.`,
     none: '',
   }[jekyll.kind];
   return `This adds the factory's files to the repo. No existing file is moved, deleted or replaced.
@@ -127,7 +127,7 @@ ${bullets([
 
 ## Next
 
-After merging, start a new Claude session on this repo and run \`/factory:start --continue\`.
+${AFTER_MERGE}
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 `;

@@ -56,7 +56,11 @@ export function whereAdoption(repo, options = {}) {
       pr.state !== 'CLOSED',
   );
   if (settings) {
-    if (spec) return found('past', null, settings);
+    // A fork or a copy of an adopted product has its settings, and not its PR.
+    const adopted = intoMain.some(
+      (pr) => !pr.isCrossRepository && pr.headRefName === 'factory/adopt' && pr.state === 'MERGED',
+    );
+    if (spec || !adopted) return found('past', null, settings);
     /** @type {{ ref: string }[]} */
     const refs = ghJson(['api', `repos/${repo}/git/matching-refs/heads/develop`], options);
     const develop = refs.some(({ ref }) => ref === 'refs/heads/develop');
@@ -92,6 +96,10 @@ export function whereAdoption(repo, options = {}) {
 /** @param {AdoptionState} state @param {string | null} pr @param {Where['settings']} settings @returns {Where} */
 const found = (state, pr, settings) => ({ state, pr, settings, next: nextStep(state, pr) });
 
+/** How to go on after the merge: the guard is on only in a session that started with it. */
+export const AFTER_MERGE =
+  'After that, on a computer, get it into your folder with `git switch main` and `git pull`. Then start a new session there and run /factory:start --continue.';
+
 /** @param {AdoptionState} state @param {string | null} url @returns {Where['next']} */
 function nextStep(state, url) {
   const go = '/factory:start --continue';
@@ -105,7 +113,7 @@ function nextStep(state, url) {
     case 'open':
       return {
         ...{ who: 'you', command: null, url },
-        text: `The PR that adds the factory to this repo waits for you to merge it. Then run ${go} in a new session.`,
+        text: `The PR that adds the factory to this repo waits for you to merge it. ${AFTER_MERGE}`,
       };
     case 'closed':
       return {

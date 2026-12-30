@@ -16,7 +16,7 @@ import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { PLATFORMS, ProductError, readProduct } from './lib/product.mjs';
+import { PLATFORMS, PRODUCT_FILE, ProductError, readProduct } from './lib/product.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
 import { nextAction } from './lib/summary.mjs';
 
@@ -284,7 +284,7 @@ function main(argv) {
     case 'rebuild': {
       const { values } = parse(rest, { platforms: STRING, new: FLAG }, 0);
       const checkout = dirname(paths.dir);
-      let platforms =
+      const platforms =
         typeof values.platforms === 'string'
           ? values.platforms
               .split(',')
@@ -302,15 +302,22 @@ function main(argv) {
       if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
         const name = github.repo.nameWithOwner;
         // An existing repo that the factory was added to is at Define before it has a spec PR.
-        const { state, settings, next } = whereAdoption(name, { cwd: checkout });
+        const { state, next } = whereAdoption(name, { cwd: checkout });
         if (state === 'open' || state === 'closed')
-          throw new core.UsageError(`${next.text} ${next.url}`);
+          throw new core.UsageError(
+            [next.text, next.url, next.command && `To start again: ${next.command}`]
+              .filter(Boolean)
+              .join(' '),
+          );
         if (state !== 'merged' && state !== 'define')
           throw new core.UsageError(
             `GitHub shows no factory PRs or issues in ${name}, so this doesn't look like a factory product yet. /factory:start begins one; add --new to create an empty ledger anyway`,
           );
-        // The checkout may be from before the merge.
-        if (!platforms.length) platforms = settings?.platforms ?? [];
+        // From before the merge, the checkout has no guard, and neither has a session that started in it.
+        if (!existsSync(join(checkout, PRODUCT_FILE)))
+          throw new core.UsageError(
+            `The factory is in ${name} now, but this folder is from before that, so its guard isn't on here. Get the newest main (git switch main, then git pull), then start a new session here and run /factory:start --continue`,
+          );
       }
       trackAllBranches(checkout);
       mkdirSync(paths.dir, { recursive: true });

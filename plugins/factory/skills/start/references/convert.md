@@ -12,11 +12,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs" --json
 
 | It prints | What you do |
 | --- | --- |
-| `"adoption": "open"` | The PR is waiting. Give its link (`pr`), and say that they merge it, then start a new session in this repo and run `/factory:start --continue` there. Ask nothing, change nothing, and stop. |
-| `"adoption": "merged"` or `"define"` | It's in already. Do what `--continue` does: never ask for the idea again. |
+| `"adoption": "open"` | The PR is waiting. Show `next.text` with its link (`pr`). Ask nothing, change nothing, and stop. |
+| `"adoption": "merged"` or `"define"` | It's in already. Do what `--continue` does: never ask for the idea again. If the rebuild there says that this folder is from before the merge, pass that on and stop. |
 | `"adoption": "closed"` | Say `next.text` with the link, and ask whether to start again. If not, stop. If so, take what was settled before as your guesses (`git fetch origin factory/adopt`, then `git show FETCH_HEAD:spec/INTENT.md`, if that branch is still there), ask them to delete the branch `factory/adopt` on GitHub, since the PR would come from it again, and go on below. |
 | an `error` that says GitHub couldn't be checked | Say so, and to run the same command again later. Stop. |
-| any other `error` | Nothing has started. Go on below. |
+| any other `error` | Nothing has started, or a PR couldn't be opened. Run `git fetch origin factory/adopt`: if there is no such branch, go on below. If there is, the interview was held: write `git show FETCH_HEAD:spec/INTENT.md` to `.factory/adopt.intent.md`, say so, and go to "The PR" with the platforms, title and description in `git show FETCH_HEAD:.factory/product.json`. |
 
 ## Ask one question
 
@@ -53,15 +53,15 @@ For `mobile`, add `--app-id <identifier> --stores <ios,android>`. It works in a 
 
 | Exit | What you do |
 | --- | --- |
-| 0 | Give the link (`pr`). Say that **they** merge it, never you, that it says what it adds and what it could affect of what's live, and that they then start a **new** session in this repo and run `/factory:start --continue`: the guard is only on in a session that started with it. Stop, and don't wait for the merge. |
+| 0 | Give the link (`pr`). Say that **they** merge it, never you, that it says what it adds and what it could affect of what's live, and what comes after: on a computer, `git switch main` and `git pull` in this folder; then a **new** session in this repo, with `/factory:start --continue`. The guard is only on in a session that started with it. Stop, and don't wait for the merge. |
 | 1 | Nothing changed. Show every `problem` with its `fix`. The fixes are for `main`, so they're the user's: make one only if they ask for it, in a PR that they merge. Say that the same command goes on from here. In a cloud session give them the intent in a code block too, since this machine can go away: they can paste it with the command. Stop. |
 | 2 | An option is wrong: correct it and run it again. |
-| 4 | GitHub couldn't be reached, or refused. Run it once more: it goes on from where it was. If it fails again, pass on its `error` and stop. |
+| 4 | GitHub couldn't be reached, or refused. Run it once more: it goes on from where it was. If it fails again, pass on its `error`, in a cloud session with the intent in a code block, and stop. |
 
 ## After the merge
 
-For `--continue`, before anything else of the cycle. If this same conversation opened the PR, the guard isn't on here: ask for a new
-session, as above, and stop.
+For `--continue`, before anything else of the cycle. If this same conversation opened the PR, or got the merge with a pull, the guard isn't on here:
+ask for a new session, as above, and stop.
 
 `git ls-remote --heads origin factory/spec` prints a branch when Define has begun: then skip the rest of this page. Otherwise:
 
@@ -75,7 +75,10 @@ It checks that the merge kept every file of theirs, then makes `develop`, the la
 
   ```bash
   git switch --no-track -c factory/spec origin/main
+  git push -u origin factory/spec
   ```
+
+  If the first says that the branch exists, an earlier session made it: `git switch factory/spec`.
 
   From here on `spec/INTENT.md` is the interview's result. Read it with the existing code before you write the spec, and never ask for it again.
 - Exit 1: show each `problem` with its `fix`, and stop. Never put a file back yourself.

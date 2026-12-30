@@ -3,7 +3,7 @@
 // checkout with nothing of the factory's, and GitHub's answers.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -31,6 +31,7 @@ const pull = (branch, more = {}) => {
   };
 };
 const MERGED = { state: 'closed', merged_at: '2026-12-30T10:00:00Z' };
+const ADOPTED = pull('factory/adopt', { ...MERGED, id: 6, number: 6 });
 const CLOSED = { state: 'closed', merged_at: null };
 
 /** The settings as GitHub gives them. @param {object} [more] */
@@ -62,12 +63,17 @@ const STATES = [
   ['open', { '/pulls': [pull('factory/adopt')] }, URL_7],
   ['closed', { '/pulls': [pull('factory/adopt', CLOSED)] }, URL_7],
   ['merged', { '/pulls': [pull('factory/adopt', MERGED)], [SETTINGS]: settings() }, null],
-  ['define', { ...develop, [SETTINGS]: settings() }, null],
+  ['define', { ...develop, '/pulls': [ADOPTED], [SETTINGS]: settings() }, null],
 ];
 
 /** Runs a script in a new clone. @param {string} name @param {string[]} args @param {{ env: NodeJS.ProcessEnv }} on */
-function run(name, args, { env }) {
+function run(name, args, { env }, merged = false) {
   const dir = mkdtempSync(join(base, 'clone-'));
+  if (merged) {
+    mkdirSync(join(dir, '.factory'));
+    const text = Buffer.from(settings().content, 'base64');
+    writeFileSync(join(dir, '.factory', 'product.json'), text);
+  }
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
   execFileSync('git', ['remote', 'add', 'origin', `https://github.com/${REPO}.git`], { cwd: dir });
   const script = new URL(`../../plugins/factory/scripts/${name}.mjs`, import.meta.url);
@@ -91,7 +97,7 @@ describe('whereAdoption', () => {
     });
 
   it('counts a repo with only a README, whose list of existing files is empty', () => {
-    const { env } = github({ [SETTINGS]: settings({ existing: [] }) });
+    const { env } = github({ '/pulls': [ADOPTED], [SETTINGS]: settings({ existing: [] }) });
     assert.equal(whereAdoption(REPO, { cwd: base, env }).state, 'merged');
   });
 
@@ -100,8 +106,10 @@ describe('whereAdoption', () => {
     for (const [answers, state] of /** @type {[Record<string, unknown>, string][]} */ ([
       [{ ...adopted, '/pulls': [pull('factory/spec')] }, 'past'],
       [{ ...adopted, '/pulls': [pull('factory/spec', MERGED)] }, 'past'],
-      [{ ...adopted, '/pulls': [pull('factory/spec', CLOSED)] }, 'define'],
-      [{ ...adopted, '/pulls': [pull('factory/specials', MERGED)] }, 'define'],
+      [{ ...adopted, '/pulls': [ADOPTED, pull('factory/spec', CLOSED)] }, 'define'],
+      [{ ...adopted, '/pulls': [ADOPTED, pull('factory/specials', MERGED)] }, 'define'],
+      // A copy of an adopted product.
+      [{ ...adopted, '/pulls': [] }, 'past'],
       [{ ...develop, [SETTINGS]: settings({}) }, 'past'],
     ]))
       assert.equal(whereAdoption(REPO, { cwd: base, env: github(answers).env }).state, state);
@@ -109,7 +117,11 @@ describe('whereAdoption', () => {
 
   it("takes no other branch, and no fork's PR, for its own", () => {
     const fork = { ...pull('factory/adopt'), head: { ref: 'factory/adopt', sha: 'a', repo: null } };
-    const refs = { [DEVELOP]: [{ ref: 'refs/heads/develop-old' }], [SETTINGS]: settings() };
+    const refs = {
+      [DEVELOP]: [{ ref: 'refs/heads/develop-old' }],
+      [SETTINGS]: settings(),
+      '/pulls': [ADOPTED],
+    };
     assert.equal(whereAdoption(REPO, { env: github({ '/pulls': [fork] }).env }).state, 'none');
     assert.equal(whereAdoption(REPO, { env: github(refs).env }).state, 'merged');
   });
@@ -129,17 +141,31 @@ describe('whereAdoption', () => {
   it("guesses nothing when GitHub doesn't answer, or won't show the repo", () => {
     for (const broken of [SETTINGS, '/pulls', DEVELOP, '']) {
       const bad = { [broken]: fails(broken ? 500 : 404) };
-      const known = broken === DEVELOP ? { [SETTINGS]: settings() } : {};
+      const known = broken === DEVELOP ? { [SETTINGS]: settings(), '/pulls': [ADOPTED] } : {};
       const { env } = github({ ...known, ...bad });
       assert.throws(() => whereAdoption(REPO, { env }), /failed/, broken);
     }
   });
 });
 
+describe('without an origin', () => {
+  it('status only says that there is no ledger', () => {
+    const script = new URL('../../plugins/factory/scripts/status.mjs', import.meta.url);
+    const cwd = mkdtempSync(join(base, 'plain-'));
+    const env = { ...github().env, FACTORY_DIR: '' };
+    const r = spawnSync(process.execPath, [fileURLToPath(script)], { cwd, env, encoding: 'utf8' });
+    assert.match(r.stdout, /^No factory ledger here[^\n]*new product\.\n$/);
+  });
+});
+
 describe('ledger rebuild on a repo being adopted', () => {
   it('starts at define once its PR has merged, without --new', () => {
     for (const [state, answers] of STATES.slice(3)) {
-      const got = run('ledger', ['rebuild'], github(answers));
+      const old = run('ledger', ['rebuild'], github(answers));
+      assert.equal(old.code, 1);
+      assert.equal(old.ledger, null);
+      assert.match(old.err, /git pull\), then start a new session/);
+      const got = run('ledger', ['rebuild'], github(answers), true);
       assert.equal(got.code, 0, `${state}: ${got.err}`);
       assert.equal(got.ledger.stage, 'define');
       assert.deepEqual(got.ledger.platforms, ['mobile']);

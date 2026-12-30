@@ -107,6 +107,8 @@ function adoptionReport(checkout) {
     if (state === 'none' || state === 'past') return null;
     return { repo, adoption: ADOPTING[state], state, pr, next };
   } catch (err) {
+    // With no origin, no repo is being added to anything.
+    if (/no GitHub repo|isn't a GitHub repo/.test(String(err))) return null;
     if (err instanceof GitHubUnavailableError || err instanceof ProductError)
       return `GitHub couldn't be checked, so whether this repo is being added to the factory isn't known (${err.message}).`;
     throw err;

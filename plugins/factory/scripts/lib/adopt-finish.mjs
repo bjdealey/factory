@@ -126,7 +126,7 @@ export function finishAdoption(dir, { env: given = process.env } = {}) {
   if (!existsSync(join(root, PRODUCT_FILE)))
     return no(
       "this checkout doesn't have the merge yet",
-      'get the newest main here, then try again',
+      'get the newest main here (git switch main, then git pull), then start a new session here and run /factory:start --continue',
     );
 
   // Everything holds, so now make what's missing.
