@@ -19,11 +19,22 @@ checks it; never write or edit one by hand.
 | Budget                        | the ledger's `runs[]` since the previous release, against `budget.mjs`'s weekly allowance and 30% cap                                                                                                     |
 | Not in this release           | open `factory:planned` issues                                                                                                                                                                             |
 
+## For a mobile product
+
+There is no staging, no production and no way back to an earlier build, so four parts differ:
+
+- the Gate 2 line says that merging sends the version to testers, and on which stores;
+- the short list at the top adds what each store still needs from the user, from `.factory/product.json` on `develop`;
+- the evidence is the preview run (`- Preview: <run> (sha <7>)`), and "If it goes wrong" says how to stop a bad build;
+- in a repo that existed before the factory, "What ships" lists every file of the user's that the release changes, since
+  merging also publishes those to whatever site `main` serves.
+
 ## The format check
 
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dossier.mjs" --check <file>` passes when:
 
 - the first line is `**Merging this PR is Gate 2.** It deploys v<x.y.z> to production.`
+  or, for a mobile product, `… It sends v<x.y.z> to testers on <stores>.`;
 - every section heading appears exactly once, in the order above;
 - it contains no token, key, Sentry DSN or email address (other than a GitHub noreply one). The
   repo is public.

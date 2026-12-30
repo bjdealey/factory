@@ -186,6 +186,91 @@ describe('renderDossier', () => {
   });
 });
 
+describe('renderDossier for an app', () => {
+  const RUN = 'https://github.com/o/r/actions/runs/5';
+  const SENTRY = 'Sentry is set up, but no test error was sent';
+  /** @param {Partial<import('../../plugins/factory/scripts/lib/dossier.mjs').MobileRelease>} [mobile] @param {Partial<typeof INPUT>} [more] */
+  const app = (mobile, more) =>
+    renderDossier({
+      ...INPUT,
+      stagingUrl: '',
+      evidence: [{ label: 'E2E', detail: '2/2 flows passed', url: RUN }],
+      warnings: [SENTRY],
+      migrations: { files: [], reviewed: false },
+      ...more,
+      mobile: {
+        ...{ stores: ['ios', 'android'], previewUrl: RUN, expoProject: 'p', ascApp: '1' },
+        ...mobile,
+      },
+    });
+
+  it('says that merging sends it to testers on the chosen stores, and is read like the other', () => {
+    for (const [stores, names] of /** @type {[string[], string][]} */ ([
+      [['ios', 'android'], 'TestFlight and Google Play'],
+      [['ios'], 'TestFlight'],
+      [['android'], 'Google Play'],
+    ])) {
+      const text = app({ stores });
+      const [first] = text.split('\n');
+      assert.ok(
+        first.startsWith(`**Merging this PR is Gate 2.** It sends v0.2.0 to testers on ${names}. `),
+      );
+      assert.deepEqual(checkDossier(text), []);
+      assert.equal(dossierVersion(text), '0.2.0');
+      assert.equal(/TestFlight/.test(text), stores.includes('ios'));
+      assert.equal(/Google Play|Play Console/.test(text), stores.includes('android'));
+    }
+    for (const line of [
+      'It sends v0.2.0 to testers.',
+      'It sends v0.2.0 to testers on the App Store.',
+    ])
+      assert.equal(dossierVersion(`**Merging this PR is Gate 2.** ${line}`), null, line);
+  });
+
+  it('has the preview run, how to stop a bad build and the Sentry warning, and no way back', () => {
+    for (const text of [app(), app({}, { previousTag: '' })]) {
+      assert.ok(text.includes(`\n- Preview: [the run that ran the app](${RUN}) (sha abc1234)\n`));
+      assert.match(text, /choose Expire Build/);
+      assert.match(text, /choose Pause track/);
+      assert.ok(text.includes(SENTRY));
+      assert.doesNotMatch(text, /roll(s|ed)?[- ]?back|redeploy|staging|production|deploys/i);
+    }
+  });
+
+  it('says what each store still needs', () => {
+    assert.doesNotMatch(app(), /Before merging: /);
+    assert.match(app(), /TestFlight: Apple can still hold or refuse the build/);
+    assert.match(
+      app({ expoProject: '', ascApp: '' }),
+      /⚠ Before merging: Expo's project id .* and App Store Connect's app id .*Without them the release stops/,
+    );
+    assert.doesNotMatch(app({ stores: ['android'], ascApp: '' }), /App Store Connect/);
+    assert.doesNotMatch(app(), /only by hand/);
+    assert.match(app({}, { previousTag: '' }), /first release only by hand/);
+  });
+
+  it("lists every file of the owner's that it changes, in a repo from before the factory", () => {
+    const changedFiles = [
+      'js/app.js',
+      'js2/x.js',
+      'index.html',
+      'package.json',
+      'apps/mobile/src/a.ts',
+    ];
+    const text = app({ existing: ['js/', 'index.html', 'sw.js'] }, { changedFiles });
+    assert.match(
+      text,
+      /⚠ It changes 3 files that were here before .*to whatever site `main` serves/,
+    );
+    assert.ok(text.includes('\n- `js/app.js`\n- `index.html`\n- `package.json`\n'));
+    assert.match(
+      app({ existing: [] }, { changedFiles: ['apps/mobile/src/a.ts'] }),
+      /changes none of the files that were here before/,
+    );
+    assert.doesNotMatch(app({}, { changedFiles }), /here before/);
+  });
+});
+
 describe('checkDossier', () => {
   it('catches a missing Gate 2 line, a missing or repeated section, and order', () => {
     const text = renderDossier(INPUT);
@@ -312,6 +397,52 @@ describe('dossier.mjs', () => {
     assert.equal(failed.status, 1);
     assert.match(failed.json.problems[0], /never opens with a blocking finding/);
     assert.equal(state().prs.length, 1);
+  });
+
+  it("takes an app's stores and existing files from the settings on develop, and needs them", () => {
+    const git = (/** @type {string[]} */ ...args) => {
+      const user = [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        '-c',
+        'commit.gpgsign=false',
+      ];
+      const out = spawnSync('git', [...user, ...args], { cwd: dir, encoding: 'utf8' });
+      assert.equal(out.status, 0, out.stderr);
+    };
+    const mobile = { id: 'com.o.r', stores: ['android'], expoProject: 'p', ascApp: '' };
+    const settings = { name: 'r', owner: 'o', factoryRepo: 'o/f', platforms: ['mobile'] };
+    const url = 'https://github.com/o/r/actions/runs/5';
+    const result = {
+      ...pass,
+      platform: 'mobile',
+      stagingUrl: undefined,
+      preview: { url, flows: [] },
+    };
+    /** @param {object} product */
+    const from = (product) => {
+      mkdirSync(join(dir, '.factory'), { recursive: true });
+      writeFileSync(join(dir, '.factory', 'product.json'), JSON.stringify(product));
+      git('add', '.factory');
+      git('commit', '-qm', 'x');
+      git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+      return run(result, []);
+    };
+    git('init', '-q');
+    writeFileSync(join(dir, 'files.txt'), 'index.html\napps/mobile/src/a.ts\n');
+    const good = from({ ...settings, mobile, existing: ['index.html'] });
+    assert.equal(good.status, 0, good.out.stdout);
+    assert.match(
+      good.json.body,
+      /^\*\*Merging this PR is Gate 2\.\*\* It sends v\S+ to testers on Google Play\./,
+    );
+    assert.ok(good.json.body.includes(`- Preview: [the run that ran the app](${url})`));
+    assert.match(good.json.body, /It changes 1 file that was here before[^]*- `index\.html`/);
+    const without = from(settings);
+    assert.equal(without.status, 1);
+    assert.match(without.json.problems[0], /has no mobile settings/);
   });
 
   describe("a feature's release", () => {
