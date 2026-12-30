@@ -1,0 +1,570 @@
+{
+  "issues": [
+    {
+      "key": "mobile-app",
+      "title": "Render an Expo app that passes its own checks",
+      "goal": "The common, mobile and operate templates together render a product whose one app is apps/mobile, and that product passes factory:check, build and ci as rendered.",
+      "acceptance": [
+        "`apps/mobile` is TypeScript with Expo Router on Expo SDK 58. It shows the product's title, imports `packages/shared`, and takes its identifier and stores from template values. In CI, `expo install --check` accepts every pinned version.",
+        "On a fresh render, `pnpm install`, `pnpm factory:check`, `pnpm test` and `pnpm build` pass. A toolchain test does this, and `plugin-ci.yml` runs it on every PR, with actionlint on the rendered workflows.",
+        "App tests run on `jest-expo` and shared tests on Vitest. `factory:check` fails on a type error, a failing app test or a failing shared test, and with `FACTORY_BASE` set runs only the tests that the change affects, in both.",
+        "Errors go to Sentry once `sentry.config.json` has a DSN, and nothing is sent without one. The build needs no Sentry token. The app's own settings answer Apple's export-compliance question.",
+        "The mobile render has no Playwright, Railway or staging in its files or `CLAUDE.md`. Every file it formats passes its own Prettier. The web render doesn't change."
+      ],
+      "verify": "FACTORY_TEST_TOOLCHAIN=1 node --test tests/templates/mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/mobile/",
+        "plugins/factory/scripts/lib/templates.mjs",
+        "tests/templates/mobile.test.mjs",
+        ".github/workflows/plugin-ci.yml"
+      ],
+      "spec": "spec/SPEC.md#r1-a-mobile-platform",
+      "dependsOn": [],
+      "risk": "high",
+      "riskReason": "changes this repo's CI; adds the platform everything else builds on",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mobile-preview",
+      "title": "Run the app's flows on an emulator and a simulator in CI",
+      "goal": "Every push to a mobile product's develop builds the app in release mode, runs its flows on each chosen platform, and prints one line saying what happened.",
+      "acceptance": [
+        "`mobile-preview.yml` runs on every push to `develop`, one job for each chosen store's platform. Each makes a release build on GitHub's machine, installs it on an Android emulator or iOS simulator and runs the `@smoke` flows. It uses no Expo build, account or secret.",
+        "`report.ts` logs `factory:app` with the commit built into the app when it starts, and `factory:error` with only the type of each uncaught error. No message or stack is logged, which a test checks.",
+        "`preview-report.mjs` prints one `factory:preview` line: platform, the commit the app reported, and each flow's name, result, screens and errors. A failed flow, a crash at start, no flows or no reported commit fails the job, and tests cover each.",
+        "The template has one flow, `home`, whose first line names its screens. Screenshots are uploaded as an artifact, and nothing reads them.",
+        "`plugin-ci.yml` runs the same job on a rendered product, on both platforms. A test fails if its steps differ from the rendered `mobile-preview.yml`."
+      ],
+      "verify": "node --test tests/ship-mobile/preview-report.test.mjs tests/ship-mobile/preview-workflow.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/mobile/",
+        ".github/workflows/plugin-ci.yml",
+        "tests/ship-mobile/",
+        "tests/fixtures/mobile/"
+      ],
+      "spec": "spec/SPEC.md#r2-checking-a-mobile-app-without-a-staging-address",
+      "dependsOn": ["mobile-app"],
+      "risk": "high",
+      "riskReason": "new CI workflow in products and in this repo; the evidence behind Gate 2",
+      "areas": ["shared"]
+    },
+    {
+      "key": "product-settings",
+      "title": "Create a mobile product with committed settings",
+      "goal": "new-repo.mjs makes a mobile product from an identifier and its stores, refuses what has no template, and commits settings that every later stage can read.",
+      "acceptance": [
+        "`new-repo.mjs --platforms mobile --app-id <id> --stores ios,android` makes a mobile product. A missing or wrong identifier or store is refused, following interfaces.md's format.",
+        "`desktop`, `api` without `web`, and `mobile` with `web` or `api` are each refused by name, before anything exists on disk or GitHub. `web` and `web,api` work as today.",
+        "`.factory/product.json` is committed, with `mobile` only for that platform, and `expoProject` and `ascApp` empty. One module, `lib/product.mjs`, reads and checks it. A malformed file is an error, and without the file every reader does what it does today.",
+        "`ledger rebuild` takes the platforms from that file first, then from `apps/`.",
+        "A test compares the web render with 0.11.3's, file by file. It allows only the differences that success criterion 7 lists."
+      ],
+      "verify": "node --test tests/bootstrap/new-repo.test.mjs tests/bootstrap/product.test.mjs tests/foundation/rebuild.test.mjs tests/templates/render.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/new-repo.mjs",
+        "plugins/factory/scripts/lib/product.mjs",
+        "plugins/factory/scripts/ledger.mjs",
+        "plugins/factory/templates/common/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r1-a-mobile-platform",
+      "dependsOn": ["mobile-app"],
+      "risk": "high",
+      "riskReason": "owner input lands in app and release files, and a hidden file becomes public",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mobile-issues",
+      "title": "Plan and label mobile work",
+      "goal": "A plan can give an issue the area mobile, and that area reaches the issue, its label and whatever reads them.",
+      "acceptance": [
+        "`create-issues.mjs --check` accepts `mobile` as an area, alone or with `shared`, and still refuses an unknown one by name.",
+        "A created issue gets the label `area:mobile`. `build-plan.mjs` reads it back as the area `mobile`.",
+        "`labels.json` has `area:mobile`, and the task issue form offers it. Nothing else in the common template changes.",
+        "Plans and issues with only `web`, `api` and `shared` give the same issue text and labels as before."
+      ],
+      "verify": "node --test tests/define/create-issues.test.mjs tests/build/build-plan.test.mjs tests/templates/render.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/schemas/plan.schema.json",
+        "plugins/factory/schemas/task-issue.md",
+        "plugins/factory/scripts/lib/task-issue.mjs",
+        "plugins/factory/templates/common/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r1-a-mobile-platform",
+      "dependsOn": ["product-settings"],
+      "risk": "medium",
+      "riskReason": "changes the issue format that Define, Build and Verify share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mobile-review",
+      "title": "Build and review mobile issues like web ones",
+      "goal": "Build's agents give a mobile issue the same care in the interface as a web one, and the call estimate counts it.",
+      "acceptance": [
+        "A high-risk issue with area `mobile` gets the accessibility reviewer: four reviewers, as for `web`. Other risks and areas keep their panels.",
+        "`lib/waves.mjs` counts that reviewer in the least a run needs, and its copy in `workflows/build.js` is regenerated. The sync test passes.",
+        "The implementer uses `agent-skills:frontend-ui-engineering` for `area:mobile` as for `area:web`, writes a flow for each new key screen, and doesn't look for staging in a mobile product.",
+        "`review-panel.md` says the same as the code, and a dry run of Build on a mobile issue shows the panel."
+      ],
+      "verify": "node --test tests/build/build-dry-run.test.mjs tests/build/waves.test.mjs tests/build/workflow-sync.test.mjs tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/waves.mjs",
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/agents/implementer.md",
+        "plugins/factory/skills/build/references/review-panel.md",
+        "tests/build/"
+      ],
+      "spec": "spec/SPEC.md#r1-a-mobile-platform",
+      "dependsOn": ["mobile-issues"],
+      "risk": "medium",
+      "riskReason": "shared estimate and review panel used by every Build run",
+      "areas": ["shared"]
+    },
+    {
+      "key": "protect-evidence",
+      "title": "Keep Build's PRs away from Verify's evidence",
+      "goal": "A Build PR that would change what a mobile release rests on, or weaken a flow, is a blocking finding.",
+      "acceptance": [
+        "Changing, renaming or deleting `mobile-preview.yml`, `preview-report.mjs`, `report.ts`, `.factory/product.json` or `eas.json` is a `protected-path` finding, so `merge-pr.mjs` refuses the PR.",
+        "A file in `.maestro/` counts as a test. Deleting one, or removing more `assert…` steps than are added, is a finding, and so is a changed tag that takes a flow out of the run.",
+        "The app's `*.test.ts(x)` files give the same findings as any test, including a skipped test, a lowered Jest threshold and a removed assertion.",
+        "Every existing case in the constraint check's tests keeps its result.",
+        "The release PR's \"Factory files changed\" lists these files when a release has them."
+      ],
+      "verify": "node --test tests/build/constraint-check.test.mjs tests/build/merge-pr.test.mjs tests/verify/dossier.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/constraint-check.mjs",
+        "tests/build/constraint-check.test.mjs",
+        "tests/build/merge-pr.test.mjs",
+        "tests/verify/dossier.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r2-checking-a-mobile-app-without-a-staging-address",
+      "dependsOn": ["mobile-preview", "product-settings"],
+      "risk": "high",
+      "riskReason": "decides what unattended PRs may change and merge",
+      "areas": ["shared"]
+    },
+    {
+      "key": "guard-mobile",
+      "title": "Block store submissions and store keys in the guard",
+      "goal": "Claude can't send a build to a store by any tool the spec names, or read a store's key, and no verdict from before changes.",
+      "acceptance": [
+        "`npx testflight`, `eas workflow:run`, and fastlane's upload and release commands are denied like `eas submit`, through npx, pnpm, bundle exec, a version suffix and a full path. New cases cover each.",
+        "A command that mentions one of these and can't be followed is denied too.",
+        "`*.mobileprovision`, `*service-account*.json` and `*service_account*.json` count as secrets, in any case, for reading, copying and committing. An ordinary JSON file doesn't.",
+        "The mobile template's `.gitignore` has those names with `.p8`, `.jks`, `.keystore` and `credentials.json`, and every line of the common one.",
+        "No case in `cases.json` or `shell-cases.json` is removed or changed. `guard/VERSION` is raised."
+      ],
+      "verify": "node --test tests/guard/runner.test.mjs tests/guard/shell.test.mjs tests/templates/mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/guard/lib/rules.mjs",
+        "plugins/factory/guard/lib/shell.mjs",
+        "plugins/factory/guard/VERSION",
+        "plugins/factory/templates/mobile/",
+        "tests/guard/"
+      ],
+      "spec": "spec/SPEC.md#r4-the-guard-covers-mobile",
+      "dependsOn": ["mobile-app"],
+      "risk": "high",
+      "riskReason": "the guard: store releases and secrets",
+      "areas": ["shared"]
+    },
+    {
+      "key": "preview-mobile",
+      "title": "Say whether the mobile preview passed for a commit",
+      "goal": "One command waits for the preview of a commit and answers ready only when the app that ran was that commit, on every chosen platform.",
+      "acceptance": [
+        "It waits for the newest `mobile-preview.yml` run on `--sha`, up to 90 minutes by default, and prints the JSON in interfaces.md with exit 0, 1 or 4.",
+        "It answers not ready for a failed, cancelled or unfinished run, a flow that failed, an app that crashed at start, an app that reports another commit, and a chosen store with no job or no flow.",
+        "A job whose log has no `factory:preview` line, two of them or one that isn't valid is not ready. A log or run that can't be read exits 4, never 0.",
+        "It reads only jobs and logs, never an artifact, and works in a cloud session.",
+        "The tests use logs recorded from the real run in step M1, with names replaced."
+      ],
+      "verify": "node --test tests/ship-mobile/preview-mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/preview-mobile.mjs",
+        "tests/ship-mobile/preview-mobile.test.mjs",
+        "tests/fixtures/mobile/"
+      ],
+      "spec": "spec/SPEC.md#r2-checking-a-mobile-app-without-a-staging-address",
+      "dependsOn": ["mobile-preview", "product-settings"],
+      "risk": "medium",
+      "riskReason": "external integration: reads GitHub run logs, and must fail closed",
+      "areas": ["shared"]
+    },
+    {
+      "key": "verify-checks",
+      "title": "Give Verify's six checks a mobile form",
+      "goal": "Verify's workflow can check a mobile product from its preview run, and does exactly what it did for a web product.",
+      "acceptance": [
+        "With `platform: \"mobile\"` and `preview`, the workflow runs without `stagingUrl`. Without `platform`, a missing `stagingUrl` is still an error.",
+        "For mobile, end to end reads the run's flows and blocks on any that failed. The screen sweep blocks on a key screen in the spec that no flow opened, and on any flow that logged an uncaught error. The other four checks stay.",
+        "A finding can have the area `mobile`, which becomes `area:mobile` on its issue. The copy of the schema in `verify.js` is regenerated.",
+        "The tester's instructions say what to do without staging. No mobile prompt mentions staging or Playwright.",
+        "For a web product, a dry run gives the same prompts, checks and result as before, which a test compares."
+      ],
+      "verify": "node --test tests/verify/verify-dry-run.test.mjs tests/verify/schema.test.mjs tests/verify/fix-loop.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/schemas/verify-findings.schema.json",
+        "plugins/factory/scripts/lib/fix-loop.mjs",
+        "plugins/factory/agents/tester.md",
+        "tests/verify/"
+      ],
+      "spec": "spec/SPEC.md#r2-checking-a-mobile-app-without-a-staging-address",
+      "dependsOn": ["mobile-issues", "mobile-preview"],
+      "risk": "medium",
+      "riskReason": "changes the findings contract that Verify, the fix loop and Build share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "verify-plan-mobile",
+      "title": "Start Verify from the preview for a mobile product",
+      "goal": "For a mobile product, Verify waits for ci and the preview together, and stops with a fix when the app isn't ready.",
+      "acceptance": [
+        "For mobile, `verify-plan.mjs` asks `preview-mobile.mjs` instead of staging and gives the workflow `platform` and `preview: {url, flows}`, with no `stagingUrl`. Not ready, or not readable, is `blocked` with a fix.",
+        "It waits for `ci` and the preview together, at most 110 minutes in all, and the skill gives the command 120. A web product's waits, checks and args don't change, which its existing tests show.",
+        "The Sentry check says whether a mobile product has a DSN. With or without one, it adds a warning for the release PR that no test error was sent, and it never blocks.",
+        "An open release PR is recognised by its `- Preview:` line or its `- Staging:` line.",
+        "The skill and `checks.md` say what differs for mobile."
+      ],
+      "verify": "node --test tests/verify/verify-plan.test.mjs tests/verify/staging-sentry.test.mjs tests/verify/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/verify-plan.mjs",
+        "plugins/factory/scripts/lib/staging-sentry.mjs",
+        "plugins/factory/skills/verify/SKILL.md",
+        "plugins/factory/skills/verify/references/checks.md",
+        "tests/verify/"
+      ],
+      "spec": "spec/SPEC.md#r2-checking-a-mobile-app-without-a-staging-address",
+      "dependsOn": ["preview-mobile", "verify-checks"],
+      "risk": "high",
+      "riskReason": "decides whether a release may go to Gate 2",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mobile-release",
+      "title": "Send a merged release to testers",
+      "goal": "Merging the release PR builds the merge commit at Expo, submits it to testers only, and publishes the release once every submission has finished.",
+      "acceptance": [
+        "`release-mobile` runs in `production` on a push to `main`, except planning-only ones and version 0.0.0. It builds that commit for each chosen store and submits it. `v<version>` and the GitHub Release come only after every submission finished at Expo.",
+        "The workflow writes the submit settings itself, with Google's track `internal`. A test changes `eas.json` to a public track and the submission still goes to `internal`. No step submits for public review.",
+        "Before any build, it checks `EXPO_TOKEN`, the Expo project, the App Store Connect id for iOS, and that `production` allows only `main`. Each thing missing, wrong or unreadable fails the run by name, with its fix.",
+        "Only that job sees `EXPO_TOKEN`, and no other key is in GitHub. Actions, tools and the EAS CLI have pinned versions, no input goes straight into a shell, and actionlint passes.",
+        "Tests run the workflow's steps with a stand-in for `eas`, for one store and for two, including a run again after success, which releases nothing twice."
+      ],
+      "verify": "node --test tests/ship-mobile/release-workflow.test.mjs tests/ship-mobile/release-mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/mobile/",
+        ".github/workflows/plugin-ci.yml",
+        "tests/ship-mobile/"
+      ],
+      "spec": "spec/SPEC.md#r3-releasing-to-testers",
+      "dependsOn": ["product-settings"],
+      "risk": "high",
+      "riskReason": "release workflow with a store token",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mobile-release-failure",
+      "title": "Explain a mobile release that failed",
+      "goal": "When a store refuses a build, the owner gets one issue that says what reached testers and what to do, and no release is published.",
+      "acceptance": [
+        "If a build or submission fails, there is no tag and no GitHub Release. One `bug` issue with the `factory:release-rollback` marker says which store got the build, which didn't, and links the builds. Tests cover each store failing alone and both.",
+        "Running the workflow again uses a higher build number and is safe after any partial failure.",
+        "When Google refuses an app's first release because it wants a manual upload, the issue says so, with the build to upload and where.",
+        "The issue says that no store build can be taken back, and how to stop a bad one. It never claims a rollback. The job may wait 5.5 hours. `release-watch.mjs` then answers `timeout` after 45 minutes, as now, and finds the result when run again.",
+        "`release-watch.mjs` says that a mobile release is with the stores for testers, not live. Operate's setup steps are offered for a mobile product too."
+      ],
+      "verify": "node --test tests/ship-mobile/release-failure.test.mjs tests/verify/release-watch.test.mjs tests/bootstrap/checklist.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/mobile/",
+        "plugins/factory/scripts/release-watch.mjs",
+        "plugins/factory/skills/triage/setup.json",
+        "tests/ship-mobile/",
+        "tests/verify/release-watch.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-releasing-to-testers",
+      "dependsOn": ["mobile-release"],
+      "risk": "high",
+      "riskReason": "release workflow: what happens when a store refuses",
+      "areas": ["shared"]
+    },
+    {
+      "key": "ship-mobile",
+      "title": "Describe the mobile ship contract",
+      "goal": "Verify, Operate and the owner can look up how a mobile product is previewed, released and stopped in one contract and one skill.",
+      "acceptance": [
+        "`ship/mobile/contract.json` matches interfaces.md and the schema. The schema gains only what interfaces.md lists, and web's contract file doesn't change.",
+        "A test checks the contract against the template: `release.yml` has the job `release-mobile` in `production`, `preview` runs a script that exists, and there is no automatic or manual rollback.",
+        "`factory:ship-mobile` says what each step does, who runs it, that merging sends builds to testers, that Apple can still hold one, and how to stop a bad build in each store.",
+        "`pipeline.md` lists the skill and says what Verify and Operate do for mobile. `/factory:doctor` finds it."
+      ],
+      "verify": "node --test tests/ship-mobile/contract.test.mjs tests/ship-web/contract.test.mjs tests/foundation/doctor.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/ship/mobile/contract.json",
+        "plugins/factory/schemas/contract.schema.json",
+        "plugins/factory/skills/ship-mobile/SKILL.md",
+        "plugins/factory/skills/_shared/pipeline.md",
+        "tests/ship-mobile/contract.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-releasing-to-testers",
+      "dependsOn": ["preview-mobile", "mobile-release-failure"],
+      "risk": "medium",
+      "riskReason": "extends the contract that Verify and Operate share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-pr-mobile",
+      "title": "Tell the owner what merging a mobile release does",
+      "goal": "The release PR and the status text of a mobile product say that merging sends builds to testers, and what that touches.",
+      "acceptance": [
+        "A mobile release PR's first line says that merging sends v<version> to testers on the chosen stores. `checkDossier` accepts that line or web's, and `dossierVersion` reads both.",
+        "It has the `- Preview: <run> (sha <7>)` line, what each store still needs from the owner, and how to stop a bad build. It never mentions a rollback, and it carries the Sentry warning.",
+        "In an adopted repo it lists every existing file the release changes, and says that merging also publishes those to whatever site `main` serves.",
+        "For a mobile product, `/factory:status` and the session summary speak of the preview and testers, not staging and production.",
+        "A web product's release PR and status text don't change, which their existing tests show."
+      ],
+      "verify": "node --test tests/verify/dossier.test.mjs tests/foundation/status.test.mjs tests/foundation/session-start.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/dossier.mjs",
+        "plugins/factory/scripts/dossier.mjs",
+        "plugins/factory/scripts/lib/summary.mjs",
+        "plugins/factory/skills/verify/references/dossier.md",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r3-releasing-to-testers",
+      "dependsOn": ["verify-plan-mobile", "ship-mobile"],
+      "risk": "medium",
+      "riskReason": "the text the owner decides Gate 2 by, and a format other scripts read",
+      "areas": ["shared"]
+    },
+    {
+      "key": "browser-setup",
+      "title": "Set a product up from a browser",
+      "goal": "An owner with only a browser can do every setup step that allows it, and is told which one needs a computer.",
+      "acceptance": [
+        "Every product step for mobile says how to do it in a browser, or that it needs a computer's terminal once. Only iOS signing says the second. They cover Expo, its token and project, both stores' accounts and keys, the App Store Connect id, and Sentry.",
+        "Products get `.factory/protection/factory-main.json` and `factory-develop.json`, in the form GitHub's ruleset import takes. A test fails if either differs from `RULESETS`.",
+        "The steps for the two rulesets, the `production` environment limited to `main`, and secret scanning with push protection are separate, each with its page on GitHub.",
+        "In a cloud session, `setup-check.mjs --product` lists the steps and how to do them, says that it checked none, and still exits 1. On a computer nothing changes.",
+        "`build-plan.mjs` still refuses a repo without both rulesets. A ruleset imported from these files passes `protect-repo.mjs --check`."
+      ],
+      "verify": "node --test tests/bootstrap/checklist.test.mjs tests/bootstrap/protection.test.mjs tests/build/build-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/common/",
+        "plugins/factory/skills/setup/setup.json",
+        "plugins/factory/skills/ship-mobile/setup.json",
+        "plugins/factory/scripts/setup-check.mjs",
+        "tests/bootstrap/"
+      ],
+      "spec": "spec/SPEC.md#r6-starting-in-a-cloud-session",
+      "dependsOn": ["ship-mobile"],
+      "risk": "high",
+      "riskReason": "branch protection, and where store keys and tokens go",
+      "areas": ["shared"]
+    },
+    {
+      "key": "define-mobile",
+      "title": "Define a mobile product from a cloud session",
+      "goal": "/factory:start can interview for, specify and plan a mobile product, and gets past step 0 in a cloud session.",
+      "acceptance": [
+        "In the cloud, step 0 runs `doctor.mjs` and goes on if it passes. On a computer it's unchanged. For a mobile product, `doctor.mjs` and a feature's start don't look for staging.",
+        "The interview settles the platform, and for mobile the identifier and stores. It says that an identifier can't change later, and, before the owner chooses iOS, that its signing needs a computer's terminal once.",
+        "In the cloud with no repo to convert, it doesn't run `new-repo.mjs`. It says how to go on: make a repo with \"Add a README\" ticked, start a session on it, and run the same command.",
+        "The spec PR lists the setup steps that couldn't be checked. Define writes `expoProject` and `ascApp` on the spec branch.",
+        "The planner and doubter know `apps/mobile` and the area `mobile`. The planner never plans changes to `mobile-preview.yml`, `.factory/product.json` or `eas.json`, or the removal of existing code."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/doctor.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/",
+        "plugins/factory/agents/planner.md",
+        "plugins/factory/agents/doubter.md",
+        "plugins/factory/scripts/doctor.mjs",
+        "tests/define/skill.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r6-starting-in-a-cloud-session",
+      "dependsOn": ["product-settings", "mobile-issues", "browser-setup"],
+      "risk": "medium",
+      "riskReason": "instructions shared by three agents, and step 0 for every product",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-check",
+      "title": "Say whether an existing repo can be converted",
+      "goal": "adopt-repo.mjs --check tells the owner everything that stands in the way of adding the factory, and changes nothing.",
+      "acceptance": [
+        "It names every problem at once, each with its fix, for each case in R5.3: uncommitted work, no commit, a default branch other than `main`, `develop`, a foreign or closed `factory/adopt`, `apps/` or `packages/`, and any file that would collide.",
+        "It also refuses `.js` files that would load differently, another package manager's lockfile, a workflow that runs a script that would be renamed, a dependency in two versions, and the platforms that `new-repo.mjs` refuses.",
+        "Its own branch (trailer `Factory-Adopt: v1`) and the intent file it was given aren't problems.",
+        "After every refusal, and after `--check`, the files, index, branches, config and remote are as they were. Tests check this on real git repos in a temporary folder.",
+        "With nothing in the way it exits 0 and prints `added`, `merged`, `existing` and `live`. If GitHub can't be read it exits 4."
+      ],
+      "verify": "node --test tests/adopt/check.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/adopt-repo.mjs",
+        "plugins/factory/scripts/lib/adopt.mjs",
+        "tests/adopt/"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["product-settings"],
+      "risk": "high",
+      "riskReason": "the only thing between the script and the owner's existing files",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-add",
+      "title": "Add the factory beside existing code",
+      "goal": "The script makes a factory/adopt commit in which the repo is a factory product and every existing file still works as it did.",
+      "acceptance": [
+        "In a temporary worktree, it commits the factory's files, guard hooks, settings, intent and lockfile. No existing file changes but `package.json`, `.gitignore`, `.gitattributes` and `.prettierignore`, merged as interfaces.md says. The checkout stays as it was.",
+        "A script of the same name becomes `original:<name>`. A bare `node --test` is limited to the existing tests. In a test repo shaped like `pocket-music-player`, `original:test` runs exactly the tests it ran before.",
+        "`existing` lists a whole folder only where the factory adds nothing, and files elsewhere. ESLint, Prettier and `release.yml`'s `paths-ignore` skip exactly those, so new code in a shared folder is still checked. `factory:check` passes.",
+        "A change to existing files alone, or the merge of the adoption itself, starts no release.",
+        "A repo with only a README can be adopted, and then `existing` is `[]`. A web product that wasn't adopted lints as before."
+      ],
+      "verify": "node --test tests/adopt/add.test.mjs tests/templates/render.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/adopt-repo.mjs",
+        "plugins/factory/scripts/lib/adopt.mjs",
+        "plugins/factory/templates/common/eslint.config.mjs",
+        "tests/adopt/"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["adopt-check", "mobile-release", "browser-setup"],
+      "risk": "high",
+      "riskReason": "rewrites files in the owner's repo; decides what checks and releases skip",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-pr",
+      "title": "Open the adoption PR for the owner to merge",
+      "goal": "The owner gets one PR into main that says all it adds and what it could affect, and only the owner can merge it.",
+      "acceptance": [
+        "It pushes `factory/adopt` and opens one PR into `main`. If GitHub refuses either, it exits 4 and the branch stays. Running it again goes on from there, and never opens a second PR.",
+        "The PR says what was added and merged, which scripts were renamed and that a host outside GitHub must be told, that existing tests aren't in `ci`, and that `main` will then need a PR with a green `ci`.",
+        "It names the live site and each existing workflow. With Pages on and no `.nojekyll` or `_config.yml`, the commit adds a `_config.yml` that keeps the factory's files and Jekyll's defaults out. With one, the PR says what to add.",
+        "`gh.mjs pr create` takes base `main` from `factory/adopt` as well as `factory/spec*`, and from no other head. No script or skill merges this PR."
+      ],
+      "verify": "node --test tests/adopt/pr.test.mjs tests/foundation/gh-cli.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/adopt-repo.mjs",
+        "plugins/factory/scripts/lib/adopt.mjs",
+        "plugins/factory/scripts/gh.mjs",
+        "tests/adopt/",
+        "tests/foundation/gh-cli.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["adopt-add"],
+      "risk": "high",
+      "riskReason": "opens a PR into main that can change a live site; widens a permission boundary",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-finish",
+      "title": "Finish an adoption after its merge",
+      "goal": "After the owner merges the adoption PR, one command checks that nothing was lost and makes the repo ready for Define.",
+      "acceptance": [
+        "`--finish` fetches the merge commit and its first parent, also in a shallow clone, and checks that every file of the parent is the same but the merged four. A difference is refused by name, before anything is made. A site edit after the merge isn't one.",
+        "It then pushes `develop` at `main`, and creates the labels and the ledger. It works after a merge commit, a squash and a rebase, and running it again changes nothing.",
+        "An adoption PR that isn't merged, or was merged into another branch, is refused. If GitHub can't be read it exits 4.",
+        "It warns when \"pages build and deployment\" failed for that commit.",
+        "`label create --force` works in a cloud session: it creates the label, and updates one that exists. `new-repo.mjs` still needs a computer for `repo create`."
+      ],
+      "verify": "node --test tests/adopt/finish.test.mjs tests/foundation/gh-rest-write.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/adopt-repo.mjs",
+        "plugins/factory/scripts/lib/adopt.mjs",
+        "plugins/factory/scripts/lib/gh-rest.mjs",
+        "tests/adopt/",
+        "tests/foundation/gh-rest-write.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["adopt-pr"],
+      "risk": "high",
+      "riskReason": "writes branches and labels to the owner's repo, and proves its files were kept",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-states",
+      "title": "Know where an adoption is from GitHub alone",
+      "goal": "A new session with nothing but GitHub gets the right state for a repo that is being adopted, from every command that reports one.",
+      "acceptance": [
+        "One module gives the five states of the table in interfaces.md, from GitHub and `main`. Each has a test with an empty checkout.",
+        "`ledger rebuild` takes an adopted repo with no spec PR as stage `define` without `--new`. A repo that isn't being adopted is still refused as today.",
+        "`status.mjs` without a ledger says the state and the next step: the adoption PR's link for the owner, or the command to run. `--json` gives the same.",
+        "A new cycle on an adopted repo after its first release is read as a feature, as today. No state sets `define` once a spec PR has merged.",
+        "When GitHub can't be read, each says so and guesses nothing."
+      ],
+      "verify": "node --test tests/foundation/adoption.test.mjs tests/foundation/rebuild.test.mjs tests/foundation/status.test.mjs tests/foundation/second-cycle.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/adoption.mjs",
+        "plugins/factory/scripts/lib/rebuild.mjs",
+        "plugins/factory/scripts/ledger.mjs",
+        "plugins/factory/scripts/status.mjs",
+        "tests/foundation/"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["adopt-finish"],
+      "risk": "high",
+      "riskReason": "sets the stage, and at define the guard allows edits to Claude settings",
+      "areas": ["shared"]
+    },
+    {
+      "key": "adopt-start",
+      "title": "Start from an existing repo with /factory:start",
+      "goal": "Run in a repo that isn't a product, /factory:start offers to convert it, and every command afterwards carries the adoption on.",
+      "acceptance": [
+        "In a git repo that isn't a product, `/factory:start \"<idea>\"` asks one question: convert this repo or, on a computer only, make a new one. The interview then reads the existing code first.",
+        "After the user's yes, it writes `.factory/adopt.intent.md`, runs `adopt-repo.mjs`, gives the PR's link and stops. It says that the owner merges it, and which command goes on in a new session.",
+        "`/factory:start`, `--continue`, `/factory:resume` and `/factory:status` do what the table in interfaces.md says in each state. The interview is never held twice.",
+        "In an adopted repo's first cycle, a request isn't taken for a feature, and `sequence.md` counts the interview as done from `main`.",
+        "Two new evals, one for a repo to convert and one for an open adoption PR, give GitHub's answers in the prompt and pass."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/",
+        "plugins/factory/skills/resume/SKILL.md",
+        "plugins/factory/skills/status/SKILL.md",
+        "plugins/factory/evals/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r5-adding-the-factory-to-an-existing-repo",
+      "dependsOn": ["define-mobile", "adopt-states"],
+      "risk": "medium",
+      "riskReason": "state shared by four commands; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-0-12-0",
+      "title": "Ship the factory as 0.12.0",
+      "goal": "Existing installs get the update, and everything the factory says about itself includes mobile products and existing repos.",
+      "acceptance": [
+        "`plugin.json`, `package.json` and its lockfile say 0.12.0. `check-versions.mjs` passes for the plugin and the guard.",
+        "The README covers mobile products, converting an existing repo, starting in the cloud, the accounts each store needs, the one step that needs a computer, and that a release goes to testers with no rollback.",
+        "No text in the README, the manifests or `plugins/factory/` still says that the factory makes only web products, that mobile comes later, or that a product can't start in the cloud. A test looks for the old sentences.",
+        "`npm test`, lint, typecheck, `claude plugin validate`, the evals and every plugin-ci job pass."
+      ],
+      "verify": "node --test tests/repo/manifests.test.mjs tests/repo/check-versions.test.mjs tests/repo/no-old-claims.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/.claude-plugin/plugin.json",
+        "package.json",
+        "README.md",
+        ".claude-plugin/marketplace.json",
+        "tests/repo/"
+      ],
+      "spec": "spec/SPEC.md#r7-shipping",
+      "dependsOn": [
+        "mobile-review",
+        "protect-evidence",
+        "guard-mobile",
+        "release-pr-mobile",
+        "adopt-start"
+      ],
+      "risk": "medium",
+      "riskReason": "ships to every existing install",
+      "areas": ["shared"]
+    }
+  ]
+}

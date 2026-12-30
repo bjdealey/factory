@@ -1,20 +1,26 @@
-# Intent: factory improves itself, cycle 2
+# Intent: factory improves itself, cycle 3
 
-- **Outcome:** the owner can add a feature to a live product from any device, approve it, and leave it
-  to finish. This cycle makes the factory work in cloud sessions, sizes the build budget from the
-  approved plan, and gives released products a route for new features.
-- **User:** the owner of a factory product, often on a phone, where every session is a cloud session.
-- **Success:** in a cloud session on a released product, `/factory:start "add X"` reaches a release PR
-  with the owner deciding only twice: merging the spec PR and merging the release PR.
-- **Constraint:** no gate, guard rule or quality bar gets weaker. Local sessions and existing products
-  keep working as they do.
-- **Out of scope:** setup helpers and checked tokens, the design step, and Verify's late or repeated
-  findings. They are later cycles.
+- **Outcome:** `/factory:start "Build this into an expo app"`, run in a repo that already holds an app,
+  in a cloud session, reaches a spec PR, and from there an iOS and Android app in testers' hands.
+- **User:** the owner, often on a phone, with an existing repo and an idea for a mobile app.
+- **Success:** a mobile product goes from that command to TestFlight and Google Play internal testing,
+  with the same two gates as a web product. Before them come one PR that adds the factory to the repo,
+  and the accounts only the owner can set up.
+- **Constraint:** the existing code, its history and its live site keep working. No gate, guard rule or
+  quality bar gets weaker. Web products keep working as they do.
+- **Out of scope:** public store release, updates without a store build, a web app and a mobile app in one
+  product, and desktop. The music player's own app is the first product to try this with, not part of it.
 
 ## Where this came from
 
-On 29 December 2026 the owner asked to fix shortcomings seen in their factory sessions, using the
-factory itself, and chose these three from six. The evidence is
-[the pilot report](../docs/pilot/report.md), the owner's cloud sessions, and the cloud session this
-spec was written in, where each limit below was measured. There was no separate interview: the owner's
-answers in that conversation stand in for it.
+On 30 December 2026 the owner ran `/factory:start "Build this into an expo app"` in
+`pocket-music-player`, in a cloud session. It could not work, for four reasons:
+
+1. The factory ships only web and API products.
+2. "This" was an existing repo, and Define can only create an empty one.
+3. The setup check at step 0 fails in every cloud session.
+4. Verify tests a staging address, which a mobile app doesn't have.
+
+The owner asked for the factory itself to make the fixes, and chose: merging the release PR sends builds
+to testers, not to the public stores; and the factory converts the existing repo, not a copy. There was no
+separate interview: those answers stand in for it.

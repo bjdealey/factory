@@ -1,157 +1,160 @@
-# Spec: factory self-improvement, cycle 2
+# Spec: factory self-improvement, cycle 3
 
 ## Objective
 
-Three faults keep the owner tied to a computer. The factory's scripts and agents use GitHub commands
-that cloud sessions refuse. Build stops at 160 agent calls whatever the owner approved. And a released
-product has no way to start its next feature. This cycle fixes all three.
+The factory can take an existing repo, from a cloud session, to a mobile app in testers' hands. Today it
+can't start in that repo or that session, and has nothing to build, check or ship a mobile app with.
 
-The contracts are in [interfaces.md](interfaces.md). "Cloud" means a Claude Code cloud session, where
-`CLAUDE_CODE_REMOTE` is `true`.
+The contracts are in [interfaces.md](interfaces.md). "Cloud" means a Claude Code cloud session.
+"Existing code" means what a repo held before the factory was added to it.
 
-## What a cloud session allows (measured 29 December 2026)
+## What was measured (30 December 2026)
 
-| Works | Refused |
+| Fact | How it is known |
 | --- | --- |
-| REST through `gh api`; `gh run list` and `view`; `gh pr diff` | GraphQL, so `gh pr view`, `list`, `checks`, `create`; `gh issue`; `gh repo view`; `gh release list` |
-| Reading rulesets, deployments, check runs, `gh api user` | Reading secrets, variables and environments; `gh auth status` |
-| Making a PR a draft, or ready, through the session's own route (listed by the service, not yet used) | The same through GraphQL, the only public way |
-| Pushing any branch | Deleting a branch by push |
-| Plugins turned on in the owner's claude.ai account, in `~/.claude/plugins/synced/` | Marketplaces and plugins named in a repo's settings |
+| `setup-check.mjs` exits 1 in every cloud session, and Define's step 0 needs it to pass | run |
+| `new-repo.mjs` and the ledger accept `mobile` and `desktop`, but no template exists: they are skipped in silence | read |
+| `pocket-music-player` serves a live GitHub Pages site from its root | GitHub API |
+| The cloud can read a run's jobs and logs, but not download its artifacts | tried on this repo |
+| The cloud has no Android emulator (`/dev/kvm` is missing) and can't reach Expo's own service | tried |
+| A repo with the factory's settings can't be created from the cloud; pushing a new branch works | cycle 2 |
+| Expo SDK 58 is current. `jest-expo` 58 wants React Native 0.88, not npm's newest | npm |
+| The cloud can create a label through REST; only the factory's own code refuses it | GitHub answered "already exists" to a test call |
 
-A session with no activity is paused, and may later be reclaimed with everything not pushed.
+From Expo's and Sentry's documentation, not tried:
+
+- `eas build` and `eas submit` run in CI with a token and signing keys stored at Expo, and put a build in
+  TestFlight or on Google Play's internal track.
+- **iOS signing keys and the App Store Connect key are set up once, in an interactive terminal.** No way to do it only in
+  a browser was found.
+- Expo's Android guide says that `eas submit` can make an app's first release. An older tutorial of
+  Expo's says that the first one must be uploaded by hand.
+- Source maps are uploaded during the build at Expo, with a token stored there.
 
 ## Requirements
 
-### R1 The scripts work in the cloud
+### R1 A mobile platform
 
-1. In the cloud, every GitHub command the plugin's scripts run gets its answer from REST, in the shape
-   the script already expects. Elsewhere nothing changes
-   ([ADR 3](../docs/adr/0003-rest-in-one-place.md)). That includes scripts that start `gh` themselves.
-2. A command or field with no REST form fails with its name. It never returns a partial answer.
-3. Lists are read page by page up to the limit asked for. A failed page fails the call.
-4. A test lists every GitHub command in `scripts/` and fails if one has no cloud form.
-5. A PR's draft state has no public REST call. The cloud uses the session's own route for it. If that
-   route fails, `block-issue.mjs` still records the block, and `build-plan.mjs` asks the owner to press
-   "Ready for review" on that PR.
+1. `--platforms mobile` makes a product with one Expo app in `apps/mobile` (TypeScript, Expo Router) and
+   `packages/shared`. It starts, shows the product's title, and reports errors to Sentry once a DSN is set.
+2. `pnpm factory:check`, `pnpm build` and `ci` pass on a fresh render. App tests run on `jest-expo`,
+   and shared code keeps Vitest. The quality gate still runs only the tests that a change affects, and
+   the constraint check covers the app's tests too. The gate's memory of tests it gave up on reads Vitest only, so
+   it doesn't cover app tests: the gate is stricter there, not weaker.
+3. `new-repo.mjs` refuses `desktop`, `api` without `web`, and `mobile` together with `web` or `api`, by name, before it
+   creates anything. `web` and `web,api` work as today.
+4. The app's identifier (`com.example.name`) and its stores (`ios`, `android` or both) are chosen in the
+   interview, because an identifier can't change once a store has it. They are in the product's settings.
+5. `mobile` is an area wherever `web` is: plan, issues, labels, findings. A high-risk mobile issue gets the
+   accessibility reviewer, and the call estimates count it.
+6. The product's settings are committed, which today they aren't: `.gitignore` hides them. A product made before 0.12.0
+   may lack them on GitHub, and then everything works as it does today.
 
-### R2 The agents work in the cloud, and merging stays safe
+### R2 Checking a mobile app without a staging address
 
-1. Build's, Verify's and Define's instructions use `scripts/gh.mjs` for issues, PRs and runs, everywhere.
-   It accepts only the commands in interfaces.md, and none of them merges, releases, deletes, starts a
-   workflow or changes a PR's base.
-2. Build's PRs are merged by `scripts/merge-pr.mjs`, locally and in the cloud. It merges only into
-   `develop`, only a ready PR from the same repo that passes the constraint check, and only a commit
-   whose `ci` passed and which has no failed or unfinished check
-   ([ADR 4](../docs/adr/0004-merge-script.md)).
-3. It never merges into `main`, whatever its arguments. The guard doesn't change.
-4. A PR already merged into `develop` counts as success, so a retry is safe. A branch that can't be
-   deleted is reported, not a failure.
-5. Everything the two scripts publish has Railway addresses removed: titles, subjects, comments and
-   bodies, given as `--flag value`, `--flag=value`, a file or stdin.
+1. Every push to `develop` runs `mobile-preview.yml`: a release build for each chosen store's platform on
+   GitHub's own machines, installed on an Android emulator and an iOS simulator, where the `@smoke` flows
+   run. It uses no Expo build, no store account and no secret, and uploads no source maps.
+2. The run's log lists each flow: passed or failed, the screens it opened, the uncaught errors the app logged, and the
+   commit the app itself reports. Screenshots are kept as an artifact for the owner. No check depends on an artifact.
+3. `preview-mobile.mjs` waits for that run on `develop` HEAD and answers like `preview-web.mjs` does. A
+   build that failed, or a run that tested another commit, is not ready.
+4. For a mobile product, Verify asks this instead of staging. Its six checks stay, with two changed: end to
+   end reads the run's flows, and the browser sweep becomes a screen sweep: every key screen in the
+   spec has a flow that opened it, and no flow logged an uncaught error.
+5. A mobile product's Sentry check says whether Sentry is set up, and warns in the release PR that no test
+   error was sent.
+6. Build PRs can't change what Verify's evidence rests on: `mobile-preview.yml`, the script that reads its
+   results, and the app's file that reports its commit and errors. Flow files count as tests, so a removed flow or
+   assertion is a finding, as for any test.
+7. A web product's Verify is unchanged.
 
-### R3 The checks tell "missing" from "can't be read here"
+### R3 Releasing to testers
 
-1. `/factory:doctor` accepts a cloud session's GitHub access and finds account plugins.
-2. The setup checklists need the owner's computer. In the cloud, `/factory:setup` says so and changes
-   nothing. A feature on a released product doesn't run them: the product was set up for its first
-   release.
-3. The rulesets on `main` and `develop` can be read in the cloud, so Build still requires them. It
-   warns that the production environment's settings couldn't be read.
-4. The staging address comes from `STAGING_URL`, then the repo variable, which the cloud can't read. So
-   the owner sets `STAGING_URL` once in the cloud environment they use for the product. Without it,
-   the newest successful `staging` deployment on GitHub with a Railway app address is tried. Verify
-   uses an address only if its `/healthz` reports the commit, and otherwise stops with the setting as
-   its one fix. Build's agents get the address from the same command.
-5. If the environment's network blocks staging, Verify stops with one fix: which host to allow, and
-   where. It names the host only in the session, never on GitHub.
-6. When Sentry's settings can't be read, the live `staging-sentry` run decides. A product without that
-   workflow gets a warning in the release PR.
+1. Merging the release PR builds the merge commit at Expo for each chosen store and submits it to TestFlight or
+   Google Play's internal track. Only when every submission has finished successfully at Expo does it tag `v<version>` and publish
+   the GitHub Release. That means the stores took the upload. Apple can still reject or hold a build while it processes it, so the
+   release says to check that testers see it.
+2. Nothing goes to the public. The track is written by `release.yml` itself, which Claude can't edit, and not read from a
+   file that Build could change. No step submits for public review. The owner does that in each store.
+3. If a build or a submission fails, there is no tag and no release. An issue labelled `bug` says which store
+   got the build and which didn't, and links the builds. Running the workflow again is safe: it gives each build a higher number.
+   If Google refuses an app's first release because it wants a manual upload, the issue says so, with the build to upload and where.
+4. There is no automatic rollback, since a store can't take a build back. Testers keep the earlier
+   build, and the issue and the release PR say how to stop a bad one. The release PR never claims a rollback.
+5. Before any build, the run checks its settings, and that the `production` environment, which holds Expo's token, allows
+   only `main`. What's missing or wrong fails it, each with the step that fixes it.
+6. A release waits at Expo for as long as its queue takes, up to 5.5 hours. `release-watch.mjs` waits as long as it does now, then says
+   it's still running, and `/factory:resume` picks it up.
+7. The release PR says that merging sends builds to testers and what each store still needs from the owner. In an adopted
+   repo it lists every existing file the release changes, since merging also publishes those to whatever site `main` serves.
+8. The app's own settings answer Apple's export-compliance question, so a build isn't held for it.
 
-### R4 A cloud session can start, wait and carry on
+### R4 The guard covers mobile
 
-1. `/factory:doctor` in a cloud session without `factory`'s or `agent-skills`' plugin says to turn it on
-   in the claude.ai account and start a new session. The README has the same step.
-2. In a new cloud session, `/factory:resume` rebuilds the ledger from GitHub without questions, and
-   carries on from any stage below:
+1. Claude can't submit to a store by another tool: `npx testflight`, `eas workflow:run`, and `fastlane`'s
+   upload and release commands are blocked like `eas submit` is. A command that mentions them and can't be followed is
+   blocked too.
+2. Two more kinds of file count as secrets: `*.mobileprovision`, and Google keys named `*service-account*.json` or
+   `*service_account*.json`. (`.p8`, `.jks`, `.keystore` and `credentials.json` already do.) A mobile product's `.gitignore` has them all.
+3. Every existing guard case keeps its verdict.
+4. Build PRs can't change `.factory/product.json` or `eas.json`.
 
-   | GitHub shows | Stage | Resume runs |
-   | --- | --- | --- |
-   | a draft spec PR | `gate1`, not yet reached | `/factory:start --continue` |
-   | the spec PR ready for review | `gate1` | the wait for Gate 1 |
-   | it merged, but its issues are still `factory:planned` | `gate1`, merged | Gate 1's follow-up, then Build |
-   | the release PR merged, with no release published since | `gate2`, merged | Verify's release watch |
+### R5 Adding the factory to an existing repo
 
-3. At both gates in the cloud, the skill subscribes to the PR if the session has a tool for it, and
-   says that `/factory:resume` carries on if nothing happens after the merge.
-4. A PR event only wakes the session. What to act on always comes from `wait-pr.mjs`, which ignores
-   people without write access, so a stranger's comment is never followed.
-5. Build pushes each issue's branch and opens its PR before review, as today, so a reclaimed session
-   loses at most the issues being implemented.
+1. `/factory:start "<idea>"` in a git repo that isn't a product asks one question: convert this repo, or, on
+   the owner's computer only, make a new one. Then it interviews as today, with the existing code read
+   first, so that "this" in the request means it.
+2. `adopt-repo.mjs` adds the factory's files on `factory/adopt`. **No existing file is moved, deleted or
+   overwritten**, with these exceptions, which are merged and listed: `package.json`, `.gitignore`,
+   `.gitattributes`, `.prettierignore`. An existing `README.md` and `LICENSE` stay as they are. A script of the same name is
+   kept as `original:<name>`. One that is a bare `node --test` is limited to the existing tests, or it would pick up the factory's.
+3. It refuses, before it changes anything, and names each reason with what to do, when:
+   - the tree has uncommitted work, other than the intent file it was given;
+   - the repo has no commit yet, or its default branch isn't `main`;
+   - `develop` exists, or a `factory/adopt` that this script didn't make or whose PR is closed;
+   - it has `apps/` or `packages/`, or any other file would collide;
+   - its `package.json` isn't `"type": "module"` and it has `.js` files that would load differently;
+   - it has another package manager's lockfile, or a workflow that runs a script that would be renamed.
+4. The factory's checks skip existing code, which the product's settings list: whole folders only where the factory adds nothing,
+   and file by file elsewhere. Existing tests aren't run by `ci`; the PR says so.
+5. It opens one PR into `main`. The PR says what was added and merged, which scripts were renamed and that a host outside GitHub that runs
+   them must be told, which live site or workflows the repo has, and that changes to `main` then need a PR with a green `ci`.
+   `spec/INTENT.md` is in it, so that a new session needs nothing from the old one. **The owner merges it.** Claude never does.
+6. After the merge, a new session with `/factory:start --continue` makes `develop` from `main`, creates the
+   labels and the ledger, and goes on from step 4. It compares the merge commit with the commit before it, to check that existing files
+   were kept, and says if GitHub Pages failed to build it.
+7. In every state between those steps, `/factory:start`, `--continue`, `/factory:resume` and `/factory:status` say or do the right next thing
+   (the table in interfaces.md). The interview is never held twice.
+8. A repo with only a README can be adopted too. That is how a new product starts from the cloud.
+9. A later change to an existing file alone doesn't start a release. Removing existing code is the owner's own PR: the planner
+   leaves it out, because Build may not delete tests.
+10. When GitHub Pages builds the repo with Jekyll, the factory's own files are kept out of the site.
 
-### R5 Build may spend what the owner approved
+### R6 Starting in a cloud session
 
-**Fault:** the pilot's plan needed two runs of 160 calls and stopped after the first. Build and Verify
-used 401 calls against an estimate of about 274.
-
-1. The spec PR states the most agent calls Build may use for this plan: the estimate for Build times
-   1.5, rounded up, and at least 40. Merging it approves that number
-   ([ADR 5](../docs/adr/0005-approved-budget.md)). The PR shows the week's share for the estimate and
-   for this ceiling. The 30% cap applies to the estimate, as today.
-2. The number and the plan's issues are in a file the PR adds. They are read from the merge commit on
-   `main`, so nobody can change them afterwards.
-3. Build's limit for a run is the approved number less what this cycle's Build runs have used. Fix
-   loops count towards it.
-4. Each run is recorded on the spec PR in one comment, when it starts and when it ends, so a new
-   session knows. A run that never recorded its end is charged 1.5 times the estimate of the issues it finished, plus
-   the plain estimate of each it left with an open PR, and never more than its limit. An issue the next
-   run was given again wasn't finished. That is an approximation, and the report says so.
-5. Before starting, Build says how many calls it expects and may use, and whether it should finish.
-6. When what's left can't pay for the cheapest issue still to build, Build blocks with what's left and
-   the one command that allows more. It never raises the number itself.
-7. `--max-agent-calls <n>` sets one run's limit, and passes the budget check for that run. Only the
-   owner gives it. The run's use still counts.
-8. A product whose spec PR has no approved number keeps 160 a run. If the plan needs more, Build says
-   so before it starts.
-
-### R6 New features on a released product
-
-1. `/factory:start "<feature>"` in a product repo starts a new cycle when the last release PR's release
-   was published and nothing is in progress. Otherwise it says what's in progress and changes nothing.
-   Outside a product repo it starts a new product, as today.
-2. The interview asks only what the request and the repo leave open, at most 3 questions, and ends
-   with the owner's yes. If blocked issues are left from before, it lists them, because they would
-   stop Verify.
-3. Define works on `factory/spec-<slug>`, from `main`, and opens the spec PR as a draft with its first
-   commit. It writes `spec/features/<slug>.md` and updates the spec, constraints, interfaces and ADRs
-   only where the feature changes them. The doubt review, plan and budget are as for a new product. The
-   PR is marked ready for Gate 1.
-4. Merging the spec PR makes only its own issues ready. Other `factory:planned` issues stay parked
-   ([ADR 6](../docs/adr/0006-cycle-issues.md)). An issue that the owner, Verify or a change request
-   labels `factory:ready` is built, as today.
-5. A plan key used in an earlier cycle makes a new issue. The release PR lists every issue closed since the last release published before this cycle's Gate 1,
-   and marks the ones that belong to the feature.
-6. A new cycle clears both gates, so Verify can't mistake the old approval or release for this one. Its
-   ledger stage is `gate1`, never `define`, because the guard lets Claude edit a product's Claude
-   settings during `define`.
-7. Each Define step's result is committed on the branch, the doubt review and plan included, so it can
-   be continued in a new session or on another machine. A step counts as done only if this branch
-   changed its file.
-8. Closing the spec PR drops the feature, and the product is released again. Reopening it picks the
-   feature up again.
-9. `status` and `resume` on a released product say how to add a feature.
-10. Hotfixes and support tasks keep working while a cycle runs.
+1. In the cloud, step 0 uses `/factory:doctor`'s checks and goes on if they pass. On a computer nothing
+   changes.
+2. `new-repo.mjs` still needs a computer. In the cloud, Define says so and says how to go on: make a repo on
+   GitHub with "Add a README" ticked, start a session on it, and run the same command.
+3. Every setup step for a mobile product says how to do it in a browser, or that it needs a computer's terminal once. Only iOS signing is
+   known to need that. The interview says so before the owner chooses iOS.
+4. The protection can be set on GitHub's website: two ruleset files to import, then the `production` environment limited to `main`, then secret scanning
+   with push protection, each as its own step. `/factory:build` checks the
+   result as it does today, and still refuses an unprotected repo. The environment can't be read from the cloud, so R3.5 checks it.
+5. In the cloud, Define lists the steps it couldn't check in the spec PR, as today.
 
 ### R7 Shipping
 
-1. The version is 0.11.0. The README covers cloud use, budgets and features, and what existing
-   products need to do.
-2. No text still describes the old behaviour.
+1. The version is 0.12.0 and the guard's is raised. The README covers mobile products, existing repos and
+   the accounts they need.
+2. No text still says that the factory makes only web products, or that a product can't start in the cloud.
 
 ## Tech stack
 
-Plain Node.js 22 or later with `node:test`, no runtime dependencies. GitHub Actions runs CI on Linux
-and Windows.
+Plain Node.js 22 or later with `node:test`, no runtime dependencies. The mobile template: Expo SDK 58,
+React Native 0.88, Expo Router, `jest-expo`, `@sentry/react-native`, and Maestro for flows. Exact versions
+are pinned to what Expo's own `expo install --check` accepts.
 
 ## Commands
 
@@ -165,58 +168,53 @@ and Windows.
 ## Testing strategy
 
 - Each requirement gets a test that fails on today's code and passes after the change.
-- REST answers in tests are recorded from the real API, with names and addresses replaced.
-- Work that depends on a paused or reclaimed session is tested by rebuilding from GitHub alone.
-- For each GitHub command, one test compares the REST answer's shape with what `gh` returns.
+- `adopt-repo.mjs` is tested on real git repos made in a temporary folder, one shaped like
+  `pocket-music-player`: flat files, its own `package.json` and tests, no `develop`.
+- This repo's CI renders a mobile product, installs it, runs its `factory:check`, and runs the preview job
+  itself on an emulator and a simulator. That proves R1 and R2.1 without any other repo.
+- The release workflow runs in tests with a stand-in for `eas`, through every outcome in R3.
 - Existing tests change only where a requirement changes what they assert, and the commit says which.
-- The skill evals gain a feature start on a released product, and one at a stage that refuses it.
 
 ## Boundaries
 
-- **Always:** fail closed when a base branch, a commit or a check can't be read.
-- **Ask first:** any change to the guard, a gate or a repo's protection. None is planned.
-- **Never:** merge into `main`, print a secret or a Railway address on GitHub, or raise a budget
-  without the owner.
+- **Always:** keep existing files as they are; fail closed when a run or a commit can't be read.
+- **Ask first:** any change to the guard. **R4 is one, and only adds refusals. Merging this spec PR approves it.**
+- **Never:** merge into `main`, submit to a store outside `release.yml`, put a key or token where Claude can
+  read it.
 
 ## Success criteria
 
-1. In this cloud session, against `factory-sandbox`, `rebuild`, `status`, `build-plan` and
-   `verify-plan` read GitHub without an error about access.
-2. In this cloud session, on one small docs PR in `factory-sandbox`: it can be made a draft and ready
-   again; `merge-pr.mjs` refuses it while its base is `main`, then merges it into `develop`. **Merging
-   this spec PR approves that one test merge.**
-3. `merge-pr.mjs` refuses, in tests, a wrong base, a fork, a draft, a moved head, a missing, failed or
-   unfinished check, and anything it can't read. An already merged PR gives exit 0.
-4. A plan estimated at 240 Build calls gets a limit of 360. After a run that used 200, the next gets
-   160. A run cut off early, followed by one that builds everything, isn't charged for what the second
-   built. A run started with an empty ledger never reuses an earlier run's id.
-5. With two parked issues and a new plan of three, merging the spec PR readies exactly three.
-6. A product rebuilt from GitHub alone gives the right stage and next command in each row of R4.2, and
-   during a feature's Build and Verify, without the last cycle's gates.
-7. An outsider's comment at either gate wakes nothing and changes nothing.
-8. Local runs make the same `gh` calls as before, except where agents now use the two scripts and Build
-   records its runs.
-9. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and
-   Windows where they run today.
+1. A fresh mobile render passes `factory:check`, and its preview job passes on both platforms, in this
+   repo's CI.
+2. A flow that fails, an app that crashes at start, and a run for an older commit each make
+   `preview-mobile.mjs` answer "not ready", in tests.
+3. In a local copy of `pocket-music-player`, adopting changes no existing file but the merged four, all its own tests pass through
+   `original:test`, and `factory:check` passes. Nothing is pushed to the real repo.
+4. Each refusal in R5.3 leaves the repo exactly as it was.
+5. In each state of the adoption table, a new session with nothing but GitHub gives the right next step, in tests.
+6. With one store refusing, there is no tag and no release, and the issue names the store.
+7. A web product renders byte for byte as before, except: `.gitignore` (the committed settings and protection files), the two
+   protection files, `labels.json` (`area:mobile`) and `eslint.config.mjs` (it skips existing code).
+8. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and Windows
+   where they run today.
 
-**Not proved before release:** a whole feature built from a new cloud session. Account plugins come from
-`main`, so it can only be tried after Gate 2. This session has the Workflow tool, a browser and the
-quality checks' tools, but whether an account plugin's agents and workflows load, and whether the
-owner's environment can reach staging, is unknown until then. It is the first thing to do afterwards.
+**Not proved before release:** a real Expo build and a real store submission. They need the owner's Expo,
+Apple and Google accounts, and nothing in this repo may hold their keys. Also not proved: a whole Define in a new
+cloud session, since account plugins come from `main`. The first mobile product tries both.
 
 ## How the pipeline applies to this repo
 
-As in cycle 1: this repo has no ledger, `develop` or staging. Work happens on
-`claude/optimistic-turing-2nwyop`, one commit per issue, each reviewed before the next. `npm test`,
-lint and typecheck stand in for `factory:check`, and CI plus the criteria above for Verify. One PR into
-`main` is Gate 2.
+As in cycles 1 and 2: this repo has no ledger, `develop` or staging. Work happens on
+`claude/peaceful-franklin-d7nv2t`, one commit per issue, each reviewed before the next. `npm test`, lint and
+typecheck stand in for `factory:check`, and CI plus the criteria above for Verify. One PR into `main` is
+Gate 2.
 
 ## Out of scope (deferred)
 
-- **Setup:** checked tokens, filled-in commands, Operate's scheduled tasks.
-- **Design step** in Define.
-- **Verify's late and repeated findings.**
-- **Creating a new product from the cloud.** It needs the Railway and Sentry setup, on a computer.
-- **Two features at once.** One cycle runs at a time.
-- **Setup checks in the cloud.** Most need the owner's computer.
-- **Calibrating the per-issue estimates.** One pilot is too little; the 1.5 covers what it showed.
+- **Public store release**, store listings and screenshots.
+- **Updates without a store build** (EAS Update).
+- **A web or API app beside a mobile one**, and adding a platform to a live product.
+- **Desktop.**
+- **Operate's hotfixes for mobile** beyond what works unchanged: its draft PR into `main` ships to testers.
+- **Moving or removing existing code.** That is for the product's own plan.
+- **Repos whose default branch isn't `main`.**
