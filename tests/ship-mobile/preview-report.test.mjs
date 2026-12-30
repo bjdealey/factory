@@ -66,6 +66,8 @@ function phone({
         out: `PID\tStatus\tLabel\n${pid}\t0\tUIKitApplication:${APP}[ab12][rb]\n`,
       };
     }
+    if (line.includes('dumpsys window'))
+      return { ok: true, out: '  mCurrentFocus=Window{1 u0 Not Responding}\n  mFocusedApp=null\n' };
     if (line.includes('-b crash -d')) return { ok: true, out: crash };
     if (line.includes('Unhandled JS Exception')) return { ok: true, out: crash };
     if (command === 'find') return { ok: true, out: reports };
@@ -243,6 +245,20 @@ describe('runFlows', () => {
       assert.ok(r.flows.every((f) => !f.ok));
     });
   }
+
+  it("hides Android's own error dialogs first, and says what was on the screen after a failure", async () => {
+    const device = phone({ fails: ['home'] });
+    /** @type {string[]} */
+    const notes = [];
+    const files = new Map([['home.yaml', flow('home')]]);
+    const note = (/** @type {string} */ text) => void notes.push(text);
+    await runFlows({ platform: 'android', appId: APP, exec: device.exec, files, note, settle: 0 });
+    assert.equal(device.calls[0], 'adb shell settings put global hide_error_dialogs 1');
+    assert.equal(
+      notes.at(-1),
+      'On the screen when home failed: mCurrentFocus=Window{1 u0 Not Responding} mFocusedApp=null',
+    );
+  });
 
   it('has a problem when a tag is misspelt, though another flow runs', async () => {
     const files = { 'home.yaml': flow('home'), 'play.yaml': 'tags: [smoke.off]\n---\n' };

@@ -158,6 +158,15 @@ export function device(platform, appId, exec) {
   if (platform === 'android') {
     const crashedApp = new RegExp(`${appId.replaceAll('.', '\\.')}(?![\\w.])`);
     return {
+      // A slow emulator's own apps stop responding, and Android says so in a dialog over this one.
+      // An app that crashes or hangs is still found: by its log, and by the flow.
+      prepare: () =>
+        void exec('adb', ['shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1']),
+      // Names of windows and packages only.
+      front: () =>
+        exec('adb', ['shell', 'dumpsys window | grep -E "mCurrentFocus|mFocusedApp"'])
+          .out.trim()
+          .replace(/\s+/g, ' '),
       clear: () => exec('adb', ['logcat', '-b', 'main,crash', '-c']),
       log: () => exec('adb', ['logcat', '-d', '-v', 'raw', '-s', 'ReactNativeJS:V']),
       running: () => exec('adb', ['shell', 'pidof', appId]).out.trim() !== '',
@@ -178,6 +187,8 @@ export function device(platform, appId, exec) {
     return inSimulator('log', 'show', ...args);
   };
   return {
+    prepare: () => {},
+    front: () => '',
     clear: () => {
       since = Math.floor(Date.now() / 1000);
       // "info" is otherwise kept only in memory, and on a slow machine may be gone by the end. If
@@ -228,6 +239,7 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
   /** @type {Set<string>} */
   const shas = new Set();
   const app = device(platform, appId, exec);
+  app.prepare();
   for (const [file, text] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const { screens, smoke, problems: wrong } = readFlow(text);
     if (!smoke) {
@@ -246,7 +258,11 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
       [`--platform=${platform}`, 'test', `--test-output-dir=preview/${name}`, `${FLOWS}/${file}`],
       true,
     );
-    if (!ran.ok) wrong.push('the flow failed');
+    if (!ran.ok) {
+      wrong.push('the flow failed');
+      const front = app.front();
+      if (front) note(`On the screen when ${name} failed: ${front}`);
+    }
     // The log and a crash report are written a moment after the app does something.
     await sleep(settle);
     if (!app.running()) wrong.push('the app was not running at the end');
