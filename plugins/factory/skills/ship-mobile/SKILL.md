@@ -79,6 +79,17 @@ Only the user can, in the store:
 
 Don't count on either to take the build off phones that have it. The way back is a newer version with the fix, which Operate or the next cycle brings.
 
+## Setting it up
+
+The steps are a checklist, for the stores the product has. In a cloud session it checks none, and says how to do
+each in a browser:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner/name> --platforms mobile --stores <ios,android>
+```
+
+Only signing for iOS needs a computer's terminal, once. Keys and tokens are the user's to enter, never yours.
+
 ## What is where
 
 - `.factory/product.json`, under `mobile`: the identifier, the stores, `expoProject` and `ascApp`. None is secret.

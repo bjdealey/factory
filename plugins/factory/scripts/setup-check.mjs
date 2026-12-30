@@ -12,6 +12,7 @@ import {
   allSteps,
   checkStep,
   defaultExec,
+  formatForBrowser,
   formatResults,
   selectSteps,
 } from './lib/checklist.mjs';
@@ -19,10 +20,11 @@ import { usesRest } from './lib/gh-rest.mjs';
 import { PLUGIN_ROOT } from './lib/plugin.mjs';
 
 const USAGE = `usage: node setup-check.mjs [--platforms web,api] [--json]
-       node setup-check.mjs --product <owner/name> [--platforms web,api] [--json]
+       node setup-check.mjs --product <owner/name> [--platforms web,api] [--stores ios,android] [--json]
        node setup-check.mjs --confirm <step-id> [--product <owner/name>]
   (a product step's confirmation counts for that product only, so it needs --product)
-It needs your own computer: in a cloud session it says so and checks nothing.
+It needs your own computer. In a cloud session it checks nothing: with --product it lists the steps
+  and how to do each in a browser, and otherwise it says that it needs a computer.
 exit codes: 0 all done, 1 something to do, 2 bad usage`;
 
 /** Where confirmations live: FACTORY_HOME (tests) or ~/.factory. */
@@ -59,6 +61,7 @@ function main(argv) {
       options: {
         product: { type: 'string' },
         platforms: { type: 'string' },
+        stores: { type: 'string' },
         confirm: { type: 'string' },
         json: { type: 'boolean' },
       },
@@ -67,7 +70,9 @@ function main(argv) {
     process.stderr.write(`${err instanceof Error ? err.message : err}\n${USAGE}\n`);
     return 2;
   }
-  if (usesRest(process.env)) {
+  const cloud = usesRest(process.env);
+  // Only a product's list is of use there: its steps are done on the web, or once on a computer.
+  if (cloud && (values.product === undefined || values.confirm)) {
     const detail =
       "This checklist needs your own computer: it checks the tools and sign-ins there, which a cloud session doesn't have. Nothing was checked or changed. Run it in Claude Code on your computer.";
     process.stdout.write(
@@ -107,16 +112,30 @@ function main(argv) {
     return 0;
   }
 
-  const platforms = values.platforms ? values.platforms.split(',').map((p) => p.trim()) : undefined;
+  const list = (/** @type {string | undefined} */ text) =>
+    text ? text.split(',').map((p) => p.trim()) : undefined;
+  const platforms = list(values.platforms);
+  const stores = list(values.stores);
   const selected = selectSteps(steps, {
     scope: product ? 'product' : 'machine',
     ...(platforms ? { platforms } : {}),
+    ...(stores ? { stores } : {}),
     values: {
       repo: product ?? '',
       name: product?.split('/')[1] ?? '',
       pluginRoot: PLUGIN_ROOT.replace(/\\/g, '/').replace(/\/$/, ''),
     },
   });
+  if (cloud) {
+    const detail =
+      "None of these steps was checked, and nothing was changed: a cloud session can't see your accounts or a repo's secrets. Do each one that isn't done yet.";
+    process.stdout.write(
+      values.json
+        ? `${JSON.stringify({ done: false, cloud: true, detail, steps: selected.map((s) => ({ id: s.id, who: s.who, state: 'unchecked', note: null })) }, null, 2)}\n`
+        : `Setup for ${product}\n${detail}\n\n${formatForBrowser(selected)}\n`,
+    );
+    return 1;
+  }
   const exec = defaultExec();
   const state = readState();
   // Only this product's confirmations (or only machine ones), under their plain step ids.

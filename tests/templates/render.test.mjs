@@ -99,7 +99,12 @@ describe("a web product, against 0.11.3's", () => {
     };
     /** @type {Record<string, string>} */
     const now = {};
+    const added = ['factory-main.json', 'factory-develop.json'].map(
+      (f) => `.factory/protection/${f}`,
+    );
+    for (const file of added) assert.ok(plan.has(file), file);
     for (const [file, contents] of plan) {
+      if (added.includes(file)) continue;
       let old = contents;
       for (const line of gained[file] ?? []) {
         assert.equal(String(old).split(`${line}\n`).length, 2, `${file} has it once: ${line}`);

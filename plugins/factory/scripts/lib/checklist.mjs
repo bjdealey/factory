@@ -32,6 +32,8 @@ import { renderText } from './templates.mjs';
  * @property {string} do
  * @property {string} [command]
  * @property {string} [link]
+ * @property {string} [browser] what to do with only a browser, in place of `do`
+ * @property {string[]} [stores]
  * @property {boolean} [optional]
  * @property {Verify} [verify]
  */
@@ -77,13 +79,14 @@ export function allSteps(root = PLUGIN_ROOT) {
 /**
  * The steps for one scope and set of platforms, with `{{placeholders}}` filled.
  * @param {Step[]} steps
- * @param {{ scope: 'machine' | 'product', platforms?: string[], values?: Record<string, string> }} filter
+ * @param {{ scope: 'machine' | 'product', platforms?: string[], stores?: string[], values?: Record<string, string> }} filter
  * @returns {Step[]}
  */
-export function selectSteps(steps, { scope, platforms, values = {} }) {
+export function selectSteps(steps, { scope, platforms, stores, values = {} }) {
   return steps
     .filter((s) => s.scope === scope)
     .filter((s) => !s.platforms || !platforms || s.platforms.some((p) => platforms.includes(p)))
+    .filter((s) => !s.stores || !stores || s.stores.some((p) => stores.includes(p)))
     .map((s) => fill(s, values));
 }
 
@@ -98,6 +101,7 @@ function fill(step, values) {
   const out = { ...step, do: renderText(step.do, values, at) };
   if (step.command) out.command = renderText(step.command, values, at);
   if (step.link) out.link = renderText(step.link, values, at);
+  if (step.browser) out.browser = renderText(step.browser, values, at);
   if (step.verify) {
     out.verify = { ...step.verify, run: step.verify.run.map((a) => renderText(a, values, at)) };
     const pending = step.verify.pendingIf;
@@ -313,6 +317,23 @@ export function formatResults(results, { product, pluginRoot } = {}) {
           step.scope === 'product' && product ? ` --product ${product}` : ''
         }`,
       );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * The steps for someone who has only a browser, with nothing checked: a cloud session has neither
+ * the tools nor the sign-ins for that.
+ * @param {Step[]} steps
+ */
+export function formatForBrowser(steps) {
+  const lines = [];
+  for (const step of steps) {
+    lines.push(`▫️ ${step.id}${step.optional ? ' (optional)' : ''}`);
+    lines.push(`   ${step.who === 'claude' ? 'Claude: ' : ''}${step.browser ?? step.do}`);
+    if (step.command && !step.browser && step.who === 'you')
+      lines.push(`   needs a computer's terminal, once: ${step.command}`);
+    if (step.link) lines.push(`   see: ${step.link}`);
   }
   return lines.join('\n');
 }

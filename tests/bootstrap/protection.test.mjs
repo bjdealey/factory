@@ -2,6 +2,7 @@
 // T26: protect-repo against a simulated GitHub (create, already correct, wrong settings fixed).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { probe } from '../../plugins/factory/scripts/build-plan.mjs';
@@ -16,6 +17,10 @@ import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 after(removeClouds);
 
 const REPO = 'o/r';
+const FILES = new URL(
+  '../../plugins/factory/templates/common/.factory/protection/',
+  import.meta.url,
+);
 const CLI = fileURLToPath(
   new URL('../../plugins/factory/scripts/protect-repo.mjs', import.meta.url),
 );
@@ -285,6 +290,30 @@ describe('protect-repo CLI', () => {
       assert.deepEqual(out.seen.warnings, [
         "environment production (main only) — couldn't be read from a cloud session",
       ]);
+    }
+  });
+
+  it('passes when the owner has imported the two files that a product has', () => {
+    const files = RULESETS.map((want) => {
+      const text = readFileSync(new URL(`${want.name}.json`, FILES), 'utf8');
+      assert.deepEqual(JSON.parse(text), want, want.name);
+      return JSON.parse(text);
+    });
+    assert.deepEqual(readdirSync(FILES).sort(), RULESETS.map((r) => `${r.name}.json`).sort());
+    // As GitHub keeps them: with an id, and with fields of its own.
+    const [main, develop] = files.map((r, i) => ({ ...r, id: i + 1, source_type: 'Repository' }));
+    const imported = {
+      '/rulesets': [main, develop].map(({ id, name }) => ({ id, name })),
+      ...{ '/rulesets/1': main, '/rulesets/2': develop },
+    };
+    assert.equal(check(imported).status, 0);
+    // With only one of them, Build still refuses.
+    for (const kept of [main, develop]) {
+      const { status, seen } = check({
+        ...imported,
+        '/rulesets': [{ id: kept.id, name: kept.name }],
+      });
+      assert.deepEqual([status, seen.ok], [1, false], kept.name);
     }
   });
 

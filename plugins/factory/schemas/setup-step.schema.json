@@ -24,6 +24,18 @@
         "do": { "type": "string", "minLength": 1 },
         "command": { "type": "string", "minLength": 1 },
         "link": { "type": "string", "pattern": "^https://" },
+        "browser": {
+          "description": "What to do with only a browser, shown in place of `do` in a cloud session. A step for the owner with a `command` and without this needs a computer's terminal.",
+          "type": "string",
+          "minLength": 1
+        },
+        "stores": {
+          "description": "The app stores that a mobile step is for. Without it, every store.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["ios", "android"] }
+        },
         "optional": { "type": "boolean" },
         "verify": { "$ref": "#/$defs/verify" }
       }
