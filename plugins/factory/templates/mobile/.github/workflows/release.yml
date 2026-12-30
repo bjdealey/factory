@@ -354,6 +354,7 @@ jobs:
         if: steps.setup.outputs.released != 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SHA: ${{ github.sha }}
           STORES: ${{ steps.setup.outputs.stores }}
           POLL_SECONDS: '60'
           WAIT_MINUTES: '330'
@@ -362,7 +363,8 @@ jobs:
           const { spawn } = require('node:child_process');
           const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
           const { join } = require('node:path');
-          const { GITHUB_OUTPUT, POLL_SECONDS, RUNNER_TEMP, STORES, WAIT_MINUTES } = process.env;
+          const { GITHUB_OUTPUT, POLL_SECONDS, RUNNER_TEMP, SHA, STORES, VERSION, WAIT_MINUTES } =
+            process.env;
           const CLI = join(RUNNER_TEMP, 'eas', 'node_modules', 'eas-cli', 'bin', 'run');
           const deadline = Date.now() + Number(WAIT_MINUTES) * 60_000;
           const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
@@ -476,9 +478,73 @@ jobs:
             process.exitCode = 1;
           }
 
+          /** On each build that this workflow starts, so that a later try of the same release finds it. */
+          const MESSAGE = `Factory release v${VERSION} from ${SHA}`;
+          const over = (item) => ['FINISHED', 'ERRORED', 'CANCELED'].includes(item.status);
+          /** The ids of builds that an earlier try has already sent on their way. */
+          const sending = new Set();
+
+          /** What a submission came to. */
+          function judge(result, submission) {
+            const track = submission.androidConfig?.track;
+            const done = submission.status === 'FINISHED';
+            note(result, {
+              state: done ? 'submitted' : 'submit-failed',
+              submission: page('submissions', submission),
+              ...(!done && { problem: reason(submission) }),
+              ...(done && track && !/^internal$/i.test(track) && {
+                state: 'wrong-track',
+                problem: `Expo says that it went to the track ${track}`,
+              }),
+            });
+          }
+
+          /**
+           * Takes over what an earlier try of this release did for a store: a build that the store took, one on
+           * its way there, or one that was never sent. A build that the store refused isn't sent again: its
+           * number may be used up. Gives what Expo said when it couldn't be read, or null.
+           */
+          async function takeOver(result) {
+            const list = (command, ...more) =>
+              eas(command, '--platform', result.store, '--limit', '50', ...more, '--json', '--non-interactive');
+            let said;
+            for (let tries = 0; tries < 5; tries += 1) {
+              if (tries) await sleep();
+              const builds = await list('build:list', '--build-profile', 'production');
+              const mine = Array.isArray(builds.json) ? builds.json.filter((b) => b.message === MESSAGE) : [];
+              const sent = mine.length ? await list('submit:list') : { ok: true, json: [] };
+              if (![builds, sent].every(({ ok, json }) => ok && Array.isArray(json))) {
+                said = (builds.ok ? sent : builds).said;
+                continue;
+              }
+              const ours = mine.map((b) => ({
+                ...b,
+                sent: sent.json.filter((s) => s.submittedBuild?.id === b.id),
+              }));
+              const known = (b) => ({ id: b.id, build: page('builds', b) });
+              const took = ours.find((b) => b.sent.some((s) => s.status === 'FINISHED'));
+              const going = ours.find((b) => b.sent.some((s) => !over(s)));
+              const unsent = ours.find(
+                (b) =>
+                  !b.sent.length &&
+                  !['ERRORED', 'CANCELED', 'PENDING_CANCEL'].includes(b.status) &&
+                  !(Date.parse(b.expirationDate) < Date.now()),
+              );
+              if (took) {
+                Object.assign(result, { ...known(took), number: took.appBuildVersion });
+                judge(result, took.sent.find((s) => s.status === 'FINISHED'));
+              } else if (going || unsent) {
+                if (going) sending.add(going.id);
+                note(result, { state: 'building', ...known(going ?? unsent) });
+              }
+              return null;
+            }
+            return said;
+          }
+
           async function start(result) {
             const { ok, json, said } = await eas(
-              'build', '--platform', result.store, '--profile', 'production',
+              'build', '--platform', result.store, '--profile', 'production', '--message', MESSAGE,
               '--non-interactive', '--no-wait', '--json',
             );
             const build = Array.isArray(json) ? json[0] : null;
@@ -500,11 +566,17 @@ jobs:
 
           async function submit(result) {
             const { store, id } = result;
-            note(result, { state: 'submitting' });
-            const sent = await eas(
-              'submit', '--platform', store, '--id', id, '--profile', 'testers',
-              '--non-interactive', '--no-wait',
-            );
+            const sent = { ok: true };
+            if (!sending.has(id)) {
+              note(result, { state: 'submitting' });
+              Object.assign(
+                sent,
+                await eas(
+                  'submit', '--platform', store, '--id', id, '--profile', 'testers',
+                  '--non-interactive', '--no-wait',
+                ),
+              );
+            }
             /** The build's submissions, newest first. Null when Expo couldn't be read. */
             const mine = async () => {
               const { ok, json } = await eas('submit:list', '--platform', store, '--limit', '20', '--json');
@@ -527,7 +599,6 @@ jobs:
             }
             // The CLI repeats a request whose answer got lost, so one build can have two submissions, and
             // the store refuses the second. The store has the build if it took either.
-            const over = (s) => ['FINISHED', 'ERRORED', 'CANCELED'].includes(s.status);
             const submission = await finished(async () => {
               const all = (await mine()) ?? [];
               return all.find((s) => s.status === 'FINISHED') ?? all.find((s) => !over(s)) ?? all[0];
@@ -536,17 +607,7 @@ jobs:
               note(result, { state: 'submit-unknown', problem: 'the wait for the store ended first' });
               return;
             }
-            const track = submission.androidConfig?.track;
-            const done = submission.status === 'FINISHED';
-            note(result, {
-              state: done ? 'submitted' : 'submit-failed',
-              submission: page('submissions', submission),
-              ...(!done && { problem: reason(submission) }),
-              ...(done && track && !/^internal$/i.test(track) && {
-                state: 'wrong-track',
-                problem: `Expo says that it went to the track ${track}`,
-              }),
-            });
+            judge(result, submission);
           }
 
           (async () => {
@@ -566,9 +627,22 @@ jobs:
               );
               return;
             }
-            for (const result of results) await start(result);
+            for (const result of results) {
+              const said = await takeOver(result);
+              if (said === null) continue;
+              refuse(`Expo can't say what an earlier try of this release did (${said}), so nothing new was started. Run this again.`);
+              return;
+            }
+            // Each build counts against the account's limit, so one that can't start is the last to try.
+            for (const result of results) {
+              if (result.state !== 'waiting') continue;
+              if (results.some((r) => r.state === 'build-failed'))
+                note(result, { problem: "not started, because another store's build failed" });
+              else await start(result);
+            }
             await Promise.all(results.map(waitForBuild));
-            if (results.every((r) => r.state === 'built')) await Promise.all(results.map(submit));
+            if (results.every((r) => ['built', 'submitted'].includes(r.state)))
+              await Promise.all(results.filter((r) => r.state === 'built').map(submit));
             for (const { store, state, problem } of results) {
               if (state === 'submitted') continue;
               console.log(`::error title=Not released::${store}: ${state}${problem ? `: ${problem}` : ''}`);
@@ -708,9 +782,9 @@ jobs:
               submitting: `❔ ${name} may have ${it}: this run stopped while sending it. Look at it at Expo.`,
               built: `❌ ${name} didn't get ${it}. It was built, but not sent, because another store's build failed.`,
               'build-failed': `❌ ${name} didn't get a build: ${link('build', build)} failed${why}`,
-              'build-unknown': `❌ ${name} didn't get ${it}: ${why.slice(2)}. Nothing sends it when it's done.`,
+              'build-unknown': `❌ ${name} didn't get ${it}: ${why.slice(2)}. Running this again sends it once it's done.`,
             };
-            return said[state] ?? `❌ ${name} didn't get a build.`;
+            return said[state] ?? `❌ ${name} didn't get a build${why && `: it was ${problem}`}.`;
           }
 
           /** What a person has to do in Google Play before Expo can send anything there. */
@@ -733,7 +807,7 @@ jobs:
           const [title, status] = lost
             ? [
                 `Nobody knows whether release ${tag} reached testers`,
-                `The run stopped without saying what it had sent. Look at the app's builds and submissions at expo.dev before you try again.`,
+                `The run stopped without saying what it had sent. The app's builds and submissions at expo.dev show it. Running it again looks there first.`,
               ]
             : all
             ? [
@@ -764,7 +838,7 @@ jobs:
                   '## What to do',
                   '',
                   ...(first ? [`1. ${first}`] : []),
-                  `${first ? 2 : 1}. If the cause is a setting at GitHub, Expo or a store, or one of them was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: each build gets a higher number, and ${tag} is published only when every store took it.`,
+                  `${first ? 2 : 1}. If the cause is a setting at GitHub, Expo or a store, or one of them was down, put it right. Then open the run above and choose "Re-run failed jobs". That is safe at any point: what a store already took isn't sent again, a build that wasn't sent yet is used, and only what failed is built anew. ${tag} is published only when every store took it.`,
                   `${first ? 3 : 2}. If the cause is in the repo's files, the app's or .factory/product.json, fix it in a new version: this run keeps the old files.`,
                 ]),
             ...(some || all || lost
