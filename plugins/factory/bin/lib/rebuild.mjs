@@ -65,11 +65,14 @@ export function fetchGitHubState(gh, approvalOf) {
   /** @type {GhPr[]} */
   const releasePrs = prs('factory:release');
   const spec = latest(specPrs);
-  // Which issues the spec PR approved matters only until Build has them all.
-  const planned = issues.some((issue) => toIssue(issue, null).state === 'planned');
+  // Which issues the spec PR approved matters only until Build has them all. With none planned and
+  // none under way, it may have merged before its issues were made.
+  const states = issues.map((issue) => toIssue(issue, null).state);
+  const undecided =
+    states.includes('planned') || !states.some((s) => ['ready', 'in-progress'].includes(s));
   /** @type {GitHubState['approved']} */
   let approved = null;
-  if (spec?.state === 'MERGED' && planned && !releaseOf(spec, releasePrs)) {
+  if (spec?.state === 'MERGED' && undecided && !releaseOf(spec, releasePrs)) {
     try {
       approved = approvalOf(spec.number, repo.nameWithOwner)?.issues ?? null;
     } catch (err) {
@@ -163,13 +166,13 @@ export function rebuildLedger(github, previous, { platforms, now }) {
 
 /**
  * Whether a block on a failed release is over. From gate2, being released says so: a release has
- * been published since the release PR merged. A ledger from before 0.11.0 blocks at released.
+ * been published since the release PR merged. A support block, set at operate, stays.
  * @param {NonNullable<Ledger['blocked']>} blocked @param {Stage} stage @param {GhRelease[]} releases
  */
 const putRight = (blocked, stage, releases) =>
   ['released', 'operate'].includes(stage) &&
   (blocked.resumeStage === 'gate2' ||
-    (blocked.resumeStage === 'released' && publishedSince(releases, blocked.since)));
+    (blocked.resumeStage !== 'operate' && publishedSince(releases, blocked.since)));
 
 /** @param {GhRelease[]} releases @param {string | null} since */
 const publishedSince = (releases, since) =>
@@ -193,11 +196,17 @@ function deriveStage(spec, release, issues, { built, approved, releases }) {
   if (spec.state === 'OPEN') return 'gate1';
   if (release) return publishedSince(releases, release.mergedAt) ? 'released' : 'gate2';
   const planned = issues.filter((issue) => issue.state === 'planned');
+  // On a product that was out already, the issues from before are done, and Gate 1's follow-up says
+  // that a spec PR without an approval file needs another one.
+  const wasOut = releases.some(
+    (r) => r.publishedAt && spec.mergedAt && r.publishedAt < spec.mergedAt,
+  );
   const toReady =
     approved === 'unusable' ||
     (approved
       ? planned.some((issue) => approved.includes(issue.number))
-      : planned.length > 0 && planned.length === issues.length);
+      : planned.length > 0 &&
+        issues.every((issue) => issue.state === 'planned' || (wasOut && issue.state === 'done')));
   if (toReady && !built) return 'gate1';
   const unfinished = issues.some((issue) =>
     ['ready', 'in-progress', 'blocked'].includes(issue.state),

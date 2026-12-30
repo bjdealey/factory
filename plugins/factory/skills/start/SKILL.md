@@ -26,15 +26,24 @@ Each spec PR is one cycle, with a slug and a branch of its own. Below, `<slug>` 
 for them: `v1` and `factory/spec` for a new product, `<slug>` and `factory/spec-<slug>` for a feature. What a new session needs to carry on is
 committed in `spec/cycles/<slug>/`: `doubt.json`, `plan.json` and `approval.json`.
 
-For `--continue` and `--wait`, the open spec PR's branch gives both:
+For `--continue` and `--wait`, first bring the ledger in line with GitHub: a new clone has none, and one from
+before can name an earlier cycle's PRs.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+```
+
+If it says that this doesn't look like a factory product yet, and `git ls-remote --heads origin factory/spec`
+prints a branch, it's a new product with no spec PR yet: run it again with `--new`. If it fails otherwise, pass on
+its message and stop. Then the open spec PR's branch gives the slug and the branch:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
 ```
 
-For a feature, read [feature.md](references/feature.md) too. If no spec PR is open, run
-`ledger.mjs rebuild` and read its stage. `define` is a new product that has no spec PR yet. `gate1` is one that
-merged: go to step 12, or, if its approval file is what's missing, to the end of feature.md. At any other stage
+For a feature, read [feature.md](references/feature.md) too. If no spec PR is open, go by the stage the
+rebuild printed. `define` is a new product that has no spec PR yet. `gate1` is a spec PR that merged: do what
+step 12's `merged` row says. At any other stage
 Define isn't what's next: say so, and that `/factory:resume` carries on (or, when released, that
 `/factory:start "<feature>"` adds a feature). Then stop.
 
@@ -56,8 +65,9 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
   and run `/factory:start --continue` there, and stop. Never carry on unguarded.
 - **Paths:** after step 3 every file lives in the product repo, on `<branch>`.
 - **Commit and push after each step**, before the next begins (`spec: <step>`): a session that finds
-  only the branch can then carry on. First run `pnpm exec prettier --write spec docs tasks CONSTRAINTS.md`,
+  only the branch can then carry on. First run `pnpm exec prettier --write --no-error-on-unmatched-pattern spec docs tasks CONSTRAINTS.md`,
   which the product's checks need (after `pnpm install --frozen-lockfile`, if `node_modules` is missing).
+  Push with `git push -u origin <branch>`.
 - **Ledger:** change it only through `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs"`.
 - **GitHub:** for issues and PRs use `node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs"`, which takes `gh`'s
   arguments: plain `gh` fails in a cloud session.
@@ -242,7 +252,7 @@ When the wait exits, read its JSON and act on `event`:
 
 | `event` | What you do |
 | --- | --- |
-| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
+| `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/bin/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
 | `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |

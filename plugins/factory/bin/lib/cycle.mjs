@@ -17,7 +17,13 @@ const MAX_FILES = 3000;
 /** @typedef {{ cycle: string, issues: number[], buildBudget: number }} Approval */
 
 /** The approval file can't be used. It's never replaced by a default. */
-export class ApprovalError extends Error {}
+export class ApprovalError extends Error {
+  /** @param {string} message @param {{ missing?: boolean }} [options] missing: there is no file */
+  constructor(message, { missing = false } = {}) {
+    super(message);
+    this.missing = missing;
+  }
+}
 
 /** @param {string} slug */
 export const isSlug = (slug) => slug.length <= 50 && SLUG.test(slug);
@@ -90,6 +96,7 @@ export function readApproval(pr, repo, options = {}) {
     ) {
       throw new ApprovalError(
         `PR #${pr} adds no approval file (${CYCLES}/<slug>/approval.json), so it approves nothing`,
+        { missing: true },
       );
     }
     return null;

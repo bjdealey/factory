@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readApproval } from './lib/cycle.mjs';
+import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 
 const USAGE = `usage: node gate1-passed.mjs [--repo <owner/name>]
@@ -120,6 +120,7 @@ function main(argv) {
       printJson({
         ok: false,
         pr,
+        noApproval: true,
         error: `spec PR #${pr} has no approval file, so it doesn't say which issues to build, and this product has had a release. Run /factory:start --continue, which opens a spec PR with one`,
       });
       return 1;
@@ -160,7 +161,11 @@ function main(argv) {
     printJson({ ok: true, pr, ready, ...(notReady.length ? { notReady } : {}) });
     return 0;
   } catch (err) {
-    printJson({ ok: false, pr, error: /** @type {Error} */ (err).message });
+    const noApproval = err instanceof ApprovalError && err.missing;
+    printJson({
+      ...{ ok: false, pr, ...(noApproval ? { noApproval } : {}) },
+      error: /** @type {Error} */ (err).message,
+    });
     return err instanceof GitHubUnavailableError ? 4 : 1;
   }
 }

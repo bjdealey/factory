@@ -166,6 +166,7 @@ describe('gate1-passed.mjs', () => {
     const result = t.run();
     assert.equal(result.status, 1);
     assert.match(JSON.parse(result.stdout).error, /Run \/factory:start --continue/);
+    assert.equal(JSON.parse(result.stdout).noApproval, true);
     assert.deepEqual(t.labels(), before);
     assert.equal(t.ledger().stage, 'gate1');
   });
@@ -198,6 +199,8 @@ describe('gate1-passed.mjs', () => {
       const before = t.labels();
       const result = t.run();
       assert.equal(result.status, status, result.stdout);
+      const missing = String(error).includes('adds no approval');
+      assert.equal(JSON.parse(result.stdout).noApproval, missing || undefined);
       assert.match(JSON.parse(result.stdout).error, error);
       assert.deepEqual(t.labels(), before);
       assert.equal(t.ledger().stage, 'gate1');

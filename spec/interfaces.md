@@ -88,7 +88,8 @@ gates, and keeps issues, runs and the release. No field is added.
 `rebuild` follows R4.2. The newest spec PR that isn't closed is the current one. While it's a draft,
 both gates are empty. A release PR opened before the current spec PR merged is dropped. "Issues still
 planned" means the ones in `approval.json`; for a spec PR without it, that every task issue is still
-planned. For `released`, a release must have been published after the release PR merged.
+planned, or done if the product had a release before that PR merged. A spec PR that should have the file and
+doesn't is at `gate1`, whatever its issues. For `released`, a release must have been published after the release PR merged.
 
 `resume` and `status` read `gate1` or `gate2` with the gate `passed` as "Claude's turn".
 

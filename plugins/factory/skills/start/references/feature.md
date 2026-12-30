@@ -50,7 +50,7 @@ Skip steps 2 and 3.
 
 ```bash
 git fetch origin main
-git switch -c <branch> origin/main
+git switch --no-track -c <branch> origin/main
 ```
 
 Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, how it's checked, assumptions
@@ -81,7 +81,8 @@ Do steps 4 to 7 only for the files the table says the feature changes, and chang
 needs. If a step shows that the table was wrong, correct it. Then:
 
 - **Step 8, the doubt review**, is never skipped here either. Add `spec/features/<slug>.md` to the files its
-  prompt names, and say "the feature in `spec/features/<slug>.md`" in place of "the product spec".
+  prompt names, say "the feature in `spec/features/<slug>.md`" in place of "the product spec", and add that this
+  file, not `spec/INTENT.md`, says what the user asked for.
 - **Step 9, the plan:** ask for "the feature in `spec/features/<slug>.md`" in place of "the product", with
   that file in the list. Every requirement in it is covered, and nothing else is planned. `tasks/plan.md`
   holds this feature's plan alone.
@@ -110,7 +111,7 @@ that reopening the PR and running `/factory:start --continue` picks it up again.
 
 ## `--continue`
 
-[sequence.md](sequence.md) says where the feature got to. For a feature, its rows 1, 3 and 4 to 7 read:
+[sequence.md](sequence.md) says where the feature got to. For a feature, these rows read:
 
 | Step | Done when |
 | --- | --- |
@@ -119,6 +120,11 @@ that reopening the PR and running `/factory:start --continue` picks it up again.
 | 4 to 7 | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
 | 11 Spec PR | the PR is open and not a draft |
 
-If Gate 1's follow-up stopped because the merged spec PR added no approval file, nothing was approved: start
-the branch again from `origin/main` as `factory/spec-<slug>` with a new slug, copy nothing over, and do the
-steps from "The branch and its draft PR" on. The spec itself is on `main` already.
+## Merged without an approval
+
+The spec PR merged before it had its approval file, or it's from before 0.11.0. Nothing was approved, and what it
+wrote is on `main` already. Finish it in another spec PR: choose a new `<slug>`, start `<branch>` from
+`origin/main`, and do the steps from "The branch and its draft PR" on. In `spec/features/<slug>.md`, write up the
+feature from what's on `main` and in the merged PR, and ask the user nothing that those answer. The issues the
+merged PR made, if any, stay parked: once the new ones exist, close each one they replace with
+`gh.mjs issue close <n> --reason "not planned"`.

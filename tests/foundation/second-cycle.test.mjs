@@ -210,6 +210,22 @@ describe("a feature's cycle, rebuilt from GitHub", () => {
     );
   });
 
+  test('a spec PR merged without its approval stays at Gate 1, for the follow-up to report', () => {
+    // Before its issues were made, also with a blocked one left from before.
+    const approval = new ApprovalError('it adds no approval file');
+    for (const issues of [V1.issues.slice(0, 1), [issue(2, 'done'), issue(7, 'blocked')]])
+      assert.equal(rebuild({ specs, issues, approval }).stage, 'gate1');
+    // A product and spec PR from before 0.11.0, whose first issues are done.
+    const issues = [issue(2, 'done'), issue(22, 'planned')];
+    assert.equal(rebuild({ specs, issues, approval: null }).stage, 'gate1');
+  });
+
+  test('a block from before the release ends with it', () => {
+    const blocked = { reason: 'x', issue: null, since: day(4), resumeStage: 'verify' };
+    const previous = { ...rebuildLedgerOf(), stage: 'blocked', blocked };
+    assert.equal(rebuild({}, previous).stage, 'released');
+  });
+
   test('a PR merged into develop passes no gate', () => {
     const issues = feature('ready');
     const develop = { baseRefName: 'develop' };

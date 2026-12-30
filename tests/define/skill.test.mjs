@@ -113,7 +113,8 @@ describe('the start skill', () => {
     const sequence = read('skills/start/references/sequence.md');
     const planner = read('agents/planner.md');
     const prompt = read('evals/define-doubt-kept/prompt.md');
-    for (const text of [skill, sequence, planner, prompt])
+    const format = read('skills/start/references/issue-format.md');
+    for (const text of [skill, sequence, planner, prompt, format])
       assert.doesNotMatch(text, /\.factory\/(?:doubt|plan)\.json/);
     for (const name of ['doubt', 'plan', 'approval']) {
       assert.ok(skill.includes(`spec/cycles/<slug>/${name}.json`), name);
@@ -125,6 +126,15 @@ describe('the start skill', () => {
     assert.doesNotMatch(sequence, /is committed|is on `/);
     const comment = /^\| `comment` \|.*$/m.exec(skill)?.[0] ?? '';
     assert.match(comment, /issues, `approval\.json`, .* and the PR body .* before the wait starts/);
+  });
+
+  it('rebuilds the ledger before it carries on, and has a way out without an approval', () => {
+    const cycle = skill.slice(skill.indexOf('## The cycle'), skill.indexOf('## Rules for'));
+    const rebuild = cycle.indexOf('ledger.mjs" rebuild');
+    assert.ok(rebuild > 0 && rebuild < cycle.indexOf('gh.mjs" pr list'));
+    assert.match(cycle.replace(/\s+/g, ' '), /factory\/spec` prints a branch, .* with `--new`/);
+    assert.match(skill, /exit 1 with `noApproval`, .*"Merged without an approval" in \[feature/);
+    assert.match(read('skills/start/references/feature.md'), /^## Merged without an approval$/m);
   });
 
   it('says in the PR what merging lets Build spend', () => {
@@ -161,7 +171,7 @@ describe('a feature on a released product', () => {
       '--label factory:blocked',
       '**at most 3 questions**',
       "get the user's explicit yes",
-      'git switch -c <branch> origin/main',
+      'git switch --no-track -c <branch> origin/main',
       'Write `spec/features/<slug>.md`',
       'gh.mjs" pr create --draft --base main --head factory/spec-<slug>',
       'is never skipped here either',
