@@ -2,6 +2,7 @@
 // @ts-check
 // /factory:doctor (SPEC-foundation): can this machine run the factory? Checks Node, gh sign-in
 // and the plugin version, and finds every skill pipeline.md names. Read-only.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,6 +16,10 @@ import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
 const USAGE = `usage: node doctor.mjs [--json]
 exit codes: 0 everything needed is there, 1 something is missing or failed, 2 bad usage`;
 const MIN_NODE = 22;
+
+/** @param {string} dir */
+const hasOrigin = (dir) =>
+  spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, stdio: 'ignore' }).status === 0;
 
 /**
  * @param {string[]} argv
@@ -36,6 +41,11 @@ function main(argv) {
   // In a cloud session this reads GitHub, as `gh auth status` calls a token that works invalid.
   const cloud = usesRest(env);
   const gh = ghSucceeds(['auth', 'status', '--hostname', 'github.com'], { cwd: projectDir, env });
+  // A session reaches only the repos it was given, so this folder's own is read as well.
+  const inRepo = cloud && gh.ok && hasOrigin(projectDir);
+  const repo = inRepo
+    ? ghSucceeds(['repo', 'view', '--json', 'defaultBranchRef'], { cwd: projectDir, env })
+    : gh;
   const checks = [
     {
       name: 'node',
@@ -44,11 +54,13 @@ function main(argv) {
     },
     {
       name: 'gh',
-      ok: gh.ok,
+      ok: gh.ok && repo.ok,
       detail: cloud
         ? gh.ok
-          ? 'GitHub answers in this cloud session'
-          : `GitHub can't be read from this cloud session (${gh.detail}). Connect GitHub in your claude.ai account, then start a new session`
+          ? repo.ok
+            ? 'GitHub answers in this cloud session'
+            : `this cloud session can't read this folder's GitHub repo (${repo.detail}). Start a session with that repo selected, or try again if GitHub is down`
+          : `GitHub can't be read from this cloud session (${gh.detail}). Connect GitHub in your claude.ai account if it isn't, then start a new session`
         : gh.ok
           ? 'gh is signed in to github.com'
           : `gh isn't installed or isn't signed in (${gh.detail}). Run: gh auth login`,

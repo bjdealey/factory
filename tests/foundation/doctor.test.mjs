@@ -270,6 +270,31 @@ describe('doctor: plugins from the claude.ai account, in a cloud session', () =>
     assert.match(fixes.join(), /^Update the agent-skills plugin in your claude\.ai account/);
   });
 
+  test('a skill counts wherever it loads from, and a disabled factory plugin does not', () => {
+    const skills = AGENT_SKILLS.filter((s) => s !== 'shipping-and-launch');
+    const account = { a: { ...agentSkills, version: '0.6.9', skills }, b: agentSkills, f: factory };
+    const two = check({ account, bare: ['webapp-testing'] });
+    assert.equal(byStatus(two.results).missing, undefined);
+    const from = (/** @type {typeof two} */ { results }) =>
+      results.find((r) => r.name === 'agent-skills:interview-me')?.source;
+    assert.equal(from(two), 'agent-skills 0.6.19 (claude.ai account)', 'the newest');
+    assert.deepEqual(two.notes, []);
+    assert.match(two.warnings[0], /^1 skill\(s\) also load under their bare names/);
+
+    const install = { scope: 'user' };
+    const both = check({ install, enabled: true, pluginSkills: skills, account });
+    assert.equal(byStatus(both.results).missing, undefined);
+    assert.match(from(both) ?? '', /user scope/);
+
+    const off = machine({ account: { a: agentSkills }, factoryForUser: true });
+    const enabledPlugins = { 'factory@factory': false };
+    writeFileSync(join(off.configDir, 'settings.json'), JSON.stringify({ enabledPlugins }));
+    assert.match(
+      checkSkills(PIPELINE, { ...off, cloud: true }).fixes.join(),
+      /^Turn on the factory/,
+    );
+  });
+
   test('a missing plugin is turned on in the account, never installed', () => {
     const none = check({});
     assert.deepEqual(
@@ -337,6 +362,15 @@ describe('doctor: the command', () => {
       assert.match(ready.stdout, /GitHub answers in this cloud session/);
       assert.doesNotMatch(ready.stdout + ready.stderr, /octo.secret/i);
     }
+    // GitHub answers, but not for the repo of this folder.
+    spawnSync('git', ['init', '-q'], { cwd: where.projectDir });
+    const origin = 'https://github.com/o/other.git';
+    spawnSync('git', ['remote', 'add', 'origin', origin], { cwd: where.projectDir });
+    const closed = { status: 403, body: { message: 'not enabled for this session' } };
+    const other = doctor(where, [], cloudEnv({ '/user': user, '': closed }));
+    assert.equal(other.code, 1);
+    assert.match(other.stdout, /FAILED +this cloud session can't read this folder's GitHub repo/);
+
     const refused = { status: 401, body: { message: 'Bad credentials' } };
     const down = doctor(where, [], cloudEnv({ '/user': refused }));
     assert.equal(down.code, 1);

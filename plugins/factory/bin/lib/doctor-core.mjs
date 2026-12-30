@@ -145,9 +145,9 @@ export function findPluginInstall(name, configDir, projectDir) {
  * own plugin.json.
  * @param {string} name
  * @param {string} configDir
- * @returns {{ path: string, version: string } | null}
+ * @returns {{ path: string, version: string }[]} newest first
  */
-export function findAccountPlugin(name, configDir) {
+export function findAccountPlugins(name, configDir) {
   const folders = (/** @type {string} */ dir) => {
     try {
       return readdirSync(dir).map((entry) => join(dir, entry));
@@ -155,11 +155,12 @@ export function findAccountPlugin(name, configDir) {
       return []; // No such folder, or a file.
     }
   };
+  const found = [];
   for (const path of folders(join(configDir, 'plugins', 'synced')).flatMap(folders)) {
     const about = readJsonOrNull(join(path, '.claude-plugin', 'plugin.json'));
-    if (about?.name === name) return { path, version: String(about.version ?? '') };
+    if (about?.name === name) found.push({ path, version: String(about.version ?? '') });
   }
-  return null;
+  return found.sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));
 }
 
 /**
@@ -222,22 +223,28 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud =
   const agentSkills = findPluginInstall('agent-skills', configDir, projectDir);
   const agentSkillsEnabled =
     agentSkills !== null && isPluginEnabled(agentSkills.key, configDir, projectDir);
-  /** Where agent-skills loads from here, and how to name it. */
-  let source = null;
-  const account =
-    cloud && !agentSkillsEnabled ? findAccountPlugin('agent-skills', configDir) : null;
-  if (account) {
-    const label = `agent-skills${account.version ? ` ${account.version}` : ''}`;
-    source = { path: account.path, name: label, from: `${label} (claude.ai account)` };
-  } else if (agentSkills && agentSkillsEnabled) {
+  /** Where agent-skills loads from here, and how to name each. */
+  const sources = [];
+  if (agentSkills && agentSkillsEnabled) {
     const { version, scope, installPath } = agentSkills.install;
-    source = {
+    sources.push({
       path: installPath,
       name: `${agentSkills.key} ${version ?? ''}`.trim(),
       from: `${agentSkills.key}${version ? ` ${version}` : ''} (${scope} scope)`,
-    };
+    });
   }
-  const factoryEverywhere = isEnabledForUser('factory', configDir);
+  for (const { path, version } of cloud ? findAccountPlugins('agent-skills', configDir) : []) {
+    const name = `agent-skills ${version}`.trim();
+    sources.push({ path, name, from: `${name} (claude.ai account)` });
+  }
+  const factoryInstall = findPluginInstall('factory', configDir, projectDir);
+  const factoryOn =
+    (factoryInstall !== null && isPluginEnabled(factoryInstall.key, configDir, projectDir)) ||
+    (cloud && findAccountPlugins('factory', configDir).length > 0);
+  // One from the account is on in every cloud session, whatever the project.
+  const factoryEverywhere =
+    isEnabledForUser('factory', configDir) ||
+    (cloud && findAccountPlugins('factory', configDir).length > 0);
   /** @type {SkillResult[]} */
   const results = [];
   /** @type {string[]} */
@@ -266,12 +273,15 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud =
         result.status = 'planned';
         result.note = `arrives with ${entry.builtIn}`;
       }
-    } else if (source) {
-      if (existsSync(join(source.path, 'skills', entry.skill, 'SKILL.md'))) {
+    } else if (sources.length) {
+      const has = sources.find(({ path }) =>
+        existsSync(join(path, 'skills', entry.skill, 'SKILL.md')),
+      );
+      if (has) {
         result.status = 'found';
-        result.source = source.from;
+        result.source = has.from;
       } else {
-        result.note = `not in ${source.name}`;
+        result.note = `not in ${sources[0].name}`;
       }
     } else if (!agentSkills) {
       result.note = bare.length ? 'plugin not installed; bare copy only' : 'plugin not installed';
@@ -318,7 +328,7 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud =
   if (results.some((r) => r.status === 'missing' && r.name.startsWith('agent-skills:'))) {
     fixes.push(
       cloud
-        ? source
+        ? sources.length
           ? `Update the agent-skills plugin in your claude.ai account's plugin settings, then start a new session`
           : turnOn('agent-skills')
         : agentSkills && !agentSkillsEnabled
@@ -326,12 +336,7 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud =
           : AGENT_SKILLS_INSTALL,
     );
   }
-  if (
-    cloud &&
-    !factoryEverywhere &&
-    !findPluginInstall('factory', configDir, projectDir) &&
-    !findAccountPlugin('factory', configDir)
-  ) {
+  if (cloud && !factoryOn) {
     warnings.push(
       "the factory plugin isn't turned on in this cloud session, so its commands may not load",
     );
