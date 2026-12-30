@@ -150,7 +150,11 @@ const ran = mobile
       ...preview.flows.map((f) => `- ${JSON.stringify(f)}`),
       `Failed: ${flowNames(preview.flows.filter((f) => !f.ok))}.`,
       `Logged an uncaught error: ${flowNames(preview.flows.filter((f) => f.errors > 0))}.`,
-      `Screens opened: ${[...new Set(preview.flows.flatMap((f) => f.screens))].join(', ') || 'none'}.`,
+      ...[...new Set(preview.flows.map((f) => f.platform))].map((platform) => {
+        const passed = preview.flows.filter((f) => f.platform === platform && f.ok);
+        const screens = [...new Set(passed.flatMap((f) => f.screens))];
+        return `Screens opened on ${platform}: ${screens.join(', ') || 'none'}.`;
+      }),
     ].join('\n')
   : '';
 
@@ -341,8 +345,38 @@ async function runCheck(check) {
   return null;
 }
 
+/**
+ * What the preview's result proves by itself. It blocks whatever the check's agent says, unless the
+ * agent already reported that flow.
+ */
+function certain(check, reported) {
+  if (!mobile || !['e2e', 'screen-sweep'].includes(check)) return [];
+  return preview.flows
+    .filter((f) => (check === 'e2e' ? f.ok !== true : f.errors !== 0))
+    .filter((f) => !reported.some((r) => `${r.title} ${r.problem}`.includes(f.name)))
+    .map((f) => ({
+      title:
+        check === 'e2e'
+          ? `Make the flow ${f.name} pass on ${f.platform}`
+          : `Stop the uncaught errors in the flow ${f.name} on ${f.platform}`,
+      problem:
+        check === 'e2e'
+          ? `The flow ${f.name} failed on ${f.platform} in the preview run ${preview.url}.`
+          : `The app logged ${f.errors} uncaught error(s) during the flow ${f.name} on ${f.platform} in the preview run ${preview.url}.`,
+      fix: `Read the ${f.platform} job's log in that run, and fix the cause in the app.`,
+      fixBy: 'build',
+      risk: 'medium',
+      area: 'mobile',
+      verify: 'pnpm test',
+      files: [`apps/mobile/.maestro/${f.name}.yaml`],
+    }));
+}
+
 phase('Checks');
-const results = await parallel(CHECKS.map((check) => () => runCheck(check)));
+const answers = await parallel(CHECKS.map((check) => () => runCheck(check)));
+const results = answers.map(
+  (r, i) => r && { ...r, blocking: [...r.blocking, ...certain(CHECKS[i].id, r.blocking)] },
+);
 const checks = CHECKS.map((check, i) => ({
   check: check.id,
   ran: Boolean(results[i]),

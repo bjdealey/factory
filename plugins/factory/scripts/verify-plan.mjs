@@ -26,6 +26,7 @@ import {
   WORKFLOW as SENTRY_WORKFLOW,
 } from './lib/staging-sentry.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
+import { PRODUCT_FILE } from './lib/product.mjs';
 
 const BIN = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(BIN, '..');
@@ -188,11 +189,19 @@ function stagingProblem(facts) {
  */
 function previewFix(app) {
   const again = 'run /factory:verify again';
-  if (!app || app.unread) return `Once GitHub can be read, ${again}.`;
+  const missing = /\b404\b/.test(app?.detail ?? '');
+  if (!app || (app.unread && !missing)) return `Once GitHub can be read, ${again}.`;
+  if (app.detail.includes(PRODUCT_FILE))
+    return `Correct ${PRODUCT_FILE} in a PR into develop that you merge yourself. Then ${again}.`;
+  if (app.url && app.detail.startsWith('gave up after'))
+    return `The run (${app.url}) is still going, often in the queue for a Mac. Once it finishes, ${again}.`;
   if (!app.url)
     return `Check that .github/workflows/mobile-preview.yml is on develop, and merge a PR into develop, which starts it. Then ${again}.`;
   return `Look at the run (${app.url}). If the app is at fault, fix it in a PR into develop, which starts a new run. If GitHub's machine was, re-run the failed jobs there. Then ${again}.`;
 }
+
+/** What is left of `seconds` after a wait: ci's comes out of the mobile preview's. @param {number} seconds @param {number} waitedMs */
+export const timeLeft = (seconds, waitedMs) => Math.max(seconds - Math.round(waitedMs / 1000), 0);
 
 /**
  * What Verify does next. Pure. With `ci` or `preview` undefined it stops at 'read-deploy', and
@@ -609,8 +618,8 @@ function main(argv) {
       facts.preview = null;
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('mobile')) {
         // It has been running beside ci since the same push.
-        const left = previewTimeout - Math.round((Date.now() - started) / 1000);
-        facts.app = mobilePreview(repo, developSha, Math.max(left, 0), interval);
+        const left = timeLeft(previewTimeout, Date.now() - started);
+        facts.app = mobilePreview(repo, developSha, left, interval);
       }
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('web')) {
         /** @returns {CommitRun[]} */

@@ -290,7 +290,8 @@ describe('verify.js for a mobile product', () => {
       calls.map((c) => c.check),
       [...six, 'group findings'],
     );
-    const passed = await runVerify(app);
+    const clean = flows.map((f) => ({ ...f, ok: true, errors: 0 }));
+    const passed = await runVerify({ ...app, preview: { ...preview, flows: clean } });
     assert.equal(passed.result.status, 'pass');
     assert.ok(passed.calls.some((c) => c.check === 'release'));
     for (const { check, prompt } of [...calls, ...passed.calls]) {
@@ -309,7 +310,8 @@ describe('verify.js for a mobile product', () => {
     for (const id of ['e2e', 'screen-sweep']) {
       assert.match(prompt(id), /^Failed: home on android\.$/m);
       assert.match(prompt(id), /^Logged an uncaught error: home on android\.$/m);
-      assert.match(prompt(id), /^Screens opened: home, player\.$/m);
+      assert.match(prompt(id), /^Screens opened on ios: home\.$/m);
+      assert.match(prompt(id), /^Screens opened on android: none\.$/m);
       for (const flow of flows) assert.ok(prompt(id).includes(JSON.stringify(flow)));
     }
     assert.match(prompt('e2e'), /blocks the release: A flow that failed/);
@@ -317,6 +319,31 @@ describe('verify.js for a mobile product', () => {
       prompt('screen-sweep'),
       /blocks the release: A key screen in the spec that no flow opened .*uncaught error/,
     );
+  });
+
+  it('blocks on a failed flow and on a logged error, whatever the agents say', async () => {
+    const [good, bad] = flows;
+    for (const [flow, check, title] of /** @type {[any, string, RegExp][]} */ ([
+      [{ ...bad, errors: 0 }, 'e2e', /^Make the flow home pass on android$/],
+      [{ ...bad, ok: true }, 'screen-sweep', /^Stop the uncaught errors in the flow home/],
+    ])) {
+      const args = { ...app, preview: { ...preview, flows: [good, flow] } };
+      const { result } = await runVerify(args);
+      assert.equal(result.status, 'fail');
+      assert.equal(result.blocking.length, 1);
+      assert.match(result.blocking[0].title, title);
+      assert.deepEqual([result.blocking[0].check, result.blocking[0].area], [check, 'mobile']);
+      const count = (/** @type {any} */ r) =>
+        r.checks.find((/** @type {any} */ c) => c.check === check).blocking;
+      assert.equal(count(result), 1);
+      // Not twice, when the agent said it.
+      const said = await runVerify(args, (call) =>
+        call.check === check
+          ? { blocking: [finding({ problem: 'The flow home fails' })], warnings: [], evidence: [] }
+          : undefined,
+      );
+      assert.equal(count(said.result), 1);
+    }
   });
 
   it('needs a preview with flows, and only a mobile product may leave out staging', async () => {

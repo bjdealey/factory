@@ -16,6 +16,7 @@ import {
   assess,
   deployBlockers,
   latestRelease,
+  timeLeft,
 } from '../../plugins/factory/scripts/verify-plan.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { finding, STAGING } from './harness.mjs';
@@ -716,6 +717,12 @@ describe('verify-plan.mjs', () => {
     }
   });
 
+  it("takes ci's wait out of the mobile preview's", () => {
+    assert.equal(timeLeft(6600, 0), 6600);
+    assert.equal(timeLeft(6600, 30 * 60_000), 4800);
+    assert.equal(timeLeft(60, 90_000), 0);
+  });
+
   it("reads a mobile product's preview run, in a cloud session, and blocks when it can't", async () => {
     const use = async (/** @type {any} */ product) => {
       const { sha } = product;
@@ -765,6 +772,17 @@ describe('verify-plan.mjs', () => {
       const unread = await plan({ '/actions/runs/7/jobs': { status: 502, body: {} } });
       assert.deepEqual([unread.code, unread.json.next], [1, 'blocked'], unread.text);
       assert.match(unread.json.detail, /couldn't be checked.*Once GitHub can be read/);
+      const none = { '/actions/workflows/mobile-preview.yml/runs': { status: 404, body: {} } };
+      assert.match(
+        (await plan(none)).json.detail,
+        /Check that .*mobile-preview\.yml is on develop/,
+      );
+      const going = { workflow_runs: [{ ...run, html_url: url, status: 'in_progress' }] };
+      const slow = await plan({ '/actions/workflows/mobile-preview.yml/runs': going });
+      assert.match(slow.json.detail, /gave up after.*Once it finishes/);
+      const broken = { content: Buffer.from('{').toString('base64') };
+      const settled = await plan({ '/contents/.factory/product.json': broken });
+      assert.match(settled.json.detail, /Correct \.factory\/product\.json/);
     };
     await withProduct('./gh-sentry-stub.mjs', use, 'mobile');
   });
