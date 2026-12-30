@@ -137,6 +137,23 @@ function problemWith(product) {
 }
 
 /**
+ * The settings in a settings file's text. Throws ProductError when they can't be used.
+ * @param {string} text
+ * @returns {Product}
+ */
+export function parseProduct(text) {
+  let product;
+  try {
+    product = JSON.parse(text);
+  } catch (err) {
+    throw new ProductError(`${PRODUCT_FILE} can't be read: ${/** @type {Error} */ (err).message}`);
+  }
+  const problem = problemWith(product);
+  if (problem) throw new ProductError(`${PRODUCT_FILE}: ${problem}`);
+  return product;
+}
+
+/**
  * The settings of the product in `dir`, or null when it has no settings file. Throws ProductError
  * for a file that can't be used: it's never treated as missing.
  * @param {string} dir
@@ -145,13 +162,11 @@ function problemWith(product) {
 export function readProduct(dir) {
   const file = join(dir, PRODUCT_FILE);
   if (!existsSync(file)) return null;
-  let product;
+  let text;
   try {
-    product = JSON.parse(readFileSync(file, 'utf8'));
+    text = readFileSync(file, 'utf8');
   } catch (err) {
     throw new ProductError(`${PRODUCT_FILE} can't be read: ${/** @type {Error} */ (err).message}`);
   }
-  const problem = problemWith(product);
-  if (problem) throw new ProductError(`${PRODUCT_FILE}: ${problem}`);
-  return product;
+  return parseProduct(text);
 }
