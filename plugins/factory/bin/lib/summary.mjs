@@ -80,6 +80,14 @@ export function nextAction(ledger) {
           url: null,
         };
       }
+      if (gate1.state === 'passed') {
+        return {
+          who: 'claude',
+          text: `The spec PR #${gate1.pr} merged. Make its issues ready, then build them.`,
+          command: '/factory:start --wait',
+          url: null,
+        };
+      }
       return {
         who: 'you',
         text: `Gate 1: review the spec PR #${gate1.pr}; merging it approves the spec, plan and issues.`,
@@ -113,6 +121,14 @@ export function nextAction(ledger) {
           url: null,
         };
       }
+      if (gate2.state === 'passed') {
+        return {
+          who: 'claude',
+          text: `The release PR #${gate2.pr} merged. Watch its release until it's published.`,
+          command: '/factory:verify',
+          url: null,
+        };
+      }
       return {
         who: 'you',
         text: `Gate 2: read the release dossier and merge the release PR #${gate2.pr} to ship to production.`,
@@ -124,7 +140,7 @@ export function nextAction(ledger) {
       const version = ledger.release ? ` ${ledger.release.tag}` : '';
       return {
         who: 'nobody',
-        text: `Released${version}. Support runs in the cloud tasks; nothing needs doing.`,
+        text: `Released${version}. Support runs in the cloud tasks; nothing needs doing. To add a feature, run /factory:start "<feature>".`,
         command: null,
         url: null,
       };

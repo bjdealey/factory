@@ -28,3 +28,6 @@ export function findPluginSkill(name, root = PLUGIN_ROOT) {
   if (existsSync(vendored)) return { path: vendored, vendored: true };
   return null;
 }
+
+/** How to run gh in a text for the owner or an agent: it works in a cloud session too. */
+export const GH = `node "${join(PLUGIN_ROOT, 'bin', 'gh.mjs')}"`;

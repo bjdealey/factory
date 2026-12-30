@@ -48,8 +48,9 @@ Act on the JSON, in this order:
    `retry.availableFrom`. Stop.
 2. **`next.who` is `you`**: show `next.text` and `next.url`. At gate 1, if step 1 read GitHub
    (exit 0), say so in one line and invoke `factory:start` with the Skill tool and the argument
-   `--wait`, so this session wakes when the spec PR is merged or commented on; if it couldn't, say to run `/factory:resume` again once GitHub
-   can be read. Otherwise stop.
+   `--wait`, so this session wakes when the spec PR is merged or commented on. At gate 2 likewise,
+   but invoke `factory:verify`, which waits for the release PR. If GitHub couldn't be read, say to run
+   `/factory:resume` again once it can. At any other stage, stop.
 3. **`next.who` is `nobody`**: show `next.text` and stop.
 4. **`next.available` is true**: say in one line what you're handing off to, then invoke
    `next.skill` with the Skill tool, passing `next.args` as its arguments. That skill takes over
@@ -61,12 +62,12 @@ Act on the JSON, in this order:
 | Stage               | Hands off to                                                      |
 | ------------------- | ----------------------------------------------------------------- |
 | `define`            | `/factory:start --continue`                                       |
-| `gate1`             | Reports the spec PR link, then `/factory:start --wait`            |
+| `gate1`             | Reports the spec PR link, then `/factory:start --wait`. A draft: `/factory:start --continue`. Merged: `/factory:start --wait`, which readies its issues |
 | `build`             | `/factory:build`, which picks up only the remaining issues        |
 | `verify`            | `/factory:verify`                                                 |
-| `gate2`             | Reports the release PR link                                       |
+| `gate2`             | Reports the release PR link, then `/factory:verify`, which waits. Merged: `/factory:verify`, which watches the release |
 | `blocked`           | Shows the reason and the one action that unblocks it              |
-| `released`, `operate` | Nothing: support runs in the scheduled cloud tasks              |
+| `released`, `operate` | Nothing: support runs in the scheduled cloud tasks. Says how to add a feature |
 
 Unless you handed off, end with one sentence giving the stage and the next step. No questions,
 and no list of options.

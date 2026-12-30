@@ -70,7 +70,9 @@
         "url": { "type": "string", "pattern": "^https?://" },
         "sha": { "type": "string" },
         "ready": { "type": "boolean" },
-        "detail": { "type": "string" }
+        "detail": { "type": "string" },
+        "seen": { "type": "string" },
+        "problem": { "enum": ["network", "address"] }
       }
     },
     "smokeResult": {

@@ -169,6 +169,17 @@ function planWaves(issues, { done = [], blocked = [] } = {}) {
 }
 
 /**
+ * The fewest agent calls one issue takes: implement (unless its PR is open), one review by each
+ * of its reviewers, one CI and merge, and one to record a block. The workflow starts no issue it
+ * can't afford this for, and build-plan.mjs starts no run that couldn't afford any.
+ * @param {{ risk: string, areas: string[], pr?: number }} issue
+ */
+function leastCalls({ risk, areas, pr }) {
+  const reviewers = risk === 'low' ? 1 : risk === 'medium' ? 2 : areas.includes('web') ? 4 : 3;
+  return (pr ? 0 : 1) + reviewers + 2;
+}
+
+/**
  * Every issue that depends on `number`, directly or through others, in list order.
  * @param {BuildIssue[]} issues
  * @param {number} number
@@ -252,6 +263,7 @@ const ACCESSIBILITY = {
   skills: ['agent-skills:accessibility-engineering'],
 };
 
+// leastCalls (bin/lib/waves.mjs) counts these.
 function panelFor(issue) {
   if (issue.risk === 'low') return [QUALITY];
   if (issue.risk === 'medium') return [QUALITY, SECURITY];
@@ -410,12 +422,8 @@ function crashed(who, attempts, failures, subject) {
 
 const OUT_OF_BUDGET = 'out-of-budget';
 
-function minCost(issue) {
-  return (issue.pr ? 0 : 1) + panelFor(issue).length + 2;
-}
-
 function admit(issue) {
-  const cost = minCost(issue);
+  const cost = leastCalls(issue);
   if (calls + reserved + cost > maxAgentCalls) return null;
   reserved += cost;
   return { owed: cost };
@@ -583,7 +591,9 @@ async function buildIssue(issue, ticket) {
 
   // CI and merge: the fixer waits for the checks, fixes a red one, and merges once green.
   let last = '';
+  let red = '';
   let answered = 0;
+  let trouble = '';
   const failures = [];
   for (let attempt = 1; attempt <= fixAttempts; attempt += 1) {
     const result = await spend(
@@ -606,17 +616,31 @@ async function buildIssue(issue, ticket) {
     }
     if (result) answered += 1;
     last = result ? result.detail : 'the fixer stopped without a result';
+    if (result) trouble = last;
+    if (result && result.state === 'red') red = last;
   }
   if (!answered) {
     const failed = crashed('CI-and-merge', fixAttempts, failures, `PR #${pr}`);
     return block(issue, ticket, 'ci', pr, failed.reason, found, failed.action);
+  }
+  // Something other than the PR's checks, such as GitHub not answering or a refused push.
+  if (!red) {
+    return block(
+      issue,
+      ticket,
+      'ci',
+      pr,
+      `PR #${pr} couldn't be merged after ${fixAttempts} attempt(s), and its checks aren't the reason: ${trouble}`,
+      found,
+      `Settle that first: PR #${pr} itself may need no change. Then label #${issue.number} factory:ready again.`,
+    );
   }
   return block(
     issue,
     ticket,
     'ci',
     pr,
-    `CI was still red after ${fixAttempts} attempt(s): ${last}`,
+    `CI was still red after ${fixAttempts} attempt(s): ${red}`,
     found,
   );
 }
@@ -668,13 +692,17 @@ const input = args && typeof args === 'object' ? args : {};
 if (
   typeof input.repo !== 'string' ||
   typeof input.plugin !== 'string' ||
-  !Array.isArray(input.issues)
+  !Array.isArray(input.issues) ||
+  // The owner approved a number, so there's no default for it.
+  positive(input.maxAgentCalls, 0) === 0
 ) {
-  throw new Error('factory:build needs args {repo, plugin, issues}: start it with /factory:build');
+  throw new Error(
+    'factory:build needs args {repo, plugin, issues, maxAgentCalls}: start it with /factory:build',
+  );
 }
 const repo = input.repo;
 const plugin = input.plugin.replace(/[\\/]+$/, '');
-const maxAgentCalls = positive(input.maxAgentCalls, 160);
+const { maxAgentCalls } = input;
 const maxParallel = positive(input.maxParallel, 6);
 const reviewRounds = positive(input.reviewRounds, 3);
 const fixRounds = positive(input.fixRounds, 2);
@@ -692,7 +720,6 @@ const issues = input.issues.map((i) => ({
 const byNumber = new Map(issues.map((i) => [i.number, i]));
 let calls = 0;
 let reserved = 0;
-let budgetHit = false;
 const outcomes = new Map();
 const newIssues = [];
 
@@ -730,20 +757,18 @@ for (const [index, wave] of plan.waves.entries()) {
   log(`Wave ${index + 1} of ${plan.waves.length}: ${ready.map((n) => `#${n}`).join(', ')}`);
   await pool(ready, maxParallel, async (n) => {
     const issue = byNumber.get(n);
-    const ticket = budgetHit ? null : admit(issue);
-    if (!ticket) {
-      budgetHit = true;
-      outcomes.set(n, {
-        number: n,
-        state: 'not-started',
-        pr: issue.pr,
-        reason: 'the run reached maxAgentCalls',
-      });
-      return;
-    }
+    const ticket = admit(issue);
     let outcome;
     try {
-      outcome = await buildIssue(issue, ticket);
+      // One that's too dear leaves the calls for a cheaper one.
+      outcome = ticket
+        ? await buildIssue(issue, ticket)
+        : {
+            number: n,
+            state: 'not-started',
+            pr: issue.pr,
+            reason: 'the run reached maxAgentCalls',
+          };
     } catch (err) {
       release(ticket);
       outcome = {

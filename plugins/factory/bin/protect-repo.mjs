@@ -13,7 +13,7 @@ import { protect, verify } from './lib/protection.mjs';
 const USAGE = `usage: node protect-repo.mjs <owner/name> [--require-deploy-approval] [--check]
   --require-deploy-approval  also make you a required reviewer for production deploys
   --check                    only read the settings back; change nothing
-exit codes: 0 all protected, 1 something isn't, 2 bad usage, 4 GitHub unreachable`;
+exit codes: 0 all protected (⚠️ marks what a cloud session can't read), 1 something isn't, 2 bad usage, 4 GitHub unreachable`;
 
 /** @type {import('./lib/protection.mjs').Api} */
 function api(method, endpoint, body) {
@@ -74,10 +74,15 @@ function main(argv) {
     }
     const checks = verify(api, repo);
     for (const c of checks) {
-      process.stdout.write(`${c.ok ? '✅' : '❌'} ${c.id}${c.note ? ` — ${c.note}` : ''}\n`);
+      process.stdout.write(
+        `${c.unread ? '⚠️ ' : c.ok ? '✅' : '❌'} ${c.id}${c.note ? ` — ${c.note}` : ''}\n`,
+      );
     }
     const ok = checks.every((c) => c.ok);
-    process.stdout.write(ok ? `\n${repo} is protected.\n` : `\n${repo} is not fully protected.\n`);
+    const unread = checks.some((c) => c.unread) ? ', as far as a cloud session can tell' : '';
+    process.stdout.write(
+      ok ? `\n${repo} is protected${unread}.\n` : `\n${repo} is not fully protected.\n`,
+    );
     return ok ? 0 : 1;
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : err}\n`);

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESTIMATES } from './budget.mjs';
+import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import {
   budgetFromRuns,
   checkDossier,
@@ -20,6 +21,7 @@ import {
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
                         [--files <file>] [--publish]
@@ -52,6 +54,69 @@ const riskOf = (issue) =>
     ?.slice(5) ?? 'high';
 
 /**
+ * What a feature's release ships, when its spec PR approved a list of issues: those issues, and
+ * all since the last release before that approval, which a hotfix released since doesn't change.
+ * Once the feature is out, what comes after is a release like any other: all since the release PR
+ * that last went out was merged, as a hotfix after it ships nothing else from `develop`.
+ * @param {string} repo
+ * @param {{ number: number, mergedAt: string | null }} spec
+ * @returns {{ since: string, issues: Set<number>, problem?: string } | null}
+ */
+function readFeature(repo, spec) {
+  const approvedAt = spec.mergedAt;
+  if (!approvedAt) return null;
+  /** @type {{ tagName: string, publishedAt: string | null, isDraft: boolean }[]} */
+  const releases = ghJson([
+    'release',
+    'list',
+    '--repo',
+    repo,
+    '--limit',
+    '100',
+    '--json',
+    'tagName,publishedAt,isDraft',
+  ]);
+  const published = releases
+    .flatMap((r) =>
+      r.isDraft || !r.publishedAt || !SHIPPED_TAG.test(r.tagName) ? [] : [r.publishedAt],
+    )
+    .sort();
+  /** @type {{ createdAt: string, mergedAt: string | null }[]} */
+  const releasePrs = ghJson([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--base',
+    'main',
+    '--label',
+    'factory:release',
+    '--state',
+    'merged',
+    '--limit',
+    '100',
+    '--json',
+    'createdAt,mergedAt',
+  ]);
+  const out = releasePrs
+    .flatMap((pr) => (pr.mergedAt && pr.createdAt >= approvedAt ? [pr.mergedAt] : []))
+    .filter((merged) => published.some((at) => at >= merged))
+    .sort()
+    .pop();
+  if (out) return { since: out, issues: new Set() };
+  const since = published.filter((at) => at < approvedAt).pop();
+  // A first release ships everything, and has nothing to tell apart.
+  if (!since) return null;
+  try {
+    const approval = readApproval(spec.number, repo);
+    return approval && { since, issues: new Set(approval.issues) };
+  } catch (err) {
+    if (!(err instanceof ApprovalError)) throw err;
+    return { since, issues: new Set(), problem: err.message };
+  }
+}
+
+/**
  * Everything the dossier needs, read from GitHub, git and the ledger.
  * @param {any} result
  * @param {string} repo
@@ -62,9 +127,18 @@ function gather(result, repo, filesPath) {
   const ledgerPath = join(resolveFactoryDir(), 'ledger.json');
   const state = existsSync(ledgerPath) ? JSON.parse(readFileSync(ledgerPath, 'utf8')) : null;
   const previousTag = typeof result.previousTag === 'string' ? result.previousTag : '';
-  const since = previousTag
-    ? ghJson(['release', 'view', previousTag, ...r, '--json', 'publishedAt']).publishedAt
+  const gate1 = state?.gates?.gate1?.pr;
+  const spec = gate1
+    ? ghJson(['pr', 'view', String(gate1), ...r, '--json', 'number,body,mergedAt'])
     : null;
+  const warnings = [...(result.warnings ?? [])];
+  const feature = previousTag && spec ? readFeature(repo, spec) : null;
+  if (feature?.problem) warnings.push(`the approved issues can't be marked: ${feature.problem}`);
+  const since =
+    feature?.since ??
+    (previousTag
+      ? ghJson(['release', 'view', previousTag, ...r, '--json', 'publishedAt']).publishedAt
+      : null);
   const ships = ghJson([
     'issue',
     'list',
@@ -74,13 +148,18 @@ function gather(result, repo, filesPath) {
     '--state',
     'closed',
     '--limit',
-    '300',
+    '1000',
     '--json',
     'number,title,labels,closedAt,stateReason',
   ])
-    .filter((/** @type {any} */ i) => i.stateReason !== 'NOT_PLANNED')
+    .filter((/** @type {any} */ i) => !['NOT_PLANNED', 'DUPLICATE'].includes(i.stateReason))
     .filter((/** @type {any} */ i) => !since || i.closedAt >= since)
-    .map((/** @type {any} */ i) => ({ number: i.number, title: i.title, risk: riskOf(i) }))
+    .map((/** @type {any} */ i) => ({
+      number: i.number,
+      title: i.title,
+      risk: riskOf(i),
+      ...(feature?.issues.has(i.number) ? { approved: true } : {}),
+    }))
     .sort((/** @type {any} */ a, /** @type {any} */ b) => a.number - b.number);
   const deferred = ghJson([
     'issue',
@@ -95,13 +174,7 @@ function gather(result, repo, filesPath) {
     '--json',
     'number,title',
   ]).sort((/** @type {any} */ a, /** @type {any} */ b) => a.number - b.number);
-  const gate1 = state?.gates?.gate1?.pr;
-  const gate1Risks = gate1
-    ? sectionItems(
-        ghJson(['pr', 'view', String(gate1), ...r, '--json', 'body']).body ?? '',
-        'Known risks',
-      )
-    : [];
+  const gate1Risks = spec ? sectionItems(spec.body ?? '', 'Known risks') : [];
   let changedFiles;
   if (filesPath) {
     changedFiles = readFileSync(filesPath, 'utf8').split(/\r?\n/).filter(Boolean);
@@ -117,13 +190,14 @@ function gather(result, repo, filesPath) {
   return {
     repo,
     version,
+    approvedAt: spec?.mergedAt ?? null,
     previousTag,
     ships,
     ciUrl: result.ciUrl ?? '',
     evidence: result.evidence ?? [],
     stagingUrl: result.stagingUrl ?? '',
     sha: result.sha ?? '',
-    warnings: result.warnings ?? [],
+    warnings,
     gate1Risks,
     notes: result.release?.notes ?? [],
     migrations: {
@@ -143,11 +217,13 @@ function gather(result, repo, filesPath) {
  * @param {string} repo
  * @param {string} version
  * @param {string} body
+ * @param {string | null} approvedAt when the spec PR merged
  */
-function publish(repo, version, body) {
+function publish(repo, version, body, approvedAt) {
   const r = ['--repo', repo];
   const title = `Release v${version}`;
-  const open = ghJson([
+  /** @type {{ number: number, url: string, createdAt: string }[]} */
+  let open = ghJson([
     'pr',
     'list',
     ...r,
@@ -158,8 +234,18 @@ function publish(repo, version, body) {
     '--state',
     'open',
     '--json',
-    'number,url',
+    'number,url,createdAt',
   ]);
+  /** @type {string[]} */
+  const warnings = [];
+  // One from before this cycle's spec PR merged counts as an earlier cycle's, so its merge would
+  // never pass Gate 2 for this one.
+  if (approvedAt && open.length && open[0].createdAt < approvedAt) {
+    const old = open[0].number;
+    ghRun(['api', '-X', 'PATCH', `repos/${repo}/pulls/${old}`, '-f', 'state=closed']);
+    warnings.push(`closed release PR #${old}, opened before the spec PR was merged`);
+    open = [];
+  }
   let pr;
   let url;
   const created = open.length === 0;
@@ -202,7 +288,8 @@ function publish(repo, version, body) {
     );
   }
   const warning = ledger(['gate', 'gate2', 'pending', '--pr', String(pr)]);
-  return { pr, url, created, warnings: warning ? [warning] : [] };
+  if (warning) warnings.push(warning);
+  return { pr, url, created, warnings };
 }
 
 /** @param {string[]} argv */
@@ -288,7 +375,9 @@ function main(argv) {
       problems: [],
       out: values.out ?? null,
       ...(values.out ? {} : { body }),
-      ...(values.publish ? publish(repo, input.version, body) : { pr: null, warnings: [] }),
+      ...(values.publish
+        ? publish(repo, input.version, body, input.approvedAt)
+        : { pr: null, warnings: [] }),
     };
     print(out);
     return 0;

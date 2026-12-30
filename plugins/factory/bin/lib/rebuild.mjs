@@ -2,29 +2,37 @@
 // Rebuilds the ledger from GitHub (SPEC-foundation, "GitHub is the durable truth"). Fetching is
 // separate from deriving, so the rules below are pure and tested against recorded gh output.
 
-import { UsageError } from './ledger-core.mjs';
+import { mergeRuns, parseRuns, readComments } from './build-runs.mjs';
+import { ApprovalError } from './cycle.mjs';
+import { MAX_RUNS, UsageError } from './ledger-core.mjs';
 
 /** @typedef {import('./ledger-core.mjs').Ledger} Ledger */
 /** @typedef {import('./ledger-core.mjs').Stage} Stage */
 /** @typedef {import('./ledger-core.mjs').Gate} Gate */
-/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', createdAt: string, mergedAt: string | null }} GhPr */
-/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED', labels: { name: string }[], closedByPullRequestsReferences?: { number: number }[] }} GhIssue */
-/** @typedef {{ tagName: string, isLatest: boolean, isDraft: boolean }} GhRelease */
+/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', createdAt: string, mergedAt: string | null, isDraft?: boolean, baseRefName?: string }} GhPr */
+/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED', labels: { name: string }[], closedAt?: string | null, closedByPullRequestsReferences?: { number: number }[] }} GhIssue */
+/** @typedef {{ tagName: string, isLatest: boolean, isDraft: boolean, publishedAt: string | null }} GhRelease */
 /**
  * @typedef {{
  *   repo: { nameWithOwner: string, name: string },
- *   specPrs: GhPr[], releasePrs: GhPr[], issues: GhIssue[], releases: GhRelease[]
+ *   specPrs: GhPr[], releasePrs: GhPr[], issues: GhIssue[], releases: GhRelease[],
+ *   specComments?: { pr: number, comments: Parameters<typeof parseRuns>[0] }[],
+ *   approved?: number[] | 'unusable' | null
  * }} GitHubState
  */
 
+/** A release that release.yml published. Another tag, or a prerelease, says nothing about Gate 2. */
+export const SHIPPED_TAG = /^v\d+\.\d+\.\d+$/;
 const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 /**
  * The only GitHub calls rebuild makes. All are reads.
  * @param {(args: string[]) => any} gh
+ * @param {(pr: number, repo: string) => { issues: number[] } | null} approvalOf readApproval
  * @returns {GitHubState}
  */
-export function fetchGitHubState(gh) {
+export function fetchGitHubState(gh, approvalOf) {
+  // Only a merge into main passes a gate: Claude may merge into develop.
   const prs = (/** @type {string} */ label) =>
     gh([
       'pr',
@@ -36,31 +44,65 @@ export function fetchGitHubState(gh) {
       '--limit',
       '100',
       '--json',
-      'number,state,createdAt,mergedAt',
-    ]);
+      'number,state,createdAt,mergedAt,isDraft,baseRefName',
+    ]).filter((/** @type {GhPr} */ pr) => pr.baseRefName === 'main');
+  const repo = gh(['repo', 'view', '--json', 'nameWithOwner,name']);
+  /** @type {GhPr[]} */
+  const specPrs = prs('factory:spec');
+  /** @type {GhIssue[]} */
+  const issues = gh([
+    'issue',
+    'list',
+    '--state',
+    'all',
+    '--label',
+    'factory:task',
+    '--limit',
+    '1000',
+    '--json',
+    'number,state,labels,closedAt,closedByPullRequestsReferences',
+  ]);
+  /** @type {GhPr[]} */
+  const releasePrs = prs('factory:release');
+  const spec = latest(specPrs);
+  /** @type {GitHubState['approved']} */
+  let approved = null;
+  if (spec?.state === 'MERGED' && !releaseOf(spec, releasePrs)) {
+    try {
+      approved = approvalOf(spec.number, repo.nameWithOwner)?.issues ?? null;
+    } catch (err) {
+      if (!(err instanceof ApprovalError)) throw err;
+      approved = 'unusable';
+    }
+  }
   return {
-    repo: gh(['repo', 'view', '--json', 'nameWithOwner,name']),
-    specPrs: prs('factory:spec'),
-    releasePrs: prs('factory:release'),
-    issues: gh([
-      'issue',
+    repo,
+    specPrs,
+    // Build's runs are recorded there, once it's merged. Earlier cycles' too, so that no run id
+    // is used twice.
+    specComments: specPrs
+      .filter((pr) => pr.state === 'MERGED')
+      .map((pr) => ({
+        pr: pr.number,
+        comments: readComments(gh, repo.nameWithOwner, pr.number),
+      })),
+    approved,
+    releasePrs,
+    issues,
+    releases: gh([
+      'release',
       'list',
-      '--state',
-      'all',
-      '--label',
-      'factory:task',
       '--limit',
-      '1000',
+      '50',
       '--json',
-      'number,state,labels,closedByPullRequestsReferences',
+      'tagName,isLatest,isDraft,publishedAt',
     ]),
-    releases: gh(['release', 'list', '--limit', '50', '--json', 'tagName,isLatest,isDraft']),
   };
 }
 
 /**
  * Derives a ledger from GitHub. From the previous ledger (if any) it keeps only what GitHub
- * can't know: the product name, platforms, runs, attempt counts, a block, and `operate`.
+ * can't know: the product name, platforms, runs other than Build's, attempt counts, a block, and `operate`.
  * @param {GitHubState} github
  * @param {Ledger | null} previous
  * @param {{ platforms?: string[], now: string }} options
@@ -74,17 +116,28 @@ export function rebuildLedger(github, previous, { platforms, now }) {
     );
   }
   const spec = latest(github.specPrs);
-  const release = latest(github.releasePrs);
+  const release = releaseOf(spec, github.releasePrs);
+  const comments = github.specComments ?? [];
   const issues = github.issues
     .map((issue) => toIssue(issue, previous))
     .sort((a, b) => a.number - b.number);
 
   /** @type {{ gate1?: Gate, gate2?: Gate }} */
   const gates = {};
-  if (spec) gates.gate1 = toGate(spec);
+  // A draft spec PR is still being written, so Gate 1 isn't reached.
+  if (spec && !(spec.state === 'OPEN' && spec.isDraft)) gates.gate1 = toGate(spec);
   if (release) gates.gate2 = toGate(release);
 
-  let stage = deriveStage(spec, release, issues);
+  const built = comments.some(
+    ({ pr, comments: said }) => pr === spec?.number && parseRuns(said).length,
+  );
+  const { approved = null, releases } = github;
+  const merged = spec?.mergedAt;
+  const unbuilt =
+    !!merged &&
+    releases.some((r) => r.publishedAt && r.publishedAt < merged) &&
+    !github.issues.some((issue) => issue.closedAt && issue.closedAt >= merged);
+  let stage = deriveStage(spec, release, issues, { built, approved, releases, unbuilt });
   const previousStage = previous?.blocked?.resumeStage ?? previous?.stage;
   if (stage === 'released' && previousStage === 'operate') stage = 'operate';
 
@@ -98,11 +151,13 @@ export function rebuildLedger(github, previous, { platforms, now }) {
     gates,
     issues,
     release: latestRelease(github.releases),
-    runs: previous?.runs ?? [],
+    runs: mergeRuns(previous?.runs ?? [], parseRuns(comments.flatMap((of) => of.comments))).slice(
+      -MAX_RUNS,
+    ),
     blocked: null,
     updatedAt: now,
   };
-  if (previous?.blocked) {
+  if (previous?.blocked && !putRight(previous.blocked, stage, github.releases)) {
     ledger.blocked = { ...previous.blocked, resumeStage: stage };
     ledger.stage = 'blocked';
   }
@@ -110,19 +165,47 @@ export function rebuildLedger(github, previous, { platforms, now }) {
 }
 
 /**
- * Where the pipeline is, from the latest spec PR, the latest release PR and the task issues.
- * A release PR only counts if it was opened after the spec merged (same cycle).
+ * Whether a block on a failed release is over. From gate2, being released says so: a release has
+ * been published since the release PR merged. A support block, set at operate, stays.
+ * @param {NonNullable<Ledger['blocked']>} blocked @param {Stage} stage @param {GhRelease[]} releases
+ */
+const putRight = (blocked, stage, releases) =>
+  ['released', 'operate'].includes(stage) &&
+  (blocked.resumeStage === 'gate2' ||
+    (blocked.resumeStage !== 'operate' && publishedSince(releases, blocked.since)));
+
+/** @param {GhRelease[]} releases @param {string | null} since */
+const publishedSince = (releases, since) =>
+  releases.some(
+    (r) =>
+      !r.isDraft && SHIPPED_TAG.test(r.tagName) && since && r.publishedAt && r.publishedAt >= since,
+  );
+
+/**
+ * Where the pipeline is, from the current spec PR, its cycle's release PR and the task issues.
+ * At gate1 and gate2 the PR can already be merged: then its follow-up is what's left.
  * @param {GhPr | undefined} spec
  * @param {GhPr | undefined} release
- * @param {{ state: string }[]} issues
+ * @param {{ number: number, state: string }[]} issues
+ * @param {{ built: boolean, approved: NonNullable<GitHubState['approved']> | null, releases: GhRelease[], unbuilt: boolean }} more
+ *   built: a Build run is recorded, so Gate 1's follow-up was done
+ *   unbuilt: the product was out before the spec PR merged, and no issue has been closed since
  * @returns {Stage}
  */
-function deriveStage(spec, release, issues) {
+function deriveStage(spec, release, issues, { built, approved, releases, unbuilt }) {
   if (!spec) return 'define';
   if (spec.state === 'OPEN') return 'gate1';
-  const sameCycle = release && spec.mergedAt !== null && release.createdAt >= spec.mergedAt;
-  if (sameCycle && release.state === 'OPEN') return 'gate2';
-  if (sameCycle && release.state === 'MERGED') return 'released';
+  if (release) return publishedSince(releases, release.mergedAt) ? 'released' : 'gate2';
+  const planned = issues.filter((issue) => issue.state === 'planned');
+  // On a product that was out already, the issues from before are done, and Gate 1's follow-up says
+  // that a spec PR without an approval file needs another one. One done since shows it was built.
+  const toReady =
+    approved === 'unusable' ||
+    (approved
+      ? planned.some((issue) => approved.includes(issue.number))
+      : planned.length > 0 &&
+        issues.every((issue) => issue.state === 'planned' || (unbuilt && issue.state === 'done')));
+  if (toReady && !built) return 'gate1';
   const unfinished = issues.some((issue) =>
     ['ready', 'in-progress', 'blocked'].includes(issue.state),
   );
@@ -139,6 +222,13 @@ function latest(prs) {
     .filter((pr) => pr.state !== 'CLOSED')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.number - a.number)[0];
 }
+
+/**
+ * The cycle's release PR. One from before the spec PR merged is an earlier cycle's.
+ * @param {GhPr | undefined} spec @param {GhPr[]} releasePrs
+ */
+const releaseOf = (spec, releasePrs) =>
+  latest(releasePrs.filter((pr) => spec?.mergedAt && pr.createdAt >= spec.mergedAt));
 
 /**
  * @param {GhPr} pr

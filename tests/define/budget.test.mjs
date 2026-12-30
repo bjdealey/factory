@@ -2,7 +2,7 @@
 // T35: the budget estimate for a plan, and the cuts it proposes when a plan is over the cap.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -47,10 +47,10 @@ describe('budget', () => {
     });
     assert.deepEqual(result.issues, { total: 3, low: 1, medium: 1, high: 1 });
     assert.equal(result.over, false);
-    assert.equal(result.buildRuns, 1);
+    assert.equal(result.buildBudget, 40);
     assert.deepEqual(result.cuts, []);
     assert.match(result.markdown, /≈ \d+ agent calls\*\*: 3 issues \(1 low, 1 medium, 1 high\)/);
-    assert.match(result.markdown, /against the 30% cap\. Build fits in one run/);
+    assert.match(result.markdown, /against the 30% cap\./);
     assert.match(result.markdown, /Starting estimates/);
   });
 
@@ -73,11 +73,54 @@ describe('budget', () => {
     assert.match(result.markdown, /Over the cap\.\*\* Leaving out `d`/);
   });
 
-  it('says when a plan needs more than one Build run', () => {
-    const many = Array.from({ length: 25 }, (_, n) => issue(`i${n}`, 'high'));
-    const result = estimate(many);
-    assert.equal(result.buildRuns, 2);
-    assert.match(result.markdown, /takes about 2 runs/);
+  it('asks for half as much again as the estimate for Build, and at least 40', () => {
+    const plan = (/** @type {number} */ high, /** @type {number} */ low = 0) =>
+      estimate([
+        ...Array.from({ length: high }, (_, n) => issue(`h${n}`, 'high')),
+        ...Array.from({ length: low }, (_, n) => issue(`l${n}`, 'low')),
+      ]);
+    const big = plan(30);
+    assert.deepEqual([big.calls.build, big.buildBudget], [240, 360]);
+    assert.match(big.markdown, /Merging approves at most 360 agent calls for Build/);
+    // Both shares, and only the estimate counts for the cap.
+    assert.deepEqual([big.share, big.shareAtMost], [0.429, 0.619]);
+    assert.match(big.markdown, /≈ 43% of a week's allowance[\s\S]*≈ 62% of a week's allowance/);
+    const close = plan(18);
+    assert.deepEqual([close.over, close.shareAtMost > close.cap], [false, true]);
+    assert.equal(plan(2, 5).buildBudget, 47, 'rounded up from 46.5');
+    assert.equal(plan(0, 1).buildBudget, 40);
+  });
+
+  it('writes the approval file for a cycle and its issue numbers', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-budget-'));
+    const path = join(dir, 'spec', 'cycles', 'due-dates', 'approval.json');
+    const plan = { issues: [issue('a', 'low'), issue('b', 'medium', ['a'])] };
+    const run = (/** @type {string[]} */ ...args) =>
+      spawnSync(process.execPath, [BUDGET, '--plan', 'plan.json', ...args], {
+        ...{ cwd: dir, encoding: 'utf8' },
+      });
+    try {
+      writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+      for (const [cycle, issues] of [
+        ['due-dates', '12'],
+        ['due-dates', '12,12'],
+        ['due-dates', '12,x'],
+        ['Due dates', '12,13'],
+        ['../x', '12,13'],
+      ]) {
+        const out = run('--cycle', cycle, '--issues', issues);
+        assert.equal(out.status, 1, `${cycle} ${issues}`);
+        assert.equal(JSON.parse(out.stdout).ok, false);
+      }
+      assert.ok(!existsSync(join(dir, 'spec')));
+      assert.equal(run('--cycle', 'due-dates').status, 2);
+      const out = run('--cycle', 'due-dates', '--issues', '12,13');
+      assert.equal(JSON.parse(out.stdout).approval, 'spec/cycles/due-dates/approval.json');
+      const written = JSON.parse(readFileSync(path, 'utf8'));
+      assert.deepEqual(written, { cycle: 'due-dates', issues: [12, 13], buildBudget: 40 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('runs as a CLI on a plan file, and rejects an invalid plan', () => {

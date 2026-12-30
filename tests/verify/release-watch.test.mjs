@@ -136,7 +136,7 @@ describe('release-watch.mjs', () => {
     assert.equal(l.stage, 'blocked');
     assert.equal(l.blocked.issue, 60);
     assert.match(l.blocked.reason, /^Rolled back v0\.2\.0 → v0\.1\.0/);
-    assert.equal(l.blocked.resumeStage, 'released');
+    assert.equal(l.blocked.resumeStage, 'gate2');
   });
 
   it('only watches: it ignores runs for other commits and never starts one', () => {
@@ -144,7 +144,7 @@ describe('release-watch.mjs', () => {
     const out = node('release-watch.mjs', ['41', '--interval', '0', '--timeout', '0']);
     assert.equal(out.status, 8);
     assert.equal(JSON.parse(out.stdout).outcome, 'timeout');
-    assert.equal(ledger().stage, 'released');
+    assert.deepEqual([ledger().stage, ledger().gates.gate2.state], ['gate2', 'passed']);
     const calls = readFileSync(join(dir, 'calls.log'), 'utf8');
     assert.ok(!/"workflow","run"|"run","rerun"|"run","cancel"/.test(calls), calls);
   });
@@ -175,6 +175,7 @@ describe('ledger release', () => {
         0,
       );
       assert.notEqual(ledgerCli(['release', '0.1.0']).status, 0, 'needs a v tag');
+      assert.equal(ledgerCli(['gate', 'gate2', 'passed', '--pr', '41']).status, 0);
       const ok = ledgerCli(['release', 'v0.1.0']);
       assert.equal(ok.status, 0, ok.stderr);
       assert.match(ok.stdout, /released v0\.1\.0; stage: operate/);

@@ -7,12 +7,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { readApproval } from './lib/cycle.mjs';
+import { lastBuildRun, readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
+import { nextAction } from './lib/summary.mjs';
 
 /** @typedef {import('./lib/ledger-core.mjs').Ledger} Ledger */
 
@@ -21,8 +24,12 @@ const USAGE = `usage: node ledger.mjs <command>
   get [--field <path>]                e.g. --field stage, --field gates.gate1.state
   set-stage <stage>
   gate <gate1|gate2> <pending|passed> --pr <n>
+  new-cycle                           a feature on a released product: stage gate1, gates cleared
   issue <n> <state> [--pr <m>] [--attempt]
   run-start <workflow>                prints the run id
+  run-start build --issues <n,n,...> --limit <n>
+                                      also records the run on the spec PR; if GitHub doesn't take
+                                      that, no run starts
   run-end <id> <ok|failed|interrupted> --agent-calls <n> [--note "..."]
   release <tag>                       a published release, e.g. v0.1.0; stage operate
   block "<reason>" [--issue <n>]
@@ -283,7 +290,10 @@ function main(argv) {
               .filter(Boolean)
           : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
       // Read GitHub before taking the lock: the network can be slow.
-      const github = fetchGitHubState((args) => ghJson(args, { cwd: checkout }));
+      const github = fetchGitHubState(
+        (args) => ghJson(args, { cwd: checkout }),
+        (pr, repo) => readApproval(pr, repo, { cwd: checkout }),
+      );
       const nothingOnGitHub =
         github.specPrs.length + github.releasePrs.length + github.issues.length === 0;
       if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
@@ -333,6 +343,21 @@ function main(argv) {
       return EXIT.ok;
     }
 
+    case 'new-cycle': {
+      parse(rest, {}, 0);
+      mutate(paths, 'new-cycle', {}, (ledger) => {
+        const { text } = nextAction(ledger);
+        try {
+          core.newCycle(ledger);
+        } catch (err) {
+          if (!(err instanceof core.UsageError)) throw err;
+          throw new core.UsageError(`${err.message}. What's in progress: ${text}`);
+        }
+      });
+      print('stage: gate1, with both gates open again');
+      return EXIT.ok;
+    }
+
     case 'issue': {
       const { values, positionals } = parse(rest, { pr: STRING, attempt: FLAG }, 2);
       const number = wholeNumber(positionals[0], 'issue number');
@@ -350,11 +375,43 @@ function main(argv) {
     }
 
     case 'run-start': {
-      const [workflow] = parse(rest, {}, 1).positionals;
+      const { values, positionals } = parse(rest, { issues: STRING, limit: STRING }, 1);
+      const [workflow] = positionals;
+      const checkout = dirname(paths.dir);
       let id = '';
-      mutate(paths, 'run-start', { workflow }, (ledger, at) => {
-        id = core.startRun(ledger, workflow, at).id;
-      });
+      if (workflow === 'build') {
+        const issues = required(values.issues, '--issues')
+          .split(',')
+          .map((n) => wholeNumber(n, '--issues'));
+        const limit = wholeNumber(values.limit, '--limit');
+        // GitHub first: a run it doesn't know of would spend unseen. Not inside the lock, which
+        // others would break if GitHub was slow.
+        const current = readLedger(paths.ledger);
+        const pr = current.gates.gate1?.pr;
+        if (!pr) throw new core.UsageError('the ledger has no spec PR to record a Build run on');
+        const last = lastBuildRun(current.repo, pr, checkout);
+        const { id: next } = core.startRun(current, workflow, now(), last);
+        const run = { id: next, issues, limit, used: null };
+        const withdraw = recordStart(current.repo, pr, run, checkout);
+        try {
+          mutate(paths, 'run-start', { workflow, issues, limit }, (ledger, at) => {
+            id = core.startRun(ledger, workflow, at, runNumber(next) - 1).id;
+            if (id !== next) {
+              throw new core.UsageError('another Build run started at the same time');
+            }
+          });
+        } catch (err) {
+          withdraw();
+          throw err;
+        }
+      } else {
+        if (values.issues !== undefined || values.limit !== undefined) {
+          throw new core.UsageError('--issues and --limit are for `run-start build`');
+        }
+        mutate(paths, 'run-start', { workflow }, (ledger, at) => {
+          id = core.startRun(ledger, workflow, at).id;
+        });
+      }
       print(id);
       return EXIT.ok;
     }
@@ -364,6 +421,14 @@ function main(argv) {
       const [id, status] = positionals;
       const agentCalls = wholeNumber(values['agent-calls'], '--agent-calls', { allowZero: true });
       const note = typeof values.note === 'string' ? values.note : '';
+      if (runNumber(id)) {
+        const current = core.endRun(readLedger(paths.ledger), id, status, agentCalls, note, now());
+        const pr = current.gates.gate1?.pr;
+        const checkout = dirname(paths.dir);
+        // A run from before 0.11.0 has no comment.
+        const recorded = pr && readRuns(current.repo, pr, checkout).find((run) => run.id === id);
+        if (recorded) recordEnd(current.repo, recorded, agentCalls, checkout);
+      }
       mutate(
         paths,
         'run-end',

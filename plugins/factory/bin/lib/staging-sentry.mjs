@@ -2,7 +2,7 @@
 // Verify's Sentry check (spec R1): is Sentry set up, and does an error on staging reach it? The
 // live part is the product's own staging-sentry.yml, which holds the read token; this starts it
 // once staging runs the commit, and waits. Nothing here reads a secret's value.
-import { ghJson, ghRun } from './gh.mjs';
+import { NotReadableHereError, ghJson, ghRun } from './gh.mjs';
 import { sleepSync } from './sleep.mjs';
 
 export const WORKFLOW = 'staging-sentry';
@@ -42,7 +42,8 @@ const line = (text) =>
     .slice(0, 300);
 
 /**
- * What Sentry's setup lacks, each with how to set it. Reads names, never a secret's value.
+ * What Sentry's setup lacks, each with how to set it. Reads names, never a secret's value. In a
+ * cloud session the names can't be read (`unread`), and then only the live run can tell.
  * @param {Options} options
  */
 function missingSetup({ repo, git }) {
@@ -61,25 +62,30 @@ function missingSetup({ repo, git }) {
   if (typeof dsn !== 'string' || !dsn.startsWith('https://')) {
     missing.push(`the DSN: put the Sentry project's DSN in ${file}, in a PR into develop`);
   }
-  const names = (/** @type {string} */ kind) =>
-    ghJson([kind, 'list', '--repo', repo, '--json', 'name']).map(
-      (/** @type {{ name: string }} */ item) => item.name,
-    );
-  const variables = names('variable');
-  for (const [name, value] of [
-    ['SENTRY_ORG', 'organization'],
-    ['SENTRY_PROJECT', 'project'],
-  ]) {
-    if (!variables.includes(name)) {
-      missing.push(`${name}: gh variable set ${name} --repo ${repo} --body <${value} slug>`);
+  let unread = false;
+  /** Whether the repo has it, or can't say. @param {string} kind @param {string[]} wanted */
+  const lacks = (kind, wanted) => {
+    /** @type {{ name: string }[]} */
+    let set;
+    try {
+      set = ghJson([kind, 'list', '--repo', repo, '--json', 'name']);
+    } catch (err) {
+      if (!(err instanceof NotReadableHereError)) throw err;
+      unread = true;
+      return [];
     }
+    return wanted.filter((name) => !set.some((item) => item.name === name));
+  };
+  for (const name of lacks('variable', ['SENTRY_ORG', 'SENTRY_PROJECT'])) {
+    const value = name === 'SENTRY_ORG' ? 'organization' : 'project';
+    missing.push(`${name}: gh variable set ${name} --repo ${repo} --body <${value} slug>`);
   }
-  if (!names('secret').includes('SENTRY_READ_TOKEN')) {
+  if (lacks('secret', ['SENTRY_READ_TOKEN']).length) {
     missing.push(
       `SENTRY_READ_TOKEN, a Sentry token with only event:read and project:read: gh secret set SENTRY_READ_TOKEN --repo ${repo}`,
     );
   }
-  return missing;
+  return { missing, unread };
 }
 
 /** @param {Options['git']} git @param {string} ref @param {string} path */
@@ -113,7 +119,7 @@ export function checkSentry(options) {
   /** @param {string} detail @param {string} fix @returns {SentryCheck} */
   const blocked = (detail, fix) => ({ ok: false, detail, fix, warning: '' });
 
-  const missing = missingSetup(options);
+  const { missing, unread } = missingSetup(options);
   if (missing.length) {
     return blocked(
       `Sentry isn't set up: ${missing.length} thing(s) missing`,
@@ -123,7 +129,10 @@ export function checkSentry(options) {
   // GitHub only starts a workflow by hand when its file is on the default branch.
   if (!hasFile(git, 'origin/main', PATH)) {
     const detail = `the live test was skipped, because ${PATH} isn't on main: errors on staging may not reach Sentry`;
-    return passed(`Sentry is set up; ${detail}`, `sentry: ${detail}`);
+    const setup = unread
+      ? "a cloud session can't read whether Sentry is set up"
+      : 'Sentry is set up';
+    return passed(`${setup}; ${detail}`, `sentry: ${unread ? `${setup}, and ` : ''}${detail}`);
   }
   if (!hasFile(git, 'origin/develop', PATH)) {
     return blocked(

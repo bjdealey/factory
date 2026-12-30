@@ -1,6 +1,7 @@
 // @ts-check
 // T41: Build's preconditions and the workflow's args, from what build-plan.mjs reads.
 import assert from 'node:assert/strict';
+import { GH } from '../../plugins/factory/bin/lib/plugin.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -95,6 +96,23 @@ describe('build-plan assess', () => {
     assert.deepEqual(result.waves, [[2], [3]]);
   });
 
+  it("doesn't send the owner to change protection it couldn't read", () => {
+    const protection = { ok: false, unread: true, detail: "GitHub couldn't be read" };
+    const { checks } = assess(facts({ protection }), OPTIONS);
+    const [failed, ...others] = checks.filter((c) => !c.ok);
+    assert.deepEqual([failed?.id, others], ['protection', []]);
+    assert.match(failed?.fix ?? '', /again once GitHub answers/);
+  });
+
+  it("passes on what a cloud session couldn't read, and only then", () => {
+    const warnings = ["environment production (main only) — couldn't be read from a cloud session"];
+    const protection = { ok: true, detail: 'protect-repo passed', warnings };
+    const result = assess(facts({ protection }), OPTIONS);
+    assert.deepEqual(result.warnings, warnings);
+    assert.ok(result.checks.every((c) => c.ok));
+    assert.ok(!('warnings' in assess(facts(), OPTIONS)));
+  });
+
   it('counts closed issues and issues with a merged PR as done, and closes the latter', () => {
     const result = assess(
       facts({
@@ -117,13 +135,12 @@ describe('build-plan assess', () => {
       {
         issue: 3,
         pr: 40,
-        command:
-          'gh issue edit 3 --repo o/r --remove-label factory:in-progress && gh issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."',
+        command: `${GH} issue edit 3 --repo o/r --remove-label factory:in-progress && ${GH} issue close 3 --repo o/r --reason completed --comment "Merged into develop in #40; it ships with the next release."`,
       },
       {
         issue: 5,
         pr: 0,
-        command: 'gh issue edit 5 --repo o/r --remove-label factory:in-progress',
+        command: `${GH} issue edit 5 --repo o/r --remove-label factory:in-progress`,
       },
     ]);
   });
@@ -163,7 +180,14 @@ describe('build-plan assess', () => {
       }),
       OPTIONS,
     );
-    assert.deepEqual(result.fixups, [{ issue: 6, pr: 60, command: 'gh pr ready 60 --repo o/r' }]);
+    assert.deepEqual(result.fixups, [
+      {
+        issue: 6,
+        pr: 60,
+        command: `${GH} pr ready 60 --repo o/r`,
+        ifItFails: 'Press "Ready for review" on https://github.com/o/r/pull/60',
+      },
+    ]);
     assert.deepEqual(
       result.args.issues.map((i) => [i.number, i.pr]),
       [
@@ -258,7 +282,7 @@ describe('build-plan assess', () => {
       fixes['develop-has-main'] ?? '',
       /git merge --no-edit origin\/main && git push origin develop/,
     );
-    assert.equal(fixes['develop-ci'], 'Wait for it: gh run watch 77 --repo o/r --exit-status');
+    assert.equal(fixes['develop-ci'], `Wait for it: ${GH} run watch 77 --repo o/r --exit-status`);
     assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
   });
 
@@ -269,7 +293,8 @@ describe('build-plan assess', () => {
       )?.fix;
     assert.equal(
       fix({ databaseId: 55, status: 'in_progress', conclusion: '', url: 'u' }),
-      'Wait for sync-develop, which merges main into develop after each push to main: gh run watch 55 --repo o/r --exit-status',
+      'Wait for sync-develop, which merges main into develop after each push to main: ' +
+        `${GH} run watch 55 --repo o/r --exit-status`,
     );
     for (const run of [
       null,
@@ -328,6 +353,106 @@ describe('build-plan assess', () => {
       result.checks.find((c) => c.id === 'dependencies')?.detail ?? '',
       /cycle: #2 → #3 → #2/,
     );
+  });
+
+  describe('the budget', () => {
+    /** @param {number} n @param {number[]} issues @param {number | null} used */
+    const recorded = (n, issues, used) => ({
+      ...{ id: `build-${n}`, issues, limit: 160, used, comment: n },
+      ...{ startedAt: `2026-12-1${n}T00:00:00Z`, endedAt: null },
+    });
+    /** @param {object} spending @param {number | null} [given] @param {object} [more] */
+    const plan = (spending, given = null, more = {}) => {
+      const result = assess(
+        facts({ spending: { approved: null, runs: [], ...spending }, ...more }),
+        { ...OPTIONS, maxAgentCalls: given },
+      );
+      const budget = result.checks.find((c) => c.id === 'budget');
+      return { ...result, check: /** @type {NonNullable<typeof budget>} */ (budget) };
+    };
+
+    it("is the approved number less what this cycle's runs used", () => {
+      const all = plan({ approved: 360 });
+      assert.equal(all.args.maxAgentCalls, 360);
+      const after = plan({ approved: 360, runs: [recorded(1, [2, 3], 200)] });
+      assert.equal(after.args.maxAgentCalls, 160);
+      // #2 is high (8) and #3 is low (3): 1.5 times 11, rounded up.
+      assert.deepEqual(after.budget, {
+        ...{ approved: 360, used: 200, usedIsExact: true },
+        ...{ expected: 17, limit: 160, enough: true },
+      });
+      assert.equal(plan({ approved: 40, runs: [recorded(1, [2], 30)] }).budget.enough, false);
+    });
+
+    it("doesn't charge a run cut off early for what the next one built", () => {
+      const issues = [2, 3].map((n) => task(n, ['risk:high'], { state: 'CLOSED' }));
+      const left = task(4, ['factory:ready', 'risk:low']);
+      const prs = [2, 3].map((n) => ({
+        ...{ number: 40 + n, state: 'MERGED', headRefName: `feat/${n}`, body: `Closes #${n}` },
+        createdAt: '2026-12-12T09:00:00Z',
+      }));
+      const runs = [recorded(1, [2, 3, 4], null), recorded(2, [2, 3, 4], 50)];
+      const { budget, check } = plan({ approved: 100, runs }, null, {
+        issues: [...issues, left],
+        prs,
+      });
+      assert.deepEqual([budget.used, budget.usedIsExact, budget.limit], [50, false, 50]);
+      assert.match(check.detail, /100 approved, about 50 used/);
+      assert.equal(budget.unended, undefined);
+      // Alone, it's charged for what it finished.
+      const alone = plan({ approved: 100, runs: runs.slice(0, 1) }, null, { issues, prs });
+      assert.equal(alone.budget.used, 24);
+      assert.deepEqual(alone.budget.unended, { id: 'build-1', startedAt: runs[0].startedAt });
+    });
+
+    it('stops when the cheapest issue it could start costs more than what is left', () => {
+      // #2 is high and on the web: 1 to implement, 4 reviewers, the merge and a block record.
+      const spent = (/** @type {number} */ used) =>
+        plan({ approved: 100, runs: [recorded(1, [2], used)] });
+      assert.equal(spent(93).check.ok, true);
+      const { check, ok } = spent(94);
+      assert.deepEqual([check.ok, ok], [false, false]);
+      assert.match(
+        check.detail,
+        /Build may use 6 more agent calls: 100 approved, 94 used\. .*at least 7/,
+      );
+      assert.match(check.fix, /run \/factory:build --max-agent-calls 17 yourself/);
+      assert.equal(spent(250).budget.limit, 0);
+      // With nothing left to build, there's nothing to pay for.
+      const done = { issues: [task(2, [], { state: 'CLOSED' })] };
+      const { nothingToBuild } = plan({ approved: 40, runs: [recorded(1, [2], 40)] }, null, done);
+      assert.equal(nothingToBuild, true);
+    });
+
+    it('takes the number the owner gives for one run, whatever is left', () => {
+      const runs = [recorded(1, [2], 100)];
+      const given = plan({ approved: 100, runs }, 30);
+      assert.deepEqual([given.ok, given.args.maxAgentCalls, given.budget.used], [true, 30, 100]);
+      const unusable = plan({ error: 'its issues must be a list' }, 30);
+      assert.deepEqual([unusable.ok, unusable.budget.used], [true, null]);
+      // Without the runs' record no run can start, whatever the owner allows.
+      const unread = { error: 'two comments record Build run build-1', runsUnread: true };
+      const { ok, check, budget } = plan(unread, 30);
+      assert.deepEqual([ok, check.detail, check.fix], [false, unread.error, 'Put that right.']);
+      assert.deepEqual([budget.used, budget.usedIsExact], [null, false]);
+    });
+
+    it('keeps 160 a run without an approved number, and says if the plan needs more', () => {
+      const old = plan({ runs: [recorded(1, [2], 150)] });
+      assert.deepEqual([old.args.maxAgentCalls, old.budget.enough], [160, true]);
+      assert.match(old.check.detail, /at most 160 agent calls a run/);
+      const many = Array.from({ length: 14 }, (_, n) =>
+        task(n + 2, ['factory:ready', 'risk:high']),
+      );
+      const { budget, ok } = plan({}, null, { issues: many });
+      assert.deepEqual([budget.expected, budget.enough, ok], [168, false, true]);
+    });
+
+    it('stops when the approval or the runs cannot be used', () => {
+      const { ok, check } = plan({ error: 'two comments record Build run build-1' });
+      assert.deepEqual([ok, check.ok], [false, false]);
+      assert.equal(check.detail, 'two comments record Build run build-1');
+    });
   });
 
   it('says when nothing is left to build', () => {

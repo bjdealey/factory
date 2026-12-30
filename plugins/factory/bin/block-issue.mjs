@@ -41,6 +41,21 @@ export function prComment(issue, reason) {
   return `${MARKER}\nBuild stopped here and left this PR as a draft for you: ${reason}\n\nSee #${issue} for what unblocks it.`;
 }
 
+/**
+ * Makes the PR a draft. Returns why it couldn't, which mustn't stop the block being recorded: a
+ * cloud session has only an unofficial way to do it.
+ * @param {number} pr @param {string[]} repo
+ */
+function makeDraft(pr, repo) {
+  try {
+    ghRun(['pr', 'ready', String(pr), ...repo, '--undo']);
+    return '';
+  } catch (err) {
+    if (err instanceof GitHubUnavailableError) return err.message;
+    throw err;
+  }
+}
+
 /** @param {string[]} argv */
 function main(argv) {
   let values;
@@ -109,11 +124,15 @@ function main(argv) {
     if (pr) {
       const prView = ghJson(['pr', 'view', String(pr), ...repo, '--json', 'state,isDraft']);
       if (prView.state === 'OPEN' && !prView.isDraft) {
-        ghRun(['pr', 'ready', String(pr), ...repo, '--undo']);
-        ghRun(['pr', 'comment', String(pr), ...repo, '--body-file', '-'], {
-          input: prComment(issue, block.reason),
-        });
-        done.push(`made PR #${pr} a draft`);
+        const failed = makeDraft(pr, repo);
+        if (failed) {
+          warnings.push(`PR #${pr} isn't a draft, so convert it on GitHub: ${failed}`);
+        } else {
+          ghRun(['pr', 'comment', String(pr), ...repo, '--body-file', '-'], {
+            input: prComment(issue, block.reason),
+          });
+          done.push(`made PR #${pr} a draft`);
+        }
       } else if (prView.state !== 'OPEN') {
         warnings.push(`PR #${pr} is ${prView.state.toLowerCase()}, so it was left as it is`);
       }

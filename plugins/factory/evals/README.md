@@ -5,7 +5,9 @@
 which runs `/factory:setup` on a machine with steps left to do (no Railway CLI, nothing confirmed)
 and checks it reports them with a fix and changes nothing, `define-doubt-kept`, which dry-runs
 `/factory:start --continue` with the spec written and the user asking to skip the review, and
-checks the doubt review (step 8) still comes before the planner, `planner-risk`, which has the
+checks the doubt review (step 8) still comes before the planner, `feature-start` and `feature-refused`, which dry-run
+`/factory:start "<feature>"` in a product repo, released and mid-build, with the commands' output in the
+prompt, and check that the first starts a cycle and the second changes nothing, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
 `@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.

@@ -10,14 +10,16 @@ You build exactly one GitHub issue of a factory product, unattended. Nobody will
 question: decide, and say what you assumed in the PR body.
 
 The prompt gives the repo, the issue number, `<plugin>` (the factory plugin's folder) and the
-mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
+mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For issues and PRs use
+`node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud session.
 
 ## Build mode
 
-1. Read the issue: `gh issue view <n> --json title,body,labels`. Its Goal, Acceptance criteria,
-   Verify, Likely files, Spec and Risk sections are the whole job. `$STAGING_URL` in it is the
-   repo's variable: `export STAGING_URL=$(gh variable get STAGING_URL)`. The repo is public, so
-   never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
+1. Read the issue: `node "<plugin>/bin/gh.mjs" issue view <n> --json title,body,labels`. Its Goal, Acceptance criteria,
+   Verify, Likely files, Spec and Risk sections are the whole job. `$STAGING_URL` in it is
+   staging's address: `export STAGING_URL=$(node "<plugin>/bin/preview-web.mjs" --print-url)`. If
+   the variable is empty after that, leave out what needs staging and say so in the PR body. The
+   repo is public, so never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
 2. Start from the latest `develop` in this worktree:
    `git fetch origin && git switch -c feat/<n>-<short-slug> origin/develop`, then
    `pnpm install --frozen-lockfile`. On a retry, the prompt names the branch to use instead and
@@ -27,7 +29,7 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
    replace: add `-2` (then `-3`, ...) to the name until it's free, start afresh from
    `origin/develop`, and keep in mind any cause the issue's comments or new issues name.
 3. Mark the issue started, on GitHub and in the ledger:
-   `gh issue edit <n> --remove-label factory:ready --add-label factory:in-progress`, then
+   `node "<plugin>/bin/gh.mjs" issue edit <n> --remove-label factory:ready --add-label factory:in-progress`, then
    `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --attempt`.
 4. Invoke these skills with the Skill tool, in order, and follow them:
    `agent-skills:context-engineering` (load only the issue's spec section and likely files),
@@ -38,9 +40,11 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR).
 5. Done means: the issue's **Verify** command passes, `pnpm factory:check` passes, and every
    acceptance criterion is met. Commit with a message naming the issue.
 6. Invoke `agent-skills:git-workflow-and-versioning`, push, and open the PR into `develop`:
-   `gh pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area>`
-   with a body that starts `Closes #<n>`, then lists what changed, the Verify command's output
-   (last lines) and any assumptions. Keep the title exactly: its `feat:` or `fix:` becomes the
+   `node "<plugin>/bin/gh.mjs" pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area> --body-file -`
+   with, on stdin, a body that starts `Closes #<n>`, then lists what changed, the Verify command's output
+   (last lines) and any assumptions. If it fails but names a PR it opened,
+   that's your PR: don't open another, and add its labels with
+   `node "<plugin>/bin/gh.mjs" pr edit <pr> --add-label <label>`. Keep the title exactly: its `feat:` or `fix:` becomes the
    squash commit's type, which picks the next version.
 7. `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --pr <pr>`.
 
@@ -76,7 +80,7 @@ successfully. Say in the PR body which secret the owner must set and where
 - Weaken the quality bar: no `@ts-ignore`, `eslint-disable`, skipped or deleted tests, removed
   assertions, stubs or lowered thresholds. The constraint check blocks the PR if you do.
 - Go beyond the acceptance criteria. Anything else you find needed becomes a new issue:
-  `gh issue create --title "<need>" --label factory:task --label factory:planned --body "<why, found while building #<n>>"`.
+  `node "<plugin>/bin/gh.mjs" issue create --title "<need>" --label factory:task --label factory:planned --body "<why, found while building #<n>>"`.
 - Merge anything. Merging is a later step.
 
 ## Result

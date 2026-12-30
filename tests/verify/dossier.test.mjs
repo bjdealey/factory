@@ -284,6 +284,152 @@ describe('dossier.mjs', () => {
     assert.equal(state().prs.length, 1);
   });
 
+  describe("a feature's release", () => {
+    /** @type {object[]} */
+    let later = [];
+    beforeEach(() => void (later = []));
+    /** @param {number} number @param {string} closedAt @param {string} [stateReason] */
+    const closed = (number, closedAt, stateReason = 'COMPLETED') => ({
+      ...{ number, title: `Issue ${number}`, state: 'closed', closedAt, stateReason },
+      labels: ['factory:task', 'risk:low'],
+    });
+    const approval = { cycle: 'export', issues: [22, 23], buildBudget: 60 };
+    /**
+     * The spec PR (#20) merged on the 20th; v0.1.0 came before it and the hotfix v0.1.1 after.
+     * @param {any} approved the approval file, or null for a spec PR without one
+     * @param {{ releases?: object[], previousTag?: string, releasePrs?: object[] }} [options]
+     */
+    const whatShips = (approved, { releases, previousTag = 'v0.1.1', releasePrs = [] } = {}) => {
+      const path = 'spec/cycles/export/approval.json';
+      const files = approved ? [{ filename: path, status: 'added' }] : [];
+      const content = Buffer.from(JSON.stringify(approved)).toString('base64');
+      const issues = [
+        closed(2, '2026-12-10T00:00:00Z'), // shipped in v0.1.0
+        closed(18, '2026-12-17T00:00:00Z'), // a fix since, before the feature was planned
+        closed(22, '2026-12-21T00:00:00Z'), // the feature, before the hotfix
+        closed(23, '2026-12-23T00:00:00Z'), // and after it
+        closed(24, '2026-12-23T00:00:00Z'), // found in Verify
+        closed(25, '2026-12-23T00:00:00Z', 'NOT_PLANNED'),
+        closed(26, '2026-12-23T00:00:00Z', 'DUPLICATE'),
+        ...later,
+      ];
+      const spec = {
+        ...{ number: 20, state: 'MERGED', baseRefName: 'main', headRefName: 'factory/spec-export' },
+        ...{ mergeCommit: { oid: 'abc' }, mergedAt: '2026-12-20T00:00:00Z' },
+        body: '## Known risks\n- Big files are slow',
+      };
+      const api = {
+        'repos/o/r/pulls/20/files?per_page=100&page=1': files,
+        [`repos/o/r/contents/${path}?ref=abc`]: { content },
+      };
+      const published = [
+        { tagName: 'v0.2.0', isDraft: true, publishedAt: null },
+        { tagName: 'v0.1.1', isDraft: false, publishedAt: '2026-12-22T00:00:00Z' },
+        { tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-15T00:00:00Z' },
+      ];
+      writeFileSync(
+        join(dir, 'state.json'),
+        JSON.stringify({
+          issues,
+          prs: [spec, ...releasePrs],
+          api,
+          releases: releases ?? published,
+        }),
+      );
+      mkdirSync(join(dir, 'factory'), { recursive: true });
+      const gates = { gate1: { pr: 20, state: 'passed', at: spec.mergedAt } };
+      writeFileSync(join(dir, 'factory', 'ledger.json'), JSON.stringify({ gates, runs: [] }));
+      const { status, json, out } = run({ ...pass, previousTag }, []);
+      assert.equal(status, 0, out.stdout);
+      const lines = json.body.split('## Evidence')[0].match(/^- #.*$/gm);
+      return { lines, body: json.body };
+    };
+
+    it("lists all it ships, with the feature's issues marked, despite a hotfix", () => {
+      const { lines, body } = whatShips(approval);
+      assert.deepEqual(lines, [
+        '- #18 Issue 18 (risk: low)',
+        '- #22 Issue 22 (risk: low; in the spec PR)',
+        '- #23 Issue 23 (risk: low; in the spec PR)',
+        '- #24 Issue 24 (risk: low)',
+      ]);
+      assert.match(body, /- Big files are slow/);
+    });
+
+    it('gives the list as before without an approval, and for a first release', () => {
+      assert.deepEqual(whatShips(null).lines, [
+        '- #23 Issue 23 (risk: low)',
+        '- #24 Issue 24 (risk: low)',
+      ]);
+      const first = whatShips(approval, { releases: [], previousTag: '' });
+      assert.equal(first.lines.length, 5);
+      assert.ok(!first.body.includes('in the spec PR'));
+    });
+
+    it('lists nothing again once the feature is out, but all of it if its release failed', () => {
+      const releasePrs = [
+        {
+          ...{ number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'develop' },
+          labels: ['factory:release'],
+          ...{ createdAt: '2026-12-24T00:00:00Z', mergedAt: '2026-12-25T00:00:00Z' },
+        },
+      ];
+      later = [closed(40, '2026-12-28T00:00:00Z')];
+      const hotfixed = [
+        { tagName: 'v0.1.1', isDraft: false, publishedAt: '2026-12-22T00:00:00Z' },
+        { tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-15T00:00:00Z' },
+      ];
+      const shipped = { tagName: 'v0.2.0', isDraft: false, publishedAt: '2026-12-25T01:00:00Z' };
+      const releases = [shipped, ...hotfixed];
+      const next = whatShips(approval, { releases, previousTag: 'v0.2.0', releasePrs });
+      assert.deepEqual(next.lines, ['- #40 Issue 40 (risk: low)']);
+      const failed = whatShips(approval, { releases: hotfixed, releasePrs });
+      assert.equal(failed.lines.length, 5);
+      // A hotfix after the feature ships nothing else that was waiting on develop.
+      const hotfix = { tagName: 'v0.2.1', isDraft: false, publishedAt: '2026-12-29T00:00:00Z' };
+      const after = { releases: [hotfix, ...releases], previousTag: 'v0.2.1', releasePrs };
+      assert.deepEqual(whatShips(approval, after).lines, ['- #40 Issue 40 (risk: low)']);
+      // A release PR into develop, or a release of something else, doesn't put the feature out.
+      const wrongBase = [{ ...releasePrs[0], baseRefName: 'develop' }];
+      assert.equal(whatShips(approval, { releases, releasePrs: wrongBase }).lines.length, 5);
+      const other = [{ ...shipped, tagName: 'mobile-12' }, ...hotfixed];
+      assert.equal(whatShips(approval, { releases: other, releasePrs }).lines.length, 5);
+    });
+
+    it('says when the approval cannot be used, and marks nothing', () => {
+      const { lines, body } = whatShips({ ...approval, issues: [] });
+      assert.equal(lines.length, 4, 'as many as with one');
+      assert.ok(!body.includes('in the spec PR'));
+      assert.match(
+        body,
+        /- Warning \(doesn't block\): the approved issues can't be marked: .*approval\.json is wrong/,
+      );
+    });
+  });
+
+  it('replaces an open release PR from before the spec PR merged', () => {
+    mkdirSync(join(dir, 'factory'));
+    const old = {
+      ...{ number: 30, state: 'OPEN', baseRefName: 'main', headRefName: 'develop' },
+      ...{ labels: ['factory:release'], createdAt: '2026-12-19T00:00:00Z' },
+    };
+    const spec = {
+      number: 20,
+      state: 'MERGED',
+      baseRefName: 'main',
+      headRefName: 'factory/spec-x',
+    };
+    const prs = [{ ...spec, mergedAt: '2026-12-20T00:00:00Z' }, old];
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ issues: [], prs }));
+    const gates = { gate1: { pr: 20, state: 'passed', at: '2026-12-20T00:00:00Z' } };
+    writeFileSync(join(dir, 'factory', 'ledger.json'), JSON.stringify({ gates, runs: [] }));
+    const { status, json, out } = run(pass, ['--publish', '--out', join(dir, 'dossier.md')]);
+    assert.equal(status, 0, out.stdout);
+    assert.deepEqual([json.created, json.pr], [true, 31]);
+    assert.match(json.warnings[0], /closed release PR #30, opened before the spec PR/);
+    assert.equal(state().prs.find((/** @type {any} */ p) => p.number === 30).state, 'CLOSED');
+  });
+
   it('opens the release PR once, then updates it, and records gate2 pending', () => {
     mkdirSync(join(dir, 'factory'));
     const init = spawnSync(

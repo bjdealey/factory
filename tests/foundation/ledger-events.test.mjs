@@ -41,15 +41,16 @@ describe('ledger issue', () => {
   });
 });
 
+// Build's own runs are in build-runs.test.mjs, as they're recorded on GitHub too.
 describe('ledger runs', () => {
   test('run-start prints numbered ids per workflow; run-end records the outcome', () => {
     const dir = makeFactoryDir();
     initLedger(dir);
-    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-1');
+    assert.equal(ledger(dir, ['run-start', 'triage']).stdout, 'triage-1');
     assert.equal(ledger(dir, ['run-start', 'verify']).stdout, 'verify-1');
     const end = ledger(dir, [
       'run-end',
-      'build-1',
+      'triage-1',
       'ok',
       '--agent-calls',
       '84',
@@ -58,30 +59,30 @@ describe('ledger runs', () => {
     ]);
     assert.equal(end.code, 0, end.stderr);
     const run = readLedgerFile(dir).runs.find(
-      (/** @type {{ id: string }} */ r) => r.id === 'build-1',
+      (/** @type {{ id: string }} */ r) => r.id === 'triage-1',
     );
     assert.equal(run.status, 'ok');
     assert.equal(run.agentCalls, 84);
     assert.equal(run.note, 'all green');
     assert.notEqual(run.endedAt, null);
-    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-2');
+    assert.equal(ledger(dir, ['run-start', 'triage']).stdout, 'triage-2');
   });
 
   test('run-start closes an earlier run of the same workflow that never ended (CP6)', () => {
     const dir = makeFactoryDir();
     initLedger(dir);
-    ledger(dir, ['run-start', 'build']);
+    ledger(dir, ['run-start', 'triage']);
     ledger(dir, ['run-start', 'verify']);
-    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-2');
+    assert.equal(ledger(dir, ['run-start', 'triage']).stdout, 'triage-2');
     const runs = readLedgerFile(dir).runs;
     const byId = (/** @type {string} */ id) =>
       runs.find((/** @type {{ id: string }} */ r) => r.id === id);
-    assert.equal(byId('build-1').status, 'interrupted');
-    assert.equal(byId('build-1').note, 'no end was recorded: build-2 started after it');
-    assert.notEqual(byId('build-1').endedAt, null);
+    assert.equal(byId('triage-1').status, 'interrupted');
+    assert.equal(byId('triage-1').note, 'no end was recorded: triage-2 started after it');
+    assert.notEqual(byId('triage-1').endedAt, null);
     assert.equal(byId('verify-1').status, 'running', 'another workflow is left alone');
-    assert.equal(byId('build-2').status, 'running');
-    const late = ledger(dir, ['run-end', 'build-1', 'ok', '--agent-calls', '3']);
+    assert.equal(byId('triage-2').status, 'running');
+    const late = ledger(dir, ['run-end', 'triage-1', 'ok', '--agent-calls', '3']);
     assert.equal(late.code, 1);
     assert.match(late.stderr, /already ended \(interrupted\)/);
   });
@@ -89,11 +90,11 @@ describe('ledger runs', () => {
   test('run-end refuses unknown runs, runs already ended, and "running" as an outcome', () => {
     const dir = makeFactoryDir();
     initLedger(dir);
-    ledger(dir, ['run-start', 'build']);
-    assert.equal(ledger(dir, ['run-end', 'build-9', 'ok', '--agent-calls', '1']).code, 1);
-    assert.equal(ledger(dir, ['run-end', 'build-1', 'running', '--agent-calls', '1']).code, 1);
-    assert.equal(ledger(dir, ['run-end', 'build-1', 'failed', '--agent-calls', '0']).code, 0);
-    const again = ledger(dir, ['run-end', 'build-1', 'ok', '--agent-calls', '3']);
+    ledger(dir, ['run-start', 'triage']);
+    assert.equal(ledger(dir, ['run-end', 'triage-9', 'ok', '--agent-calls', '1']).code, 1);
+    assert.equal(ledger(dir, ['run-end', 'triage-1', 'running', '--agent-calls', '1']).code, 1);
+    assert.equal(ledger(dir, ['run-end', 'triage-1', 'failed', '--agent-calls', '0']).code, 0);
+    const again = ledger(dir, ['run-end', 'triage-1', 'ok', '--agent-calls', '3']);
     assert.equal(again.code, 1);
     assert.match(again.stderr, /already ended/);
   });
@@ -103,8 +104,8 @@ describe('ledger runs', () => {
     initLedger(dir);
     const data = readLedgerFile(dir);
     data.runs = Array.from({ length: 100 }, (_, i) => ({
-      id: `build-${i + 1}`,
-      workflow: 'build',
+      id: `triage-${i + 1}`,
+      workflow: 'triage',
       startedAt: data.updatedAt,
       endedAt: data.updatedAt,
       status: 'ok',
@@ -112,10 +113,10 @@ describe('ledger runs', () => {
       note: '',
     }));
     writeFileSync(join(dir, 'ledger.json'), JSON.stringify(data));
-    assert.equal(ledger(dir, ['run-start', 'build']).stdout, 'build-101');
+    assert.equal(ledger(dir, ['run-start', 'triage']).stdout, 'triage-101');
     const runs = readLedgerFile(dir).runs;
     assert.equal(runs.length, 100);
-    assert.equal(runs[0].id, 'build-2');
+    assert.equal(runs[0].id, 'triage-2');
   });
 });
 
@@ -177,7 +178,7 @@ describe('journal', () => {
     const dir = makeFactoryDir();
     initLedger(dir);
     ledger(dir, ['issue', '1', 'ready']);
-    ledger(dir, ['run-start', 'build']);
+    ledger(dir, ['run-start', 'verify']);
     ledger(dir, ['unblock']); // no-op
     ledger(dir, ['issue', '1', 'nonsense']); // rejected
     ledger(dir, ['block', 'x']);

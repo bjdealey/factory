@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { leastCalls } from '../../plugins/factory/bin/lib/waves.mjs';
 import { BUILD_JS } from '../../scripts/gen-workflows.mjs';
 
 const SOURCE = readFileSync(BUILD_JS, 'utf8');
@@ -107,6 +108,7 @@ async function run(args, respond = () => undefined, { delay = 0 } = {}) {
     {
       repo: 'o/r',
       plugin: '/plugins/factory/',
+      maxAgentCalls: 160,
       ...args,
     },
     { total: null },
@@ -140,7 +142,11 @@ describe('build.js, the script itself', () => {
   });
 
   it('refuses to start without repo, plugin and issues', async () => {
-    await assert.rejects(run({ repo: undefined }), /needs args \{repo, plugin, issues\}/);
+    const issues = [issue(1)];
+    const needs = /needs args \{repo, plugin, issues, maxAgentCalls\}/;
+    await assert.rejects(run({ issues, repo: undefined }), needs);
+    for (const maxAgentCalls of [undefined, 0, '40', 1.5])
+      await assert.rejects(run({ issues, maxAgentCalls }), needs, `${maxAgentCalls}`);
   });
 });
 
@@ -470,6 +476,29 @@ describe('build.js, a run', () => {
     );
   });
 
+  it("doesn't blame the checks when the fixer couldn't merge for another reason", async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'merge' ? { state: 'error', detail: 'GitHub answered HTTP 502' } : undefined,
+    );
+    assert.equal(
+      result.blocked[0].reason,
+      "PR #101 couldn't be merged after 3 attempt(s), and its checks aren't the reason: GitHub answered HTTP 502",
+    );
+    assert.doesNotMatch(result.blocked[0].action, /failing check/);
+    assert.match(result.blocked[0].action, /label #1 factory:ready again/);
+  });
+
+  it('still names the red check when a later attempt failed for another reason', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) => {
+      if (c.kind !== 'merge') return undefined;
+      return c.attempt < 3
+        ? { state: 'red', detail: '3 tests fail' }
+        : { state: 'error', detail: 'GitHub answered HTTP 502' };
+    });
+    assert.equal(result.blocked[0].reason, 'CI was still red after 3 attempt(s): 3 tests fail');
+    assert.match(result.blocked[0].action, /failing check/);
+  });
+
   it('counts an agent that dies as a failed attempt', async () => {
     const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
       c.kind === 'implement' ? null : undefined,
@@ -683,6 +712,21 @@ describe('build.js, limits', () => {
     );
   });
 
+  it('leaves an issue it cannot afford, and builds a cheaper one after it', async () => {
+    const issues = [
+      issue(1, { risk: 'high', areas: ['web'] }),
+      issue(2, { risk: 'low' }),
+      issue(3, { risk: 'low', dependsOn: [1] }),
+    ];
+    const { result, calls } = await run({ issues, maxAgentCalls: 5 });
+    assert.deepEqual([result.done[0]?.number, result.status], [2, 'interrupted']);
+    assert.equal(count(calls, { n: 3 }), 0, 'it waits for #1');
+    assert.deepEqual(
+      result.unfinished.map((/** @type {any} */ u) => u.number),
+      [1, 3],
+    );
+  });
+
   it('stops an issue whose retries the budget cannot cover, leaving its PR for the next run', async () => {
     const { result, calls } = await run({ issues: [issue(1)], maxAgentCalls: 6 }, (c) =>
       c.kind === 'merge' ? { state: 'red', detail: 'flaky' } : undefined,
@@ -692,6 +736,21 @@ describe('build.js, limits', () => {
     assert.deepEqual(result.unfinished, [
       { number: 1, pr: 101, reason: 'the run reached maxAgentCalls while fixing CI' },
     ]);
+  });
+
+  it('builds an issue with the least build-plan.mjs asks for it, and starts none with less', async () => {
+    for (const risk of ['low', 'medium', 'high']) {
+      for (const areas of [['web'], ['api']]) {
+        const one = issue(1, { risk, areas });
+        const least = leastCalls({ risk, areas });
+        const { result, calls } = await run({ issues: [one], maxAgentCalls: least });
+        assert.equal(result.status, 'ok', `${risk} ${areas}`);
+        // All but the block record.
+        assert.equal(calls.length, least - 1);
+        const less = await run({ issues: [one], maxAgentCalls: least - 1 });
+        assert.deepEqual([less.calls.length, less.result.status], [0, 'interrupted']);
+      }
+    }
   });
 
   it('never exceeds the cap however the agents answer', async () => {

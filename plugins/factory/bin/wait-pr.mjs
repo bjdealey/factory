@@ -17,19 +17,24 @@ import { pathToFileURL } from 'node:url';
 import { GitHubUnavailableError, ghJson, ghStatus } from './lib/gh.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 
-const USAGE = `usage: node wait-pr.mjs <pr number> [--repo <owner/name>] [--since <ISO time>]
+const USAGE = `usage: node wait-pr.mjs <pr number> [--repo <owner/name>] [--since <ISO time> | --unanswered]
                        [--interval <seconds>] [--timeout <minutes>] [--poll]
   --since     report only comments newer than this; pass the previous result's "since"
               (default: anything already on the PR when it starts is old)
+  --unanswered  when there's no previous result: report the comments Claude hasn't answered
+              yet, going by the "reply" text its answers end with, or all if it never replied
   --interval  seconds between reads when polling, or after a failed read (default 120)
   --timeout   give up after this many minutes (default: wait until something happens)
   --poll      don't use gh event listen
-Prints one JSON object: {event, pr, url, state, comments, ignored, since}.
+Prints one JSON object: {event, pr, url, state, comments, ignored, since, reply}. A review has its
+line comments in "lines", unless linesUnread is true: they couldn't be read. An answer to the comments ends with the text in "reply".
 exit codes: 0 something happened, 2 bad usage, 4 GitHub unreachable, 8 --timeout passed`;
 
 /** Who counts as a reviewer: GitHub's author associations for people with write access. */
 const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 export const REPLY_MARKER = '<!-- factory:reply -->';
+/** In a reply: everything up to this time was answered. A comment made later wasn't, even if it's older than the reply. */
+const HANDLED = /<!-- factory:handled (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) -->/;
 const LISTEN_EVENTS = [
   'com.github.pull_request.state.changed.v1',
   'com.github.pull_request.review.submitted.v1',
@@ -38,6 +43,8 @@ const LISTEN_EVENTS = [
 const LISTEN_MINUTES = 30;
 /** Consecutive failed reads before giving up (about an hour at the default interval). */
 const MAX_FAILURES = 30;
+/** Tries at the first read. */
+const FIRST_READS = 3;
 const MAX_BODY = 20_000;
 
 /**
@@ -49,6 +56,8 @@ const MAX_BODY = 20_000;
  * @property {string} at
  * @property {string} [url]
  * @property {string} [state]  a review's state, e.g. COMMENTED
+ * @property {{ path: string, line: number | null, body: string, url: string }[]} [lines]
+ *   what a review says on lines of the diff
  */
 
 /**
@@ -57,6 +66,7 @@ const MAX_BODY = 20_000;
  * @property {string} url
  * @property {string} state  OPEN, MERGED or CLOSED
  * @property {string} updatedAt
+ * @property {string} [createdAt]
  * @property {{ id: string, author?: { login: string }, authorAssociation: string, body: string, createdAt: string, url?: string, isMinimized?: boolean }[]} comments
  * @property {{ id: string, author?: { login: string }, authorAssociation: string, body: string, submittedAt: string, state: string }[]} reviews
  */
@@ -73,7 +83,7 @@ function readPr(pr, repo) {
     String(pr),
     ...(repo ? ['--repo', repo] : []),
     '--json',
-    'number,url,state,updatedAt,comments,reviews',
+    'number,url,state,createdAt,updatedAt,comments,reviews',
   ]);
 }
 
@@ -136,6 +146,51 @@ export function newFeedback(view, { since, baseline }) {
 }
 
 /**
+ * Up to when Claude has answered the PR's comments, or the time of the PR itself. Only someone with write access
+ * can have posted a reply: anyone else could hide a comment by posting the marker.
+ * @param {PrView} view
+ */
+export function lastReply(view) {
+  const replies = view.comments
+    .filter((c) => TRUSTED.has(c.authorAssociation) && (c.body ?? '').includes(REPLY_MARKER))
+    .map((c) => HANDLED.exec(c.body)?.[1] ?? c.createdAt);
+  return replies.sort().at(-1) ?? view.createdAt ?? '1970-01-01T00:00:00Z';
+}
+
+/**
+ * Adds to each review what it says on lines of the diff, which `gh pr view` leaves out. The
+ * review's author wrote those, so they have write access too.
+ * @param {PrView} view @param {Feedback[]} fresh
+ */
+function withLines(view, fresh) {
+  if (!fresh.some((item) => item.kind === 'review')) return fresh;
+  const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(view.url)?.[1];
+  const all = (/** @type {string} */ what) => {
+    const items = [];
+    for (let page = 1; ; page += 1) {
+      const path = `repos/${repo}/pulls/${view.number}/${what}?per_page=100&page=${page}`;
+      const some = ghJson(['api', path]);
+      items.push(...some);
+      if (some.length < 100) return items;
+    }
+  };
+  const ids = new Map(all('reviews').map((r) => [r.node_id, r.id]));
+  const comments = all('comments');
+  return fresh.map((item) => {
+    if (item.kind !== 'review') return item;
+    const lines = comments
+      .filter((c) => c.pull_request_review_id === ids.get(item.id))
+      .map((c) => ({
+        path: c.path,
+        line: c.line ?? c.original_line ?? null,
+        body: c.body.slice(0, MAX_BODY),
+        url: c.html_url,
+      }));
+    return lines.length ? { ...item, lines } : item;
+  });
+}
+
+/**
  * What Claude must act on, if anything.
  * @param {PrView} view
  * @param {{ fresh: Feedback[] }} feedback
@@ -163,6 +218,7 @@ function main(argv) {
       options: {
         repo: { type: 'string' },
         since: { type: 'string' },
+        unanswered: { type: 'boolean', default: false },
         interval: { type: 'string', default: '120' },
         timeout: { type: 'string' },
         poll: { type: 'boolean', default: false },
@@ -189,6 +245,7 @@ function main(argv) {
     values.since !== undefined && Number.isNaN(Date.parse(values.since))
       ? '--since must be an ISO time'
       : '',
+    values.since !== undefined && values.unanswered ? 'give --since or --unanswered, not both' : '',
     !(interval >= 0) ? '--interval must be a number of seconds' : '',
     !(timeout >= 0) ? '--timeout must be a number of minutes' : '',
   ].filter(Boolean);
@@ -199,18 +256,25 @@ function main(argv) {
 
   const repo = values.repo;
   const deadline = Date.now() + timeout * 60_000;
-  /** @type {PrView} */
-  let view;
-  try {
-    view = readPr(pr, repo);
-  } catch (err) {
-    if (!(err instanceof GitHubUnavailableError)) throw err;
-    printJson({ event: 'error', pr, error: err.message });
-    return 4;
+  /** @type {PrView | undefined} */
+  let first;
+  for (let attempt = 1; !first; attempt += 1) {
+    try {
+      first = readPr(pr, repo);
+    } catch (err) {
+      if (!(err instanceof GitHubUnavailableError)) throw err;
+      if (attempt === FIRST_READS) {
+        printJson({ event: 'error', pr, error: err.message });
+        return 4;
+      }
+      sleepSync(Math.min(interval, 10) * 1000);
+    }
   }
+  let view = first;
+  const since = values.unanswered ? lastReply(view) : values.since;
   const seen = {
-    since: values.since ? new Date(values.since).toISOString().replace('.000Z', 'Z') : null,
-    baseline: values.since ? null : new Set([...view.comments, ...view.reviews].map((i) => i.id)),
+    since: since ? new Date(since).toISOString().replace('.000Z', 'Z') : null,
+    baseline: since ? null : new Set([...view.comments, ...view.reviews].map((i) => i.id)),
   };
   let listen = !values.poll;
   let failures = 0;
@@ -218,20 +282,35 @@ function main(argv) {
   for (;;) {
     const feedback = newFeedback(view, seen);
     const event = wakeReason(view, feedback);
-    if (event) {
+    const left = deadline - Date.now();
+    const report = (/** @type {Feedback[]} */ comments, linesUnread = false) => {
       printJson({
         event,
         pr: view.number,
         url: view.url,
         state: view.state,
-        comments: feedback.fresh,
+        comments,
+        ...(linesUnread ? { linesUnread } : {}),
         ignored: feedback.ignored,
         since: feedback.latest,
+        reply: `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`,
       });
       return 0;
+    };
+    if (event) {
+      try {
+        return report(withLines(view, feedback.fresh));
+      } catch (err) {
+        if (!(err instanceof GitHubUnavailableError)) throw err;
+        failures += 1;
+        tell(`Couldn't read the review's line comments (${failures} in a row): ${err.message}`);
+        // The decision doesn't wait for them, and a review is never dropped for want of them.
+        if (event !== 'comment' || failures >= MAX_FAILURES || left <= 0) {
+          return report(feedback.fresh, true);
+        }
+      }
     }
 
-    const left = deadline - Date.now();
     if (left <= 0) {
       printJson({
         event: 'timeout',
@@ -271,17 +350,18 @@ function main(argv) {
 
     try {
       view = readPr(pr, repo);
-      failures = 0;
+      if (!event) failures = 0;
     } catch (err) {
       if (!(err instanceof GitHubUnavailableError)) throw err;
       failures += 1;
       tell(`Couldn't read PR #${pr} (${failures} in a row): ${err.message}`);
       if (failures >= MAX_FAILURES) {
+        if (event) return report(feedback.fresh, true);
         printJson({
           event: 'error',
           pr,
           error: err.message,
-          since: newFeedback(view, seen).latest,
+          since: feedback.latest,
         });
         return 4;
       }

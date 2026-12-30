@@ -67,8 +67,12 @@ describe('ledger rebuild', () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line).slice(0, 2).join(' '));
     assert.deepEqual([...new Set(calls)].sort(), [
+      'api repos/octo/demo/contents/spec/cycles?ref=abc',
+      'api repos/octo/demo/issues/3/comments?per_page=100&page=1',
+      'api repos/octo/demo/pulls/3/files?per_page=100&page=1',
       'issue list',
       'pr list',
+      'pr view',
       'release list',
       'repo view',
     ]);

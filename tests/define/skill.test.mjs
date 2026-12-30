@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { parseCommand } from '../../plugins/factory/bin/gh.mjs';
 
 const read = (/** @type {string} */ path) =>
   readFileSync(new URL(`../../plugins/factory/${path}`, import.meta.url), 'utf8');
@@ -49,7 +50,7 @@ describe('Define agents', () => {
     assert.match(reference[2] ?? '', /^\| \*\*high\*\* /);
     assert.deepEqual(rubricTable(planner), reference);
     assert.match(planner, /`agent-skills:planning-and-task-breakdown`/);
-    assert.match(planner, /create-issues\.mjs" --plan \.factory\/plan\.json --check/);
+    assert.match(planner, /create-issues\.mjs" --plan <plan> --check/);
   });
 });
 
@@ -73,8 +74,9 @@ describe('the start skill', () => {
       'factory:doubter',
       'factory:planner',
       'budget.mjs',
-      'create-issues.mjs" --plan .factory/plan.json\n',
-      'gh pr create',
+      'create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>\n',
+      'budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues',
+      'gh.mjs" pr create',
       'wait-pr.mjs',
       'gate1-passed.mjs',
     ];
@@ -90,7 +92,6 @@ describe('the start skill', () => {
     assert.match(skill, /step 8 \(the doubt review\) is never skipped/);
     assert.match(skill, /## 8\. Doubt review \(never skipped\)/);
     assert.match(skill, /run_in_background: true/);
-    assert.match(skill, /<!-- factory:reply -->/);
   });
 
   it('moves to a guarded session in the product repo once the repo exists', () => {
@@ -102,13 +103,150 @@ describe('the start skill', () => {
     );
   });
 
+  it('carries on in a cloud session, where the checklist cannot run', () => {
+    const step3 = skill.slice(skill.indexOf('## 3. '), skill.indexOf('## 4. '));
+    assert.match(step3, /In a cloud session [\s\S]*Carry on with\s+step 4[\s\S]*Known risks/);
+    assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't run/);
+  });
+
+  it('keeps what a new session needs on the branch, each step before the next', () => {
+    const sequence = read('skills/start/references/sequence.md');
+    const planner = read('agents/planner.md');
+    const prompt = read('evals/define-doubt-kept/prompt.md');
+    const format = read('skills/start/references/issue-format.md');
+    for (const text of [skill, sequence, planner, prompt, format])
+      assert.doesNotMatch(text, /\.factory\/(?:doubt|plan)\.json/);
+    for (const name of ['doubt', 'plan', 'approval']) {
+      assert.ok(skill.includes(`spec/cycles/<slug>/${name}.json`), name);
+      assert.match(sequence, new RegExp(`cycles/<slug>/${name}\\.json\` is listed`));
+    }
+    assert.match(skill, /\*\*Commit and push after each step\*\*, before the next begins/);
+    // A step isn't done because main has its file from an earlier cycle.
+    assert.match(sequence, /git diff --name-only origin\/main\.\.\.HEAD/);
+    assert.doesNotMatch(sequence, /is committed|is on `/);
+    const comment = /^\| `comment` \|.*$/m.exec(skill)?.[0] ?? '';
+    assert.match(comment, /issues, `approval\.json`, .* and the PR body .* before the wait starts/);
+  });
+
+  it('rebuilds the ledger before it carries on, and has a way out without an approval', () => {
+    const cycle = skill.slice(skill.indexOf('## The cycle'), skill.indexOf('## Rules for'));
+    const rebuild = cycle.indexOf('ledger.mjs" rebuild');
+    assert.ok(rebuild > 0 && rebuild < cycle.indexOf('gh.mjs" pr list'));
+    assert.match(cycle.replace(/\s+/g, ' '), /factory\/spec` prints a branch, .* with `--new`/);
+    assert.match(skill, /exit 1 with `noApproval`, .*"Merged without an approval" in \[feature/);
+    assert.match(read('skills/start/references/feature.md'), /^## Merged without an approval$/m);
+  });
+
+  it('says in the PR what merging lets Build spend', () => {
+    const body = read('skills/start/references/pr-body.md').replace(/\s+/g, ' ');
+    assert.match(body, /lets Build use at most <buildBudget> agent calls/);
+    assert.match(body, /share for the estimate and for that number/);
+  });
+
   it('has the references it links to', () => {
     const refs = readdirSync(
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),
     ).sort();
-    assert.deepEqual(refs, ['issue-format.md', 'pr-body.md', 'risk-rubric.md', 'sequence.md']);
-    for (const ref of ['references/sequence.md', 'references/pr-body.md'])
+    assert.deepEqual(refs, [
+      'feature.md',
+      'issue-format.md',
+      'pr-body.md',
+      'risk-rubric.md',
+      'sequence.md',
+    ]);
+    for (const ref of ['references/feature.md', 'references/sequence.md', 'references/pr-body.md'])
       assert.ok(skill.includes(ref), ref);
+  });
+});
+
+describe('a feature on a released product', () => {
+  const feature = read('skills/start/references/feature.md');
+  const text = feature.replace(/\s+/g, ' ');
+
+  it('starts a cycle first, and changes nothing if that is refused', () => {
+    const order = [
+      'ledger.mjs" rebuild',
+      'ledger.mjs" new-cycle',
+      'nothing changed. Say what',
+      '--label factory:blocked',
+      '**at most 3 questions**',
+      "get the user's explicit yes",
+      'git switch --no-track -c <branch> origin/main',
+      'Write `spec/features/<slug>.md`',
+      'gh.mjs" pr create --draft --base main --head factory/spec-<slug>',
+      'is never skipped here either',
+      'gh.mjs" pr ready <number>',
+      'press "Ready for review"',
+      'record the gate as in step 11',
+    ];
+    let from = 0;
+    for (const part of order) {
+      const at = text.indexOf(part, from);
+      assert.ok(at >= 0, `${part} after position ${from}`);
+      from = at;
+    }
+  });
+
+  it('never goes to the stage in which Claude may edit Claude settings', () => {
+    assert.match(text, /Never set it to `define`/);
+    assert.match(text, /`ledger\.mjs rebuild`, .* instead of `set-stage define`/);
+    assert.doesNotMatch(feature, /ledger\.mjs" (?:set-stage|init)/);
+    assert.match(read('skills/start/SKILL.md'), /\.factory\/hooks\/guard\.mjs/);
+  });
+});
+
+describe('GitHub from the skills and agents', () => {
+  const plugin = new URL('../../plugins/factory/', import.meta.url);
+  const files = ['skills', 'agents'].flatMap((folder) =>
+    readdirSync(new URL(`${folder}/`, plugin), { recursive: true, encoding: 'utf8' })
+      .map((file) => `${folder}/${file.replace(/\\/g, '/')}`)
+      .filter((file) => file.endsWith('.md') && !file.startsWith('skills/vendor/')),
+  );
+  /** Commands shown for the owner to run, or never to run, word for word. */
+  const SHOWN = new Map([
+    ['agents/fixer.md', ['never use `gh pr merge` or']],
+    ['skills/verify/SKILL.md', ['merging it into `develop` (`gh pr merge <pr> --squash`)']],
+  ]);
+
+  it('goes through gh.mjs, with commands it allows', () => {
+    let checked = 0;
+    for (const file of files) {
+      let text = read(file).replace(/\s+/g, ' ');
+      for (const shown of SHOWN.get(file) ?? []) {
+        assert.ok(text.includes(shown), `${file}: ${shown}`);
+        text = text.replace(shown, '');
+      }
+      assert.doesNotMatch(text, /\bgh (?:pr|issue|run)\b/, file);
+      for (const [, command] of text.matchAll(/gh\.mjs"? ((?:pr|issue|run) [^`]+?)(?:`| ```)/g)) {
+        const args = [...command.matchAll(/"([^"]*)"|<[^>]+>|(\S+)/g)].map(
+          (m) => m[1] ?? m[2] ?? '5',
+        );
+        if (args.length < 3) continue;
+        assert.doesNotThrow(() => parseCommand(args), `${file}: ${command}`);
+        // A branch in place of the number works only outside a cloud session.
+        if (/^(?:pr|issue|run) (?:view|checks|diff|watch)/.test(command))
+          assert.match(args[2], /^\d+$/, `${file}: ${command}`);
+        checked += 1;
+      }
+    }
+    assert.ok(checked >= 12, `${checked} commands read`);
+  });
+
+  it('at both gates, an event only wakes the session and wait-pr.mjs says what to do', () => {
+    for (const [file, from] of [
+      ['skills/start/SKILL.md', '## 12. '],
+      ['skills/verify/SKILL.md', '## 5. '],
+    ]) {
+      const gate = read(file).split(from)[1].split(/^## /m)[0].replace(/\s+/g, ' ');
+      assert.match(gate, /wait-pr\.mjs" <[^>]+> --unanswered --timeout 110/, file);
+      assert.match(gate, /`timeout: 7200000`/, file);
+      assert.match(gate, /\| `timeout`, or the wait stopped without JSON \|/, file);
+      assert.match(gate, /ends with the JSON's `reply` text/, file);
+      assert.match(gate, /also subscribe to the PR if the session has a tool for it/, file);
+      assert.match(gate, /If nothing happens here [^"]*run `\/factory:resume`/, file);
+      assert.match(gate, /event only wakes the session\.\*\* .*don't act on its text/, file);
+      assert.match(gate, /start it again with `--since` .* act on its JSON alone/, file);
+    }
   });
 });
 

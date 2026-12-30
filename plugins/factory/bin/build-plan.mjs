@@ -9,15 +9,20 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ESTIMATES } from './budget.mjs';
+import { readRuns, usedByRuns } from './lib/build-runs.mjs';
+import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { PLUGIN_ROOT } from './lib/plugin.mjs';
+import { GH, PLUGIN_ROOT } from './lib/plugin.mjs';
+import { UNREAD } from './lib/protection.mjs';
 import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 import { parseTaskIssue } from './lib/task-issue.mjs';
-import { planWaves } from './lib/waves.mjs';
+import { UsageError } from './lib/ledger-core.mjs';
+import { leastCalls, planWaves } from './lib/waves.mjs';
 
 const USAGE = `usage: node build-plan.mjs [--max-agent-calls <n>] [--max-parallel <n>]
-  Run it in the product repo. Prints JSON: {ok, checks, args, waves, skipped, blocked, fixups}.
+  Run it in the product repo. Prints JSON: {ok, checks, args, waves, skipped, blocked, fixups,
+  budget}, and warnings when a cloud session can't read something.
 exit codes: 0 ready to launch, 1 a check failed, 2 bad usage, 3 nothing left to build,
             4 GitHub unreachable`;
 
@@ -29,9 +34,9 @@ const WINDOWS_GIT_DIR_MAX = 220;
 const WORKTREE_NAME = 40;
 
 /**
- * @typedef {{ ok: boolean, detail: string }} Probe
+ * @typedef {{ ok: boolean, detail: string, warnings?: string[], unread?: boolean }} Probe
  * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
- * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean }} GhPr
+ * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean, createdAt?: string }} GhPr
  * @typedef {{ status: string, conclusion: string, url: string }} GhRun
  *
  * @typedef {object} Facts
@@ -49,6 +54,9 @@ const WORKTREE_NAME = 40;
  * @property {Probe} skills
  * @property {GhIssue[]} issues every factory:task issue
  * @property {GhPr[]} prs PRs into develop
+ * @property {{ approved: number | null, runs: import('./lib/build-runs.mjs').RecordedRun[], error?: string, runsUnread?: boolean }} [spending]
+ *   the agent calls the spec PR approved, and this cycle's Build runs. `error` when either is
+ *   there but can't be used; `runsUnread` when it's the runs, without which no run can start
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
  */
@@ -56,7 +64,8 @@ const WORKTREE_NAME = 40;
 /**
  * Turns what was read into checks and the workflow's args. Pure.
  * @param {Facts} facts
- * @param {{ plugin: string, maxAgentCalls: number, maxParallel: number, now: string }} options
+ * @param {{ plugin: string, maxAgentCalls: number | null, maxParallel: number, now: string }} options
+ *   maxAgentCalls: the limit the owner gave for this run, if they did
  */
 export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
   const repo = facts.repo;
@@ -114,14 +123,16 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
       ? `ci on develop: ${ci.status === 'completed' ? ci.conclusion : ci.status} (${ci.url})`
       : 'ci has never run on develop',
     ci && ci.status !== 'completed'
-      ? `Wait for it: gh run watch ${ci.url.split('/').pop()} --repo ${repo} --exit-status`
+      ? `Wait for it: ${GH} run watch ${ci.url.split('/').pop()} --repo ${repo} --exit-status`
       : 'Fix develop until ci is green (a fix PR into develop), then run /factory:build again.',
   );
   check(
     'protection',
     facts.protection.ok,
     facts.protection.detail,
-    `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
+    facts.protection.unread
+      ? 'Run /factory:build again once GitHub answers. If it keeps saying this, its reason above is what to fix.'
+      : `Run node "${plugin}/bin/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
   );
   check(
     'skills',
@@ -143,7 +154,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
   const done = [];
   /** @type {{ number: number, title: string }[]} */
   const blocked = [];
-  /** @type {{ issue: number, pr: number, command: string }[]} */
+  /** @type {{ issue: number, pr: number, command: string, ifItFails?: string }[]} */
   const fixups = [];
   /** @type {{ number: number, title: string, kind: 'feat' | 'fix', dependsOn: number[], risk: string, areas: string[], pr: number, branch: string }[]} */
   const buildable = [];
@@ -151,7 +162,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     const labels = new Set(issue.labels.map((l) => l.name));
     const linked = prsByIssue.get(issue.number) ?? [];
     const merged = linked.find((pr) => pr.state === 'MERGED');
-    const unlabel = `gh issue edit ${issue.number} --repo ${repo} --remove-label factory:in-progress`;
+    const unlabel = `${GH} issue edit ${issue.number} --repo ${repo} --remove-label factory:in-progress`;
     if (issue.state === 'CLOSED') {
       done.push(issue.number);
       // A closed issue still marked in progress (T36: the fixer closed it and left the label).
@@ -162,21 +173,21 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
       fixups.push({
         issue: issue.number,
         pr: merged.number,
-        command: `${labels.has('factory:in-progress') ? `${unlabel} && ` : ''}gh issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
+        command: `${labels.has('factory:in-progress') ? `${unlabel} && ` : ''}${GH} issue close ${issue.number} --repo ${repo} --reason completed --comment "Merged into develop in #${merged.number}; it ships with the next release."`,
       });
     } else if (labels.has('factory:blocked')) {
       blocked.push({ number: issue.number, title: issue.title });
     } else if (labels.has('factory:ready') || labels.has('factory:in-progress')) {
       const open = linked.find((pr) => pr.state === 'OPEN');
       const parsed = parseTaskIssue(issue.body);
-      const risk = [...labels].find((l) => l.startsWith('risk:'))?.slice(5) ?? parsed.risk;
       // Blocking an issue turns its PR into a draft, which GitHub won't merge (T36): the issue
       // is ready again, so its PR is too.
       if (open?.isDraft)
         fixups.push({
           issue: issue.number,
           pr: open.number,
-          command: `gh pr ready ${open.number} --repo ${repo}`,
+          command: `${GH} pr ready ${open.number} --repo ${repo}`,
+          ifItFails: `Press "Ready for review" on https://github.com/${repo}/pull/${open.number}`,
         });
       buildable.push({
         number: issue.number,
@@ -185,7 +196,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
         // next version: what Verify found, or a bug, is a fix; any other task is a feature.
         kind: labels.has('factory:found-in-verify') || labels.has('bug') ? 'fix' : 'feat',
         dependsOn: parsed.dependsOn,
-        risk: ['low', 'medium', 'high'].includes(risk) ? risk : 'high',
+        risk: riskOf(issue),
         areas: [...labels].filter((l) => l.startsWith('area:')).map((l) => l.slice(5)),
         pr: open?.number ?? 0,
         branch: open?.headRefName ?? '',
@@ -203,6 +214,33 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     "Edit the issues' Depends on sections so they don't depend on each other in a loop.",
   );
 
+  const budget = budgetFor(facts, {
+    given: maxAgentCalls,
+    left: buildable.filter((i) => plan.waves.flat().includes(i.number)),
+    done,
+    prsByIssue,
+  });
+  // The first wave: nothing later can start without it.
+  const first = buildable.filter((i) => plan.waves[0]?.includes(i.number)).map(leastCalls);
+  const least = first.length ? Math.min(...first) : 0;
+  const { error, runsUnread = false } = facts.spending ?? {};
+  const { approved, used, usedIsExact, expected, limit } = budget;
+  const about = usedIsExact ? '' : 'about ';
+  const more = `run /factory:build --max-agent-calls ${Math.max(expected, least)}`;
+  check(
+    'budget',
+    !runsUnread && (maxAgentCalls !== null || (!error && limit >= least)),
+    (maxAgentCalls === null || runsUnread ? error : undefined) ??
+      (maxAgentCalls !== null
+        ? `you gave this run at most ${limit} agent calls`
+        : approved === null
+          ? `at most ${limit} agent calls a run, as the spec PR approved no number`
+          : `Build may use ${limit} more agent calls: ${approved} approved, ${about}${used} used${limit >= least ? '' : `. The cheapest issue it could start needs at least ${least}`}`),
+    error
+      ? `Put that right${runsUnread ? '' : `. Or, to allow one run without it, ${more} yourself`}.`
+      : `To allow more for one run, ${more} yourself: Claude never raises it.`,
+  );
+
   const args = {
     repo,
     plugin,
@@ -211,7 +249,7 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     // Blocked before this run (by a run that was cut off, say): the run still ends blocked, the
     // way the uninterrupted run would have (CP6).
     blocked,
-    maxAgentCalls,
+    maxAgentCalls: limit,
     maxParallel,
     reviewRounds: 3,
     fixRounds: 2,
@@ -229,7 +267,77 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     skipped: plan.skipped,
     blocked,
     fixups,
+    budget,
+    ...(facts.protection.warnings?.length ? { warnings: facts.protection.warnings } : {}),
   };
+}
+
+/** An issue's risk: its label, else what its body says, else high. @param {GhIssue} issue */
+function riskOf(issue) {
+  const label = issue.labels.find((l) => l.name.startsWith('risk:'))?.name.slice(5);
+  const risk = label ?? parseTaskIssue(issue.body).risk;
+  return risk === 'low' || risk === 'medium' ? risk : 'high';
+}
+
+/**
+ * What Build may spend in this run, and whether that should finish the issues left.
+ * @param {Facts} facts
+ * @param {{ given: number | null, left: { risk: string }[], done: number[], prsByIssue: Map<number, GhPr[]> }} run
+ */
+function budgetFor(facts, { given, left, done, prsByIssue }) {
+  const { perIssue } = ESTIMATES;
+  const estimate = (/** @type {string} */ risk) =>
+    perIssue[/** @type {keyof typeof perIssue} */ (risk)];
+  const { approved = null, runs = [], error } = facts.spending ?? {};
+  const known = new Map(
+    facts.issues.map((issue) => {
+      const opened = (prsByIssue.get(issue.number) ?? [])
+        .filter((pr) => pr.state !== 'CLOSED')
+        .map((pr) => pr.createdAt ?? '')
+        .filter(Boolean)
+        .sort();
+      const { number } = issue;
+      const about = { estimate: estimate(riskOf(issue)), done: done.includes(number) };
+      return [number, { ...about, prOpenedAt: opened[0] ?? null }];
+    }),
+  );
+  const { used, exact } = usedByRuns(runs, known);
+  const expected = Math.ceil(left.reduce((sum, i) => sum + estimate(i.risk), 0) * 1.5);
+  const rest = approved === null ? ESTIMATES.maxAgentCalls : Math.max(0, approved - used);
+  const limit = given ?? rest;
+  const last = runs.at(-1);
+  return {
+    approved,
+    used: error ? null : used,
+    usedIsExact: exact && !error,
+    expected,
+    limit,
+    enough: limit >= expected,
+    // Cut off, or still going in another session: GitHub can't tell.
+    ...(last?.used === null ? { unended: { id: last.id, startedAt: last.startedAt } } : {}),
+    ...(error ? { error } : {}),
+  };
+}
+
+/**
+ * What the spec PR approved, and what this cycle's runs used of it.
+ * @param {string} repo @param {number} pr
+ * @returns {Required<Facts>['spending']}
+ */
+function readSpending(repo, pr) {
+  let runs;
+  try {
+    runs = readRuns(repo, pr);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    return { approved: null, runs: [], error: err.message, runsUnread: true };
+  }
+  try {
+    return { approved: readApproval(pr, repo)?.buildBudget ?? null, runs };
+  } catch (err) {
+    if (!(err instanceof ApprovalError)) throw err;
+    return { approved: null, runs, error: err.message };
+  }
 }
 
 /** @param {string[]} argv */
@@ -249,9 +357,10 @@ function main(argv) {
     process.stderr.write(`${/** @type {Error} */ (err).message}\n${USAGE}\n`);
     return 2;
   }
-  const whole = (/** @type {string | undefined} */ text, /** @type {number} */ fallback) =>
+  /** @template T @param {string | undefined} text @param {T} fallback */
+  const whole = (text, fallback) =>
     text === undefined ? fallback : /^[1-9]\d*$/.test(text) ? Number(text) : NaN;
-  const maxAgentCalls = whole(values['max-agent-calls'], ESTIMATES.maxAgentCalls);
+  const maxAgentCalls = whole(values['max-agent-calls'], null);
   const maxParallel = whole(values['max-parallel'], 6);
   if (values.help || Number.isNaN(maxAgentCalls) || Number.isNaN(maxParallel)) {
     process.stderr.write(`${USAGE}\n`);
@@ -297,6 +406,7 @@ function main(argv) {
     ).stdout.trim();
     facts = {
       repo,
+      ...(gate1Merged ? { spending: readSpending(repo, gate1.pr) } : {}),
       gate1,
       gate1Merged,
       guard: guardProbe(repo),
@@ -335,7 +445,7 @@ function main(argv) {
         '--limit',
         '500',
         '--json',
-        'number,state,headRefName,body,isDraft',
+        'number,state,headRefName,body,isDraft,createdAt',
       ]),
     };
   } catch (err) {
@@ -385,16 +495,33 @@ export function guardProbe(repo) {
 }
 
 /**
- * Runs one of this plugin's read-only checks and reports whether it passed.
+ * Runs one of this plugin's read-only checks and reports whether it passed, with what it
+ * couldn't read in a cloud session.
  * @param {string[]} args the script and its arguments
  * @param {string} failure
  * @returns {Probe}
  */
 export function probe([script, ...args], failure) {
   const result = spawnSync(process.execPath, [join(BIN, script), ...args], { encoding: 'utf8' });
+  const warnings = (result.stdout ?? '')
+    .split('\n')
+    .filter((line) => line.endsWith(UNREAD))
+    .map((line) => line.replace(/^\W+/, ''));
+  const more = warnings.length ? { warnings } : {};
+  if (script === 'protect-repo.mjs' && result.status === 4) {
+    return {
+      ok: false,
+      unread: true,
+      detail: `GitHub couldn't be read, so protection isn't known (${(result.stderr ?? '').trim().split('\n')[0]})`,
+    };
+  }
   return result.status === 0
-    ? { ok: true, detail: `${script.replace('.mjs', '')} passed` }
-    : { ok: false, detail: `${failure} (exit ${result.status})` };
+    ? {
+        ok: true,
+        detail: `${script.replace('.mjs', '')} passed`,
+        ...more,
+      }
+    : { ok: false, detail: `${failure} (exit ${result.status})`, ...more };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

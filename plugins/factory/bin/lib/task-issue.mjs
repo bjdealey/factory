@@ -5,12 +5,14 @@
 // are read.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FIRST_CYCLE } from './cycle.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
 import { validate } from './schema.mjs';
 
 /** Most files an issue should touch before it's split (SPEC-define, "Size"). */
 export const MAX_LIKELY_FILES = 5;
-const MARKER = /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?\s*-->/;
+const MARKER =
+  /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?\s*-->/;
 
 /**
  * @typedef {object} PlannedIssue
@@ -140,8 +142,9 @@ function topoOrder(issues, byKey) {
  * The issue body, in the format Build and Verify read.
  * @param {PlannedIssue} issue
  * @param {Map<string, number>} numbers  issue numbers of the keys it depends on
+ * @param {string} [cycle]  the slug of the cycle that plans it
  */
-export function renderTaskIssue(issue, numbers) {
+export function renderTaskIssue(issue, numbers, cycle) {
   const deps = issue.dependsOn.map((k) => {
     const n = numbers.get(k);
     if (n === undefined) throw new Error(`renderTaskIssue: no issue number yet for "${k}"`);
@@ -151,7 +154,7 @@ export function renderTaskIssue(issue, numbers) {
     ? `\`\`\`sh\n${issue.verify}\n\`\`\``
     : `\`${issue.verify}\``;
   return [
-    `<!-- factory:task v1 key=${issue.key} -->`,
+    `<!-- factory:task v1 key=${issue.key}${cycle ? ` cycle=${cycle}` : ''} -->`,
     '## Goal',
     issue.goal,
     '',
@@ -237,6 +240,13 @@ export function parseTaskIssue(body) {
  * @param {string} body
  */
 export const taskKey = (body) => MARKER.exec(body)?.[1];
+
+/**
+ * The cycle that planned an issue. One without a cycle in its marker is from the first: issues
+ * had none before 0.11.0.
+ * @param {string} body
+ */
+export const taskCycle = (body) => MARKER.exec(body)?.[2] ?? FIRST_CYCLE;
 
 /** The labels a planned issue gets. @param {PlannedIssue} issue */
 export const taskLabels = (issue) => [

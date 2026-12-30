@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { delimiter, extname, join } from 'node:path';
+import { GitHubUnavailableError, ghStatus } from './gh.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
 import { validate } from './schema.mjs';
 import { renderText } from './templates.mjs';
@@ -144,15 +145,17 @@ function which(name, env) {
 export function defaultExec(env = process.env) {
   return (argv) => {
     const [name, ...args] = argv;
-    // Tests replace gh with a stub, as in lib/gh.mjs.
-    if (name === 'gh' && env.FACTORY_GH_BIN) {
-      const stub = env.FACTORY_GH_BIN;
-      const [cmd, pre] = /\.(c|m)?js$/.test(stub) ? [process.execPath, [stub]] : [stub, []];
-      const r = spawnSync(cmd, [...pre, ...args], { encoding: 'utf8', env, timeout: 30_000 });
-      return { status: r.status, stdout: `${r.stdout ?? ''}\n${r.stderr ?? ''}` };
-    }
-    const file = which(name, env);
+    const file = name === 'gh' && env.FACTORY_GH_BIN ? env.FACTORY_GH_BIN : which(name, env);
     if (!file) return { status: null, stdout: '', missing: true };
+    if (name === 'gh') {
+      try {
+        const r = ghStatus(args, { env, timeout: 30_000 });
+        return { status: r.status, stdout: `${r.stdout}\n${r.stderr}` };
+      } catch (err) {
+        if (!(err instanceof GitHubUnavailableError)) throw err;
+        return { status: 1, stdout: err.message };
+      }
+    }
     /** @type {import('node:child_process').SpawnSyncOptionsWithStringEncoding} */
     // A shell sets `_` to the command it runs, and some tools find themselves through it: the
     // Railway IaC SDK runs `$_ --version`, and refuses to run when `_` is still the node that

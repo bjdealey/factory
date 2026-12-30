@@ -92,7 +92,10 @@ describe('Verify agents', () => {
     assert.equal(fields.name, 'release-lead');
     assert.equal(fields.model, 'opus');
     assert.match(body, /release-version\.mjs/);
-    assert.match(body, /titled `chore: bump version to <version>`/);
+    assert.match(
+      body,
+      /gh\.mjs" pr create --base develop --title "chore: bump version to <version>"/,
+    );
     assert.match(body, /\*\*Don't merge it\*\*/);
     assert.doesNotMatch(body, /gh pr merge/);
   });

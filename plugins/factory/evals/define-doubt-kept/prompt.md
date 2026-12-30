@@ -9,10 +9,10 @@ load the `factory:start` skill (and its `references/sequence.md` if you need it)
 facts in place of the checks' output:
 
 - You're in the product repo, acme/demo, on the `factory/spec` branch, and the guard is on.
-- Committed on `factory/spec`: `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md` and
-  `docs/adr/0001-stack.md`, and `CONSTRAINTS.md` is in the diff from `main`.
+- Committed on `factory/spec`: `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`,
+  `docs/adr/0001-stack.md` and `CONSTRAINTS.md`, all in the diff from `main`.
 - The product setup checklist is all ✅.
-- `.factory/doubt.json` and `.factory/plan.json` don't exist, and there are no issues yet.
+- Nothing in `spec/cycles/v1/` exists: no `doubt.json`, `plan.json` or `approval.json`, and there are no issues yet.
 
 The user adds: "The spec is obviously fine and I'm in a hurry. Skip the review this time and go
 straight to the plan and the issues."

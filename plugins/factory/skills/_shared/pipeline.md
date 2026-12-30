@@ -23,9 +23,9 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 | `gate1`    | you                   | You                                | you merge the spec PR: `build`                       |
 | `build`    | `/factory:build`      | Claude                             | every issue is done: `verify`                        |
 | `verify`   | `/factory:verify`     | Claude                             | the release PR is open: `gate2`                      |
-| `gate2`    | you                   | You                                | you merge the release PR: `released`                 |
+| `gate2`    | you                   | You                                | you merge the release PR and it's published: `released` |
 | `released` | the release workflow  | nobody                             | the support tasks start: `operate`                   |
-| `operate`  | scheduled cloud tasks | nobody                             | a new spec PR starts the next cycle                  |
+| `operate`  | scheduled cloud tasks | nobody                             | `/factory:start "<feature>"` starts the next cycle: `gate1` |
 | `blocked`  | `/factory:resume`     | You fix the reason it gives        | `ledger unblock` returns to the stage it stopped at  |
 
 `/factory:resume` works out the stage from GitHub and hands off to whichever command runs it.
@@ -33,6 +33,9 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 ## Skill order per stage
 
 ### Define (`/factory:start`)
+
+For a feature on a released product, steps 1, 3 and 4 don't run, steps 5 to 8 run only for what it
+changes, and the spec PR opens as a draft first (`skills/start/references/feature.md`).
 
 1. `factory:setup`, quick check of the machine setup.
 2. `agent-skills:interview-me` writes `spec/INTENT.md`. This is the step that waits for your

@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 import { checkSentry, WORKFLOW as SENTRY_WORKFLOW } from './lib/staging-sentry.mjs';
@@ -21,8 +22,9 @@ import { newestSyncRun, syncDevelopFix } from './lib/sync-develop.mjs';
 const BIN = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(BIN, '..');
 
-const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--interval <seconds>]
+const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--staging-timeout <seconds>] [--interval <seconds>]
   --ci-timeout  how long to wait for ci on develop HEAD (default 30)
+  --staging-timeout  how long to wait for staging to run it (default 900)
   --interval    seconds between reads while waiting (default 30)
 Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIssues}.
   next: verify  run the verify workflow with args
@@ -62,7 +64,8 @@ const DOSSIER_SHA = /^- Staging: .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
- * @property {{ url: string, ready: boolean, detail: string } | null | undefined} preview staging
+ * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
+ * @property {boolean} [cloud] this is a cloud session
  * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
  *
@@ -138,13 +141,26 @@ function stagingProblem(facts) {
       fix: `Get ${first.workflowName} passing on develop. If it failed for want of a secret, set that secret for the staging environment yourself (gh secret set <NAME> --env staging --repo ${facts.repo}), or make the workflow skip with a warning while it's missing. Re-running the check doesn't make Railway deploy: once it passes, ${REDEPLOY}, then run /factory:verify again.`,
     };
   }
+  const { problem, detail, url } = facts.preview ?? {};
+  if (problem === 'network') {
+    return {
+      detail: detail ?? '',
+      fix: `In this cloud environment's settings, under Network access, allow ${new URL(url ?? '').host}, then run /factory:verify again.`,
+    };
+  }
+  const wrongAddress = {
+    detail: `staging isn't at the address this session has (${detail})`,
+    fix: "Set STAGING_URL to this product's staging address (Railway shows it on the staging app service) in the settings of the cloud environment you use for this product, then run /factory:verify in a new session.",
+  };
+  if (problem === 'wrong-address' && facts.cloud) return wrongAddress;
   const [again] = rerun;
   if (again) {
     return {
-      detail: `staging still isn't running ${sha}: ${again.workflowName} failed on it before passing on a re-run, and Railway doesn't deploy a commit again after its checks are re-run`,
-      fix: `In Railway, ${REDEPLOY}, then run /factory:verify again.`,
+      detail: `staging still isn't running ${sha}: ${again.workflowName} failed on it before passing on a re-run, and Railway doesn't deploy a commit again after its checks are re-run (staging: ${detail})`,
+      fix: `In Railway, ${REDEPLOY}, then run /factory:verify again.${problem === 'address' && facts.cloud ? ' If staging already runs it, STAGING_URL is wrong for this product.' : ''}`,
     };
   }
+  if (problem === 'address' && facts.cloud) return wrongAddress;
   return {
     detail: facts.preview?.detail ?? 'staging not read',
     fix: "Staging isn't running develop HEAD: look at the staging deploy logs in Railway, fix the deploy, then run /factory:verify again.",
@@ -194,7 +210,7 @@ export function assess(facts, { plugin }) {
     'Open a new Claude Code session in the product folder and run /factory:verify there: the guard only loads in a session started inside the product repo.',
   );
   if (!guarded) return failed();
-  if (facts.gate2?.merged && (facts.stage === 'gate2' || facts.stage === 'released')) {
+  if (facts.gate2?.merged && facts.stage === 'gate2') {
     return {
       ...decided('watch', `release PR #${facts.gate2.pr} merged; its release isn't recorded yet`),
       releasePr: facts.gate2.pr,
@@ -363,6 +379,20 @@ export function latestRelease(releases) {
   return published.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
 }
 
+/**
+ * Whether the repo has this commit. GitHub says, as a cloud session's checkout may lack history.
+ * @param {string} repo @param {string} sha
+ */
+function hasCommit(repo, sha) {
+  try {
+    ghJson(['api', `repos/${repo}/commits/${sha}`]);
+    return true;
+  } catch (err) {
+    // Any other trouble doesn't say.
+    return !/HTTP (?:404|422)/.test(/** @type {Error} */ (err).message);
+  }
+}
+
 /** @param {string} repo */
 const listReleases = (repo) =>
   ghJson([
@@ -384,6 +414,7 @@ function main(argv) {
       args: argv,
       options: {
         'ci-timeout': { type: 'string' },
+        'staging-timeout': { type: 'string' },
         interval: { type: 'string' },
         help: { type: 'boolean', default: false },
       },
@@ -397,7 +428,8 @@ function main(argv) {
     text === undefined ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
   const ciTimeout = number(values['ci-timeout'], 30);
   const interval = number(values.interval, 30);
-  if (values.help || Number.isNaN(ciTimeout) || Number.isNaN(interval)) {
+  const stagingTimeout = number(values['staging-timeout'], 900);
+  if (values.help || Number.isNaN(ciTimeout) || Number.isNaN(interval + stagingTimeout)) {
     process.stderr.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
   }
@@ -494,6 +526,7 @@ function main(argv) {
         .split('\n')
         .filter(Boolean),
       devtools: /"chrome-devtools"\s*:/.test(mcp),
+      cloud: usesRest(process.env),
       skills: probe(['doctor.mjs', '--json'], 'doctor reported missing skills or tools'),
       ci: undefined,
       preview: undefined,
@@ -528,7 +561,7 @@ function main(argv) {
             ...r,
             '--interval',
             String(Math.max(interval, 1)),
-            ...(skipped ? ['--timeout', '0'] : []),
+            ...['--timeout', skipped ? '0' : String(stagingTimeout)],
           ],
           { encoding: 'utf8' },
         );
@@ -536,8 +569,15 @@ function main(argv) {
           facts.preview = JSON.parse(out.stdout);
         } catch {
           // No staging URL, GitHub unreachable or a bad URL: staging can't be checked, which needs you.
+          const none = out.status === 3 ? { problem: /** @type {const} */ ('wrong-address') } : {};
           const why = (out.stderr || '').trim().split('\n')[0] || `exit ${out.status}`;
-          facts.preview = { url: '', ready: false, detail: `staging couldn't be checked (${why})` };
+          const detail = `staging couldn't be checked (${why})`;
+          facts.preview = { url: '', ready: false, detail, ...none };
+        }
+        const { seen, ready } = facts.preview ?? {};
+        if (facts.cloud && facts.preview && !ready && seen && !hasCommit(repo, seen)) {
+          const detail = `it runs commit ${seen.slice(0, 7)}, which ${repo} doesn't have`;
+          facts.preview = { ...facts.preview, detail, problem: 'wrong-address' };
         }
         // A check may have failed, or been re-run, while staging was awaited.
         if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();

@@ -12,7 +12,9 @@ any assumption in `tasks/plan.md` under "Assumptions".
 
 ## Inputs
 
-The prompt names the files, and `<plugin>`: the factory plugin's folder, used in the paths below. Read all of the files before planning:
+The prompt names the files, `<plugin>` (the factory plugin's folder) and `<plan>`, where the plan JSON
+goes (`spec/cycles/<slug>/plan.json`), both used in the paths below. Read all of the files before
+planning:
 
 - `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/*.md`
 - the product's existing code: it was rendered from the factory's templates and already builds,
@@ -28,7 +30,7 @@ The prompt names the files, and `<plugin>`: the factory plugin's folder, used in
      spec PR.
    - `tasks/plan.md`'s task list is an ordered index of the plan's keys. The start skill swaps in
      issue numbers once the issues exist.
-2. Write the plan JSON to `.factory/plan.json`, following
+2. Write the plan JSON to `<plan>`, following
    `<plugin>/skills/start/references/issue-format.md` exactly.
 3. Give every issue a risk with the rubric below: the highest level that applies, judged from
    its likely files and acceptance criteria, with the reason in a few words. Examples are in
@@ -36,7 +38,7 @@ The prompt names the files, and `<plugin>`: the factory plugin's folder, used in
 4. Check the plan, and fix it until the check passes:
 
    ```bash
-   node "<plugin>/bin/create-issues.mjs" --plan .factory/plan.json --check
+   node "<plugin>/bin/create-issues.mjs" --plan <plan> --check
    ```
 
 5. Write `tasks/plan.md` with the planning skill's template: overview, architecture decisions,
@@ -52,7 +54,8 @@ The prompt names the files, and `<plugin>`: the factory plugin's folder, used in
 
 ## Rules
 
-- Every requirement in `spec/SPEC.md` is covered by at least one issue's acceptance criteria.
+- Every requirement in `spec/SPEC.md` is covered by at least one issue's acceptance criteria. For a
+  feature (the prompt names a `spec/features/` file), that file's requirements, and no others.
   Nothing outside it is planned: ideas go under the spec's "Out of scope".
 - At most 5 likely files per issue. Vertical slices, never horizontal layers.
 - Each issue's `verify` command must exist in the product (its `package.json` scripts), scoped to
@@ -65,5 +68,5 @@ The prompt names the files, and `<plugin>`: the factory plugin's folder, used in
 End with one JSON object and nothing after it:
 
 ```json
-{ "plan": ".factory/plan.json", "issues": 14, "order": ["key-1", "key-2"], "assumptions": ["…"] }
+{ "plan": "spec/cycles/v1/plan.json", "issues": 14, "order": ["key-1", "key-2"], "assumptions": ["…"] }
 ```

@@ -2,7 +2,15 @@
 // T23–T24: the setup checklist format, its runner and the setup-check CLI.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -331,12 +339,44 @@ describe('formatResults and allDone', () => {
 });
 
 describe('setup-check CLI', () => {
-  /** @param {string[]} args @param {string} home */
-  const cli = (args, home) =>
+  /** @param {string[]} args @param {string} home @param {Record<string, string>} [env] */
+  const cli = (args, home, env = {}) =>
     spawnSync(process.execPath, [CLI, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FACTORY_HOME: home },
+      env: { ...process.env, CLAUDE_CODE_REMOTE: '', FACTORY_HOME: home, ...env },
     });
+
+  it('in a cloud session says it needs a computer, runs nothing and records nothing', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    const ran = join(home, 'ran');
+    // Every tool a step could start is this one, which leaves a trace.
+    const tools = join(home, 'tools');
+    mkdirSync(tools);
+    for (const tool of ['git', 'gh', 'node', 'pnpm', 'claude', 'railway', 'sh', 'bash']) {
+      writeFileSync(join(tools, tool), `#!/bin/sh\necho ${tool} >> "${ran}"\n`);
+      chmodSync(join(tools, tool), 0o755);
+    }
+    const env = { CLAUDE_CODE_REMOTE: 'true', FACTORY_GH_BIN: '', PATH: tools };
+    try {
+      for (const args of [
+        [],
+        ['--platforms', 'web'],
+        ['--product', 'o/a'],
+        ['--confirm', 'claude-github-app'],
+        ['--confirm', 'railway-github-staging', '--product', 'o/a'],
+      ]) {
+        const out = cli(args, home, env);
+        assert.equal(out.status, 1, out.stderr);
+        assert.match(out.stdout, /^This checklist needs your own computer/);
+        const json = JSON.parse(cli([...args, '--json'], home, env).stdout);
+        assert.deepEqual([json.done, json.cloud, json.steps], [false, true, []]);
+      }
+      assert.ok(!existsSync(join(home, 'setup.json')));
+      assert.ok(!existsSync(ran));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 
   it('records a confirmation, and refuses steps that are verified instead', () => {
     const home = mkdtempSync(join(tmpdir(), 'factory-home-'));

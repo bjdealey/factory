@@ -2,10 +2,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { GitHubUnavailableError, restGh, usesRest } from './gh-rest.mjs';
 import { publicGhText } from './public-text.mjs';
 
-/** `gh` failed or returned something unusable: offline, signed out, or no access (exit 4). */
-export class GitHubUnavailableError extends Error {}
+// In a cloud session, all of these answer from REST: see gh-rest.mjs.
+export { GitHubUnavailableError, NotReadableHereError, UnsupportedGhError } from './gh-rest.mjs';
+
+const TIMEOUT = 60_000;
 
 /**
  * Runs a read-only `gh` command and parses its JSON output. `FACTORY_GH_BIN` replaces `gh`
@@ -20,6 +23,7 @@ export function ghJson(args, { cwd = process.cwd(), env = process.env } = {}) {
   try {
     stdout = runGh(args, cwd, env);
   } catch (err) {
+    if (err instanceof GitHubUnavailableError) throw err;
     throw new GitHubUnavailableError(`\`${label}\` failed: ${firstErrorLine(err)}`);
   }
   try {
@@ -60,6 +64,7 @@ export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = 
   try {
     return runGh(text.args, cwd, env, text.input);
   } catch (err) {
+    if (err instanceof GitHubUnavailableError) throw err;
     throw new GitHubUnavailableError(
       `\`gh ${args.slice(0, 2).join(' ')}\` failed: ${firstErrorLine(err)}`,
     );
@@ -69,21 +74,40 @@ export function ghRun(args, { cwd = process.cwd(), env = process.env, input } = 
 /**
  * Runs a long-lived read-only `gh` command, such as `gh event listen`, and returns its exit
  * status and output instead of throwing: there, a non-zero status can be an answer (8 means its
- * own --timeout passed). It has no timeout of its own, so pass the command's.
+ * own --timeout passed). It has no timeout of its own unless given one, so pass the command's. In a cloud session,
+ * a command it can't answer there still throws.
  * @param {string[]} args
- * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, timeout?: number, input?: string }} [options]
  * @returns {{ status: number, stdout: string, stderr: string }}
  */
-export function ghStatus(args, { cwd = process.cwd(), env = process.env } = {}) {
+export function ghStatus(args, { cwd = process.cwd(), env = process.env, timeout, input } = {}) {
+  const text = publicGhText(args, input);
+  if (usesRest(env)) {
+    try {
+      return { status: 0, stdout: runGh(text.args, cwd, env, text.input, timeout), stderr: '' };
+    } catch (err) {
+      if (err instanceof GitHubUnavailableError) throw err;
+      const failure = /** @type {{ status?: number, stdout?: string, stderr?: string }} */ (err);
+      return {
+        status: failure.status ?? 1,
+        stdout: String(failure.stdout ?? ''),
+        // A failed check is an answer: it has a status and says nothing on stderr.
+        stderr: failure.status ? String(failure.stderr ?? '') : firstErrorLine(err),
+      };
+    }
+  }
   const [command, prefix] = ghCommand(env);
   /** @param {string} file */
   const run = (file) =>
-    spawnSync(file, [...prefix, ...args], {
+    spawnSync(file, [...prefix, ...text.args], {
       cwd,
       env,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      ...(input === undefined ? {} : { input: text.input }),
       maxBuffer: 64 * 1024 * 1024,
+      timeout,
+      windowsHide: true,
     });
   let result = run(command);
   const fallback = windowsGhPath(env);
@@ -111,9 +135,28 @@ function ghCommand(env) {
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
  * @param {string} [input]
+ * @param {number} [timeout]  for each call
  * @returns {string}
  */
-function runGh(args, cwd, env, input) {
+function runGh(args, cwd, env, input, timeout = TIMEOUT) {
+  if (!usesRest(env)) return startGh(args, cwd, env, input, timeout);
+  const run = (
+    /** @type {string[]} */ a,
+    /** @type {string | undefined} */ sent,
+    /** @type {boolean | undefined} */ wait,
+  ) => startGh(a, cwd, env, sent, wait ? 0 : timeout);
+  return restGh(args, { run, cwd, env, input });
+}
+
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} [input]
+ * @param {number} [timeout]
+ * @returns {string}
+ */
+function startGh(args, cwd, env, input, timeout = TIMEOUT) {
   const [command, prefix] = ghCommand(env);
   /** @param {string} file */
   const run = (file) =>
@@ -124,7 +167,7 @@ function runGh(args, cwd, env, input) {
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       ...(input === undefined ? {} : { input }),
       maxBuffer: 64 * 1024 * 1024,
-      timeout: 60_000,
+      timeout,
     });
   try {
     return run(command);

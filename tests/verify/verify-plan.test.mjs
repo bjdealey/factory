@@ -6,13 +6,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parsePipelineSkills } from '../../plugins/factory/bin/lib/doctor-core.mjs';
+import { ghRun } from '../../plugins/factory/bin/lib/gh.mjs';
 import { decide, findingIssue } from '../../plugins/factory/bin/lib/fix-loop.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/bin/lib/plugin.mjs';
 import { assess, deployBlockers, latestRelease } from '../../plugins/factory/bin/verify-plan.mjs';
+import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 import { finding, STAGING } from './harness.mjs';
+
+after(removeClouds);
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def5';
 const PLUGIN = '/plugins/factory';
@@ -182,7 +186,7 @@ describe('verify-plan assess', () => {
         mainAhead: 2,
         syncDevelop: { databaseId: 8, status: 'queued', conclusion: '', url: 'u' },
       }).checks.find((c) => c.id === 'develop-has-main')?.fix ?? '',
-      /^Wait for sync-develop, .*: gh run watch 8 --repo /,
+      /^Wait for sync-develop, .*: node "[^"]+gh\.mjs" run watch 8 --repo /,
     );
   });
 
@@ -352,10 +356,11 @@ describe('verify-plan assess', () => {
   });
 
   it('a merged release PR whose release is not recorded goes to the release watch', () => {
-    const watch = plan({ stage: 'released', gate2: { pr: 41, merged: true }, ahead: 0 });
+    const watch = plan({ stage: 'gate2', gate2: { pr: 41, merged: true }, ahead: 0 });
     assert.equal(watch.next, 'watch');
     assert.equal(watch.releasePr, 41);
-    assert.equal(plan({ stage: 'gate2', gate2: { pr: 41, merged: true } }).next, 'watch');
+    // Once it's published, a rebuilt ledger says released: what's next is what's new on develop.
+    assert.equal(plan({ stage: 'released', gate2: { pr: 41, merged: true } }).next, 'verify');
     assert.equal(
       plan({ stage: 'operate', gate2: { pr: 41, merged: true }, ahead: 0 }).next,
       'nothing',
@@ -366,7 +371,7 @@ describe('verify-plan assess', () => {
   it('checks the guard before anything else, even a merged release PR', () => {
     const unguarded = plan({
       guard: { ok: false, detail: "this folder isn't a git checkout" },
-      stage: 'released',
+      stage: 'gate2',
       gate2: { pr: 41, merged: true },
     });
     assert.equal(unguarded.next, 'blocked');
@@ -374,6 +379,22 @@ describe('verify-plan assess', () => {
       unguarded.checks.map((c) => c.id),
       ['guard'],
     );
+  });
+
+  it('in a cloud session, names the one setting or deploy to fix, whichever is the cause', () => {
+    const rerun = { databaseId: 1, workflowName: 'ci', status: 'completed', conclusion: 'success' };
+    const fix = (/** @type {string | undefined} */ problem, attempt = 1, cloudy = true) => {
+      const preview = { url: STAGING, ready: false, detail: 'HTTP 404', problem };
+      const developRuns = [{ ...rerun, attempt, url: 'x' }];
+      return plan({ preview, developRuns, cloud: cloudy }).checks.find((c) => c.id === 'staging')
+        ?.fix;
+    };
+    assert.match(fix('address') ?? '', /^Set STAGING_URL/);
+    assert.match(fix('address', 2) ?? '', /^In Railway, redeploy/);
+    assert.match(fix('wrong-address', 2) ?? '', /^Set STAGING_URL/);
+    assert.match(fix('network', 2) ?? '', /Network access, allow/);
+    assert.match(fix(undefined) ?? '', /deploy logs in Railway/);
+    assert.match(fix('address', 1, false) ?? '', /deploy logs in Railway/);
   });
 
   it('uses the devtools sweep only when the repo configures it', () => {
@@ -429,7 +450,7 @@ describe('verify-plan.mjs', () => {
    * A product checkout with a guard, a ledger, an origin and every skill, and a way to run
    * verify-plan.mjs in it. Runs async: the staging stub lives in this process.
    * @param {string} stub the gh stand-in, relative to this file
-   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
+   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string, args?: string[]) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
    */
   async function withProduct(stub, use) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -493,11 +514,11 @@ describe('verify-plan.mjs', () => {
       await use({
         dir,
         sha: git('rev-parse', 'HEAD'),
-        plan: (extra = {}, folder = '') =>
+        plan: (extra = {}, folder = '', args = []) =>
           new Promise((resolve) => {
             execFile(
               process.execPath,
-              [join(bin, 'verify-plan.mjs'), '--interval', '1'],
+              [join(bin, 'verify-plan.mjs'), '--interval', '1', ...args],
               { cwd: join(product, folder), env: { ...env, ...extra } },
               (err, stdout, stderr) =>
                 resolve({
@@ -526,6 +547,96 @@ describe('verify-plan.mjs', () => {
         assert.equal(json.args, undefined);
       }
     });
+  });
+
+  it('gets as far in a cloud session, or stops with the one setting to change', async () => {
+    let sha = '';
+    const staging = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'ok', sha }));
+    });
+    // The session's proxy, which allows no other host.
+    staging.on('connect', (_req, socket) => socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'));
+    await new Promise((resolve) => staging.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (staging.address());
+    const here = `http://127.0.0.1:${port}`;
+    const HOST = 'app-staging-1a2b.up.railway.app';
+    const PROXY = 'Access to this GitHub Actions path is not permitted through this proxy.';
+    const refused = { status: 403, body: { message: PROXY } };
+    try {
+      await withProduct('./gh-sentry-stub.mjs', async (product) => {
+        sha = product.sha;
+        const ci = { databaseId: 1, headSha: sha, status: 'completed', conclusion: 'success' };
+        const answers = {
+          '/releases': [{ tag_name: 'v0.1.0', draft: false, published_at: '2026-12-01T00:00:00Z' }],
+          '/user': { login: 'octo' },
+          '/pulls': [],
+          '/issues': [],
+          '/actions/variables': refused,
+          '/actions/variables/STAGING_URL': refused,
+          '/actions/secrets': refused,
+          '/deployments': [],
+          runs: [
+            { has: 'ci.yml', stdout: [{ ...ci, url: 'https://github.com/o/r/actions/runs/1' }] },
+            { has: '--commit', stdout: [] },
+          ],
+        };
+        /** @param {Record<string, any>} [more] @param {Record<string, string>} [env] @param {string[]} [args] */
+        const plan = async (more = {}, env = {}, args = []) => {
+          const gh = cloud({ ...answers, ...more });
+          const session = Object.fromEntries(
+            Object.entries(gh.env).filter(([name]) => name.startsWith('FACTORY_GH_')),
+          );
+          const out = await product.plan({ STAGING_URL: '', ...session, ...env }, '', args);
+          assert.deepEqual(gh.writes(), []);
+          return out;
+        };
+
+        const ready = await plan({}, { STAGING_URL: here });
+        assert.equal(ready.json.next, 'verify', ready.text);
+        assert.equal(ready.json.args.stagingUrl, here);
+        assert.match(ready.json.args.warnings.join(), /can't read whether Sentry is set up/);
+
+        const one = (/** @type {any} */ json) =>
+          json.checks.filter((/** @type {any} */ c) => !c.ok).map((/** @type {any} */ c) => c.fix);
+        const none = await plan();
+        assert.equal(none.json.next, 'blocked', none.text);
+        assert.equal(one(none.json).length, 1);
+        assert.match(one(none.json)[0], /^Set STAGING_URL .* cloud environment/);
+
+        // Another product's staging answers just like this one's.
+        sha = 'f'.repeat(40);
+        const at = { STAGING_URL: here };
+        const other = await plan({}, at, ['--staging-timeout', '0']);
+        assert.match(other.json.detail, /runs commit fffffff, which o\/r doesn't have/);
+        assert.match(one(other.json)[0], /^Set STAGING_URL /);
+        const older = await plan({ [`/commits/${sha}`]: { sha } }, at, ['--staging-timeout', '0']);
+        assert.match(one(older.json)[0], /look at the staging deploy logs in Railway/);
+
+        const network = { HTTPS_PROXY: here, https_proxy: here, NO_PROXY: '', no_proxy: '' };
+        const status = { state: 'success', environment_url: `https://${HOST}` };
+        const blocked = await plan(
+          {
+            '/deployments': [{ id: 1, environment: 'staging' }],
+            '/deployments/1/statuses': [status],
+          },
+          network,
+        );
+        assert.equal(blocked.json.next, 'blocked', blocked.text);
+        assert.equal(one(blocked.json).length, 1);
+        assert.match(one(blocked.json)[0], new RegExp(`Network access, allow ${HOST}, then`));
+
+        // Said in the session only: posted on GitHub, the same text doesn't name the host.
+        const posted = cloud({ 'POST /issues/5/comments': { html_url: 'x' } });
+        const args = ['issue', 'comment', '5', '--repo', 'o/r', '--body', blocked.json.detail];
+        ghRun(args, { env: posted.env });
+        const sent = JSON.stringify(posted.writes());
+        assert.match(sent, /STAGING_URL/);
+        assert.doesNotMatch(sent, /railway\.app/);
+      });
+    } finally {
+      staging.close();
+    }
   });
 
   it('reads the release, ci, staging and Sentry, then hands Verify its args', async () => {

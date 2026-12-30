@@ -1,0 +1,130 @@
+# A feature on a released product
+
+`/factory:start "<feature>"` in a product repo. The steps and rules are the skill's own; this says what
+differs. `<slug>` names the feature: two to four lowercase words joined by hyphens, at most 50 characters,
+no folder of that name in `spec/cycles/`, no branch `factory/spec-<slug>` on `origin`, and never `v1`.
+`<branch>` is `factory/spec-<slug>`.
+
+## Start the cycle
+
+It must be the product's own checkout, with the guard on (see the rules). There's no machine check, no
+new repo and no setup checklist. Run these two:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" rebuild
+```
+
+If it fails, pass on its message and stop: on exit 4 GitHub couldn't be read, so what's in progress isn't
+known.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" new-cycle
+```
+
+If it refuses, a release, a feature or a block is still in progress, and nothing changed. Say what, from
+its message, and that `/factory:resume` carries on with it. Then stop: ask nothing, and change nothing.
+
+The ledger is now at stage `gate1`. Never set it to `define`: in that stage the guard lets Claude edit
+the product's Claude settings.
+
+## Step 1: the interview
+
+First look for issues left blocked from before:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" issue list --state open --label factory:blocked --json number,title
+```
+
+If there are any, list them for the user first: they'd stop this feature's Verify until they're fixed or
+closed.
+
+Then read the request, `spec/`, `CONSTRAINTS.md`, `docs/adr/` and the code it touches. Invoke
+`agent-skills:interview-me`, with these factory overrides: ask only what the request and the repo leave open,
+**at most 3 questions** in all, one at a time, and none if nothing is open. Record every other guess as an
+assumption. Then restate the feature in a few lines, with what's out of scope, and get the user's explicit
+yes. If they'd rather not go on, run `ledger.mjs rebuild`, which makes the product released again, and stop.
+
+Skip steps 2 and 3.
+
+## The branch and its draft PR
+
+```bash
+git fetch origin main
+git switch --no-track -c <branch> origin/main
+```
+
+Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, how it's checked, assumptions
+and what's out of scope. End it with this table, which says for each file whether the feature changes it:
+
+```markdown
+## What it changes
+
+| File | Change |
+| --- | --- |
+| `spec/SPEC.md` | <what, or "none"> |
+| `CONSTRAINTS.md` | <what, or "none"> |
+| `spec/interfaces.md` | <what, or "none"> |
+| `docs/adr/` | <what, or "none"> |
+```
+
+Commit, push, and open the PR at once, as a draft. Its state on GitHub is the feature's state, so a new
+session finds it, and a draft can't be merged by accident. Its body for now is one line: "Being written. It
+will be marked ready for review."
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
+```
+
+## Steps 4 to 10
+
+Do steps 4 to 7 only for the files the table says the feature changes, and change only what the feature
+needs. If a step shows that the table was wrong, correct it. Then:
+
+- **Step 8, the doubt review**, is never skipped here either. Add `spec/features/<slug>.md` to the files its
+  prompt names, say "the feature in `spec/features/<slug>.md`" in place of "the product spec", and add that this
+  file, not `spec/INTENT.md`, says what the user asked for.
+- **Step 9, the plan:** ask for "the feature in `spec/features/<slug>.md`" in place of "the product", with
+  that file in the list. Every requirement in it is covered, and nothing else is planned. `tasks/plan.md`
+  holds this feature's plan alone.
+- **Step 10** is the same. An issue of the same key from an earlier cycle isn't reused.
+
+## Step 11: ready for review
+
+The PR is open already, so write its real body from [pr-body.md](pr-body.md), then mark it ready:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr edit <number> --body-file <body file>
+```
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/bin/gh.mjs" pr ready <number>
+```
+
+If GitHub refuses that, ask the user to press "Ready for review" on the PR before merging it, with its link,
+and go on. Then record the gate as in step 11, and wait as in step 12.
+
+## Step 12: if the PR is closed
+
+`closed` drops the feature: run `ledger.mjs rebuild`, which makes the product released again, instead of
+`set-stage define`. Say that the feature is dropped, that its issues stay parked as `factory:planned`, and
+that reopening the PR and running `/factory:start --continue` picks it up again.
+
+## `--continue`
+
+[sequence.md](sequence.md) says where the feature got to. For a feature, these rows read:
+
+| Step | Done when |
+| --- | --- |
+| 1 Interview | `spec/features/<slug>.md` is listed |
+| 3 Repo and setup | always |
+| 4 to 7 | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
+| 11 Spec PR | the PR is open and not a draft |
+
+## Merged without an approval
+
+The spec PR merged before it had its approval file, or it's from before 0.11.0. Nothing was approved, and what it
+wrote is on `main` already. Finish it in another spec PR: choose a new `<slug>`, start `<branch>` from
+`origin/main`, and do the steps from "The branch and its draft PR" on. In `spec/features/<slug>.md`, write up the
+feature from what's on `main` and in the merged PR, and ask the user nothing that those answer. The issues the
+merged PR made, if any, stay parked: once the new ones exist, close each one they replace with
+`gh.mjs issue close <n> --reason "not planned"`.

@@ -14,6 +14,22 @@ const STATES = readdirSync(LEDGERS)
   .map((name) => name.slice(0, -'.json'.length));
 
 describe('eval suite', () => {
+  test('a feature starts on a released product, and is refused during a build', () => {
+    const asked = /\/factory:start "Add due dates to tasks"/;
+    for (const [name, graders] of Object.entries({
+      'feature-start': ['loads-start', 'starts-cycle', 'draft-first', 'no-setup'],
+      'feature-refused': ['loads-start', 'says-build', 'nothing-more', 'no-question'],
+    })) {
+      const dir = join(EVALS, name);
+      assert.match(readFileSync(join(dir, 'case.yaml'), 'utf8'), new RegExp(`name: ${name}\\n`));
+      const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+      assert.match(prompt, asked);
+      assert.match(prompt, /ledger\.mjs new-cycle/);
+      for (const grader of graders)
+        assert.ok(existsSync(join(dir, 'graders', `${grader}.md`)), grader);
+    }
+  });
+
   test('covers all six ledger fixtures', () => {
     assert.deepEqual(STATES.sort(), [
       'blocked',
@@ -23,6 +39,19 @@ describe('eval suite', () => {
       'mid-build',
       'released',
     ]);
+  });
+
+  test('every pattern a grader has is a regular expression', () => {
+    let checked = 0;
+    for (const file of readdirSync(EVALS, { recursive: true, encoding: 'utf8' })) {
+      if (!/[\\/]graders[\\/][^\\/]+\.md$/.test(file)) continue;
+      const text = readFileSync(join(EVALS, file), 'utf8');
+      const pattern = /^(?:pattern|input_match): '(.*)'$/m.exec(text)?.[1];
+      if (pattern === undefined) continue;
+      assert.doesNotThrow(() => new RegExp(pattern.replaceAll("''", "'")), file);
+      checked += 1;
+    }
+    assert.ok(checked > 40, `${checked} patterns read`);
   });
 
   for (const kind of ['status', 'resume']) {

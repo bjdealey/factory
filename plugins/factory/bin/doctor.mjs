@@ -2,18 +2,24 @@
 // @ts-check
 // /factory:doctor (SPEC-foundation): can this machine run the factory? Checks Node, gh sign-in
 // and the plugin version, and finds every skill pipeline.md names. Read-only.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { operateStatus } from './add-operate.mjs';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
 import { ghSucceeds } from './lib/gh.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
 
 const USAGE = `usage: node doctor.mjs [--json]
 exit codes: 0 everything needed is there, 1 something is missing or failed, 2 bad usage`;
 const MIN_NODE = 22;
+
+/** @param {string} dir */
+const hasOrigin = (dir) =>
+  spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, stdio: 'ignore' }).status === 0;
 
 /**
  * @param {string[]} argv
@@ -32,7 +38,14 @@ function main(argv) {
   const version = pluginVersion();
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
+  // In a cloud session this reads GitHub, as `gh auth status` calls a token that works invalid.
+  const cloud = usesRest(env);
   const gh = ghSucceeds(['auth', 'status', '--hostname', 'github.com'], { cwd: projectDir, env });
+  // A session reaches only the repos it was given, so this folder's own is read as well.
+  const inRepo = cloud && gh.ok && hasOrigin(projectDir);
+  const repo = inRepo
+    ? ghSucceeds(['repo', 'view', '--json', 'defaultBranchRef'], { cwd: projectDir, env })
+    : gh;
   const checks = [
     {
       name: 'node',
@@ -41,10 +54,16 @@ function main(argv) {
     },
     {
       name: 'gh',
-      ok: gh.ok,
-      detail: gh.ok
-        ? 'gh is signed in to github.com'
-        : `gh isn't installed or isn't signed in (${gh.detail}). Run: gh auth login`,
+      ok: gh.ok && repo.ok,
+      detail: cloud
+        ? gh.ok
+          ? repo.ok
+            ? 'GitHub answers in this cloud session'
+            : `this cloud session can't read this folder's GitHub repo (${repo.detail}). Start a session with that repo selected, or try again if GitHub is down`
+          : `GitHub can't be read from this cloud session (${gh.detail}). Connect GitHub in your claude.ai account if it isn't, then start a new session`
+        : gh.ok
+          ? 'gh is signed in to github.com'
+          : `gh isn't installed or isn't signed in (${gh.detail}). Run: gh auth login`,
     },
     { name: 'plugin', ok: true, detail: `factory plugin ${version}` },
   ];
@@ -56,6 +75,7 @@ function main(argv) {
     configDir: claudeConfigDir(env),
     projectDir,
     pluginRoot: PLUGIN_ROOT,
+    cloud,
   });
   // A product repo's own copy of the guard (.factory/hooks): say if it's out of date.
   const hooks = hooksStatus(projectDir);

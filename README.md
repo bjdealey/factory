@@ -7,7 +7,7 @@ A Claude Code plugin that takes a web product from an idea to production, and ke
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway and Sentry do the hosting, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, `/factory:start`, which runs Define up to gate 1, `/factory:build`, which builds every issue into `develop` after it, `/factory:verify`, which checks `develop` on staging and opens the release PR (gate 2), and Operate, which triages production errors and bug reports after a release and opens draft hotfix PRs (`/factory:triage` runs it by hand). Operate's live run on the sandbox product is still to come.
+> **Status: pre-alpha.** Milestone 1 (web products on Railway) is being built. So far there are `/factory:status`, `/factory:doctor`, `/factory:resume` and `/factory:setup`, a short summary at the start of each session in a factory product, the guard and quality-gate hooks, the scripts that create and protect a product repo, the web template with its Railway release path, `/factory:start`, which runs Define up to gate 1 for a new product or for a feature on a released one, `/factory:build`, which builds every issue into `develop` after it, `/factory:verify`, which checks `develop` on staging and opens the release PR (gate 2), and Operate, which triages production errors and bug reports after a release and opens draft hotfix PRs (`/factory:triage` runs it by hand). Operate's live run on the sandbox product is still to come.
 
 ## Install
 
@@ -22,15 +22,36 @@ Install both plugins for your user (not just one project), so they load in every
 
 Then run `/factory:setup`. It checks Node, pnpm, git, the `gh`, Claude and Railway sign-ins and these plugins, and gives one command to fix each thing that's missing.
 
+### In a cloud session
+
+A new product starts on your own computer: creating and protecting its repo, and connecting Railway and Sentry, need your sign-ins there. From then on, Define, Build, Verify and new features also run in a cloud session (claude.ai/code) on the product's repo. Two things to set up:
+
+1. **Once for your account:** turn on both plugins, `factory` and `agent-skills`, in your claude.ai account's plugin settings, then start a new session. A cloud session doesn't load plugins from a marketplace or from the repo's settings. If `/factory:doctor` isn't there, `factory` isn't on; otherwise it says whether `agent-skills` is missing.
+2. **Once per product**, in the cloud environment you use for it: set the variable `STAGING_URL` to the product's staging address, and add that address's host to the allowed domains, with package managers allowed. Verify and Build's agents open staging, and without this Verify stops and names the setting to change.
+
+A paused session can lose anything that isn't on GitHub, so everything the factory needs to carry on is there: start a new session on the repo and run `/factory:resume` (or `/factory:start --continue`, for a new product whose spec PR isn't open yet). Three things differ in the cloud: `/factory:setup` and the setup checklists only say that they need your computer; Build warns that it couldn't read the `production` environment's settings; and merged branches may stay undeleted.
+
 ## Starting a product
 
 ```text
 /factory:start "a short description of the idea"
 ```
 
-This is the only stage that asks you anything. It interviews you until it can state what you want and you say yes, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, Sentry). Then, without stopping, it writes the spec, the constraints, the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out.
+This is the only stage that asks you anything. It interviews you until it can state what you want and you say yes, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, Sentry). Then, without stopping, it writes the spec, the constraints, the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out. Each step is committed and pushed before the next, so an interrupted Define carries on with `/factory:start --continue`.
 
-It opens all of that as one **spec PR**: merging it is gate 1. The session waits for you in the background, using no tokens: comment on the PR to change anything, and it applies the comment and waits again. Only comments from people with write access to the repo count. If you close the session, `/factory:resume` picks the wait up again.
+It opens all of that as one **spec PR**: merging it is gate 1. The PR states the most agent calls Build may use for these issues (1.5 times the estimate, at least 40), and merging approves that number too. The session waits for you in the background, using no tokens: comment on the PR to change anything, and it applies the comment and waits again. Only comments from people with write access to the repo count. If you close the session, `/factory:resume` picks the wait up again.
+
+## Adding a feature
+
+Once a product is released, run this in its repo, on your computer or in a cloud session:
+
+```text
+/factory:start "a short description of the feature"
+```
+
+It asks at most three questions, only about what your request and the repo leave open, and restates the feature for your yes. Then it writes `spec/features/<name>.md` on a branch of its own, opens the spec PR as a **draft**, and changes the product's other spec files only where the feature needs it. The review, the plan, the issues and the approved number of calls are as for a new product. When it's done, the PR is marked ready, and merging it is gate 1 again: only its own issues are built, and ideas parked earlier stay parked. The release PR is gate 2, as before.
+
+There's one feature at a time. While a build, a release or a block is in progress, the command says so and changes nothing. Closing the spec PR drops the feature; reopening it brings it back. Hotfixes can still be released meanwhile.
 
 ## Building
 
@@ -40,7 +61,7 @@ Merging the spec PR starts `/factory:build` in the same session, and from there 
 - a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);
 - the implementer fixes blocking findings (up to 2 attempts, with up to 3 review rounds), and a fixer agent gets CI green and merges it.
 
-An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (after a review, it lists up to 10 of the findings left; if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A run never spends more than its agent-call budget (160 by default); when the budget runs out, the next `/factory:build` or `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
+An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (after a review, it lists up to 10 of the findings left; if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A Build run's limit is what's left of the agent calls you approved with the spec PR. A run that was cut off counts with an estimate, since what it used isn't known. It says before it starts how many it expects to use and may use, and records each run in a comment on that PR, so a new session counts them too. When what's left can't pay for another issue, it stops and says so; `/factory:build --max-agent-calls <n>` allows one run of up to `n` calls, and only you give that number. If a run is cut off, `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
 
 ## Verifying
 
@@ -100,6 +121,14 @@ Update the plugin (`/plugin update`), and an existing product gets the new Verif
 ### Updating a product to 0.10.1
 
 Delete `.github/workflows/sync-develop.yml` from a product made before 0.10.1. It merged `main` back into `develop` as GitHub's bot, and Railway doesn't deploy a bot's commit to staging until someone approves it. Build and Verify now do that merge when they start, with your own sign-in.
+
+### Updating a product to 0.11.0
+
+There's nothing to do for a product you work on from your own computer: update the plugin. To use cloud sessions for it, do the two steps under [In a cloud session](#in-a-cloud-session).
+
+A spec PR from before 0.11.0 approved no number of calls, so Build keeps its earlier limit for it: 160 calls a run, and `/factory:build` again for the rest. If its plan needs more than that, Build says so before it starts. The next feature's spec PR has a number of its own.
+
+If a spec PR was opened with an older version on a product that's already released, and its issues aren't built yet, run `/factory:start --continue`: they aren't built without the approval file that 0.11.0 writes. An open PR gets the file; for one you've merged, it prepares another spec PR.
 
 ## Repository layout
 
