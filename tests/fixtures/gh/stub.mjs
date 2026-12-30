@@ -60,6 +60,21 @@ if (commentsFile && (edited || (args[0] === 'pr' && args[1] === 'comment'))) {
   process.exit(0);
 }
 
+// A merged spec PR from before 0.11.0, which brought in no approval file.
+if (args[0] === 'pr' && args[1] === 'view') {
+  const view = { state: 'MERGED', baseRefName: 'main', mergeCommit: { oid: 'abc' } };
+  process.stdout.write(JSON.stringify(view));
+  process.exit(0);
+}
+if (args[0] === 'api' && /\/pulls\/\d+\/files\?/.test(args[1])) {
+  process.stdout.write('[]');
+  process.exit(0);
+}
+if (args[0] === 'api' && args[1].includes('/contents/spec/cycles?')) {
+  process.stderr.write('gh: Not Found (HTTP 404)\n');
+  process.exit(1);
+}
+
 const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : undefined;
 /** @type {Record<string, string | undefined>} */
 const files = {

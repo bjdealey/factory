@@ -10,7 +10,7 @@ import { MAX_RUNS, UsageError } from './ledger-core.mjs';
 /** @typedef {import('./ledger-core.mjs').Stage} Stage */
 /** @typedef {import('./ledger-core.mjs').Gate} Gate */
 /** @typedef {{ number: number, state: 'OPEN' | 'CLOSED' | 'MERGED', createdAt: string, mergedAt: string | null, isDraft?: boolean, baseRefName?: string }} GhPr */
-/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED', labels: { name: string }[], closedByPullRequestsReferences?: { number: number }[] }} GhIssue */
+/** @typedef {{ number: number, state: 'OPEN' | 'CLOSED', labels: { name: string }[], closedAt?: string | null, closedByPullRequestsReferences?: { number: number }[] }} GhIssue */
 /** @typedef {{ tagName: string, isLatest: boolean, isDraft: boolean, publishedAt: string | null }} GhRelease */
 /**
  * @typedef {{
@@ -60,19 +60,14 @@ export function fetchGitHubState(gh, approvalOf) {
     '--limit',
     '1000',
     '--json',
-    'number,state,labels,closedByPullRequestsReferences',
+    'number,state,labels,closedAt,closedByPullRequestsReferences',
   ]);
   /** @type {GhPr[]} */
   const releasePrs = prs('factory:release');
   const spec = latest(specPrs);
-  // Which issues the spec PR approved matters only until Build has them all. With none planned and
-  // none under way, it may have merged before its issues were made.
-  const states = issues.map((issue) => toIssue(issue, null).state);
-  const undecided =
-    states.includes('planned') || !states.some((s) => ['ready', 'in-progress'].includes(s));
   /** @type {GitHubState['approved']} */
   let approved = null;
-  if (spec?.state === 'MERGED' && undecided && !releaseOf(spec, releasePrs)) {
+  if (spec?.state === 'MERGED' && !releaseOf(spec, releasePrs)) {
     try {
       approved = approvalOf(spec.number, repo.nameWithOwner)?.issues ?? null;
     } catch (err) {
@@ -137,7 +132,12 @@ export function rebuildLedger(github, previous, { platforms, now }) {
     ({ pr, comments: said }) => pr === spec?.number && parseRuns(said).length,
   );
   const { approved = null, releases } = github;
-  let stage = deriveStage(spec, release, issues, { built, approved, releases });
+  const merged = spec?.mergedAt;
+  const unbuilt =
+    !!merged &&
+    releases.some((r) => r.publishedAt && r.publishedAt < merged) &&
+    !github.issues.some((issue) => issue.closedAt && issue.closedAt >= merged);
+  let stage = deriveStage(spec, release, issues, { built, approved, releases, unbuilt });
   const previousStage = previous?.blocked?.resumeStage ?? previous?.stage;
   if (stage === 'released' && previousStage === 'operate') stage = 'operate';
 
@@ -187,26 +187,24 @@ const publishedSince = (releases, since) =>
  * @param {GhPr | undefined} spec
  * @param {GhPr | undefined} release
  * @param {{ number: number, state: string }[]} issues
- * @param {{ built: boolean, approved: NonNullable<GitHubState['approved']> | null, releases: GhRelease[] }} more
+ * @param {{ built: boolean, approved: NonNullable<GitHubState['approved']> | null, releases: GhRelease[], unbuilt: boolean }} more
  *   built: a Build run is recorded, so Gate 1's follow-up was done
+ *   unbuilt: the product was out before the spec PR merged, and no issue has been closed since
  * @returns {Stage}
  */
-function deriveStage(spec, release, issues, { built, approved, releases }) {
+function deriveStage(spec, release, issues, { built, approved, releases, unbuilt }) {
   if (!spec) return 'define';
   if (spec.state === 'OPEN') return 'gate1';
   if (release) return publishedSince(releases, release.mergedAt) ? 'released' : 'gate2';
   const planned = issues.filter((issue) => issue.state === 'planned');
   // On a product that was out already, the issues from before are done, and Gate 1's follow-up says
-  // that a spec PR without an approval file needs another one.
-  const wasOut = releases.some(
-    (r) => r.publishedAt && spec.mergedAt && r.publishedAt < spec.mergedAt,
-  );
+  // that a spec PR without an approval file needs another one. One done since shows it was built.
   const toReady =
     approved === 'unusable' ||
     (approved
       ? planned.some((issue) => approved.includes(issue.number))
       : planned.length > 0 &&
-        issues.every((issue) => issue.state === 'planned' || (wasOut && issue.state === 'done')));
+        issues.every((issue) => issue.state === 'planned' || (unbuilt && issue.state === 'done')));
   if (toReady && !built) return 'gate1';
   const unfinished = issues.some((issue) =>
     ['ready', 'in-progress', 'blocked'].includes(issue.state),

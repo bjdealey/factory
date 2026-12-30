@@ -26,10 +26,10 @@ Then run `/factory:setup`. It checks Node, pnpm, git, the `gh`, Claude and Railw
 
 A new product starts on your own computer: creating and protecting its repo, and connecting Railway and Sentry, need your sign-ins there. From then on, Define, Build, Verify and new features also run in a cloud session (claude.ai/code) on the product's repo. Two things to set up:
 
-1. **Once for your account:** turn on both plugins, `factory` and `agent-skills`, in your claude.ai account's plugin settings, then start a new session. A cloud session doesn't load plugins from a marketplace or from the repo's settings. `/factory:doctor` says if one is missing.
+1. **Once for your account:** turn on both plugins, `factory` and `agent-skills`, in your claude.ai account's plugin settings, then start a new session. A cloud session doesn't load plugins from a marketplace or from the repo's settings. If `/factory:doctor` isn't there, `factory` isn't on; otherwise it says whether `agent-skills` is missing.
 2. **Once per product**, in the cloud environment you use for it: set the variable `STAGING_URL` to the product's staging address, and add that address's host to the allowed domains, with package managers allowed. Verify and Build's agents open staging, and without this Verify stops and names the setting to change.
 
-A paused session can lose anything that isn't on GitHub, so everything the factory needs to carry on is there: start a new session on the repo and run `/factory:resume`. Three things differ in the cloud: `/factory:setup` and the setup checklists only say that they need your computer; Build warns that it couldn't read the `production` environment's settings; and merged branches may stay undeleted.
+A paused session can lose anything that isn't on GitHub, so everything the factory needs to carry on is there: start a new session on the repo and run `/factory:resume` (or `/factory:start --continue`, for a new product whose spec PR isn't open yet). Three things differ in the cloud: `/factory:setup` and the setup checklists only say that they need your computer; Build warns that it couldn't read the `production` environment's settings; and merged branches may stay undeleted.
 
 ## Starting a product
 
@@ -61,7 +61,7 @@ Merging the spec PR starts `/factory:build` in the same session, and from there 
 - a review panel sized by the issue's risk reviews it, with a constraint check that blocks any weakening of the quality bar (suppressions, skipped tests, removed assertions, stubs, lowered thresholds, protected paths);
 - the implementer fixes blocking findings (up to 2 attempts, with up to 3 review rounds), and a fixer agent gets CI green and merges it.
 
-An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (after a review, it lists up to 10 of the findings left; if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. Build never spends more agent calls than you approved with the spec PR. It says before it starts how many it expects to use and may use, and records each run in a comment on that PR, so a new session counts them too. When what's left can't pay for another issue, it stops and says so; `/factory:build --max-agent-calls <n>` allows one run of up to `n` calls, and only you give that number. If a run is cut off, `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
+An issue that runs out of attempts is labelled `factory:blocked` with a comment saying the one thing that unblocks it (after a review, it lists up to 10 of the findings left; if every attempt's agent crashed before answering, it says so, and that nothing in the issue needs changing), its PR becomes a draft, and the issues that depend on it wait. Everything else carries on. A Build run's limit is what's left of the agent calls you approved with the spec PR. A run that was cut off counts with an estimate, since what it used isn't known. It says before it starts how many it expects to use and may use, and records each run in a comment on that PR, so a new session counts them too. When what's left can't pay for another issue, it stops and says so; `/factory:build --max-agent-calls <n>` allows one run of up to `n` calls, and only you give that number. If a run is cut off, `/factory:resume` carries on from GitHub. `/workflows` shows a run's progress.
 
 ## Verifying
 
@@ -128,7 +128,7 @@ There's nothing to do for a product you work on from your own computer: update t
 
 A spec PR from before 0.11.0 approved no number of calls, so Build keeps its earlier limit for it: 160 calls a run, and `/factory:build` again for the rest. If its plan needs more than that, Build says so before it starts. The next feature's spec PR has a number of its own.
 
-If a feature's spec PR was opened with an older version on a product that's already released, start it again with `/factory:start "<feature>"`: without the approval file that 0.11.0 writes, its issues aren't built.
+If a spec PR was opened with an older version on a product that's already released, and its issues aren't built yet, run `/factory:start --continue`: they aren't built without the approval file that 0.11.0 writes. An open PR gets the file; for one you've merged, it prepares another spec PR.
 
 ## Repository layout
 

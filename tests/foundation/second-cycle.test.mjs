@@ -213,11 +213,14 @@ describe("a feature's cycle, rebuilt from GitHub", () => {
   test('a spec PR merged without its approval stays at Gate 1, for the follow-up to report', () => {
     // Before its issues were made, also with a blocked one left from before.
     const approval = new ApprovalError('it adds no approval file');
-    for (const issues of [V1.issues.slice(0, 1), [issue(2, 'done'), issue(7, 'blocked')]])
+    for (const issues of [V1.issues.slice(0, 1), [issue(2, 'done'), issue(7, 'ready')]])
       assert.equal(rebuild({ specs, issues, approval }).stage, 'gate1');
     // A product and spec PR from before 0.11.0, whose first issues are done.
     const issues = [issue(2, 'done'), issue(22, 'planned')];
     assert.equal(rebuild({ specs, issues, approval: null }).stage, 'gate1');
+    // One closed since it merged was built: what's planned is parked.
+    const built = [{ ...issue(21, 'done'), closedAt: day(11) }, ...V1.issues];
+    assert.equal(rebuild({ specs, issues: built, approval: null }).stage, 'verify');
   });
 
   test('a block from before the release ends with it', () => {
