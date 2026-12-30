@@ -2,7 +2,7 @@
 // The PR that adds the factory to a repo with code (spec/interfaces.md, "scripts/adopt-repo.mjs"). Only
 // the owner merges it, so it says all that it adds and what it could affect.
 import { GitHubUnavailableError, ghRun } from './gh.mjs';
-import { ADOPT_BRANCH, gitIn } from './adopt.mjs';
+import { ADOPT_BRANCH, allowedBuilds, gitIn } from './adopt.mjs';
 
 /**
  * Pushes the adoption's branch, unless GitHub has it, and opens its PR, unless there is one. Returns the PR's
@@ -21,6 +21,9 @@ export function openAdoption(repo, adoption, { title, env = process.env }) {
       throw new GitHubUnavailableError(`${ADOPT_BRANCH} couldn't be pushed: ${pushed.err}`);
   }
   const { name } = repo;
+  const at = repo.started ? `refs/remotes/origin/${ADOPT_BRANCH}` : `refs/heads/${ADOPT_BRANCH}`;
+  const workspace = gitIn(repo.root, ['show', `${at}:pnpm-workspace.yaml`], { env });
+  const builds = workspace.ok ? allowedBuilds(workspace.out) : [];
   const subject = `Add the factory for ${title}`;
   const out = ghRun(
     [
@@ -37,7 +40,7 @@ export function openAdoption(repo, adoption, { title, env = process.env }) {
       '--body-file',
       '-',
     ],
-    { cwd: repo.root, env, input: adoptionBody(repo, adoption) },
+    { cwd: repo.root, env, input: adoptionBody(adoption, builds) },
   );
   return out.trim().split('\n').at(-1) ?? '';
 }
@@ -48,10 +51,10 @@ const bullets = (items) => items.map((item) => `- ${item}`).join('\n');
 const code = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 
 /**
- * @param {import('./adopt.mjs').Repo} repo
  * @param {import('./adopt.mjs').Adoption} adoption
+ * @param {string[]} builds  the packages that run an install script
  */
-export function adoptionBody(repo, { added, merged, renamed, live, jekyll }) {
+export function adoptionBody({ added, merged, renamed, live, jekyll }, builds) {
   const pages = live.some(({ kind }) => kind === 'pages');
   const workflows = live.filter(({ kind }) => kind === 'workflow').map(({ what }) => code(what));
   const names = Object.keys(merged);
@@ -90,6 +93,11 @@ ${bullets([
       ]
     : []),
   `**A host that builds from this repo** will find \`pnpm-lock.yaml\` and a script called \`build\`, and may start to use them. If you have one, set its commands there first.`,
+  ...(builds.length
+    ? [
+        `**Install scripts:** ${builds.map(code).join(', ')} ${builds.length > 1 ? 'run one' : 'runs one'} when installed, as with npm. \`pnpm-workspace.yaml\` allows it. Change \`true\` to \`false\` there for any you don't trust.`,
+      ]
+    : []),
   ...(pages ? [`**The live site:** GitHub Pages serves this repo. ${site}`.trim()] : []),
   ...(workflows.length
     ? [

@@ -3,7 +3,15 @@
 // checks a real one, with FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `templates` job.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -263,6 +271,43 @@ describe('adopt-repo', () => {
       assert.ok(!existsSync(join(hooked.dir, '.git', 'hooks', `${hook}.ran`)), hook);
   });
 
+  it('keeps commits that the owner put on the branch before it reached GitHub', () => {
+    const own = repoWith();
+    const hook = join(own.origin, 'hooks', 'pre-receive');
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.equal(adopt(own).status, 4);
+    git(own.dir, 'switch', '-q', BRANCH);
+    git(own.dir, 'commit', '-q', '--allow-empty', '-m', 'Mine');
+    const sha = git(own.dir, 'rev-parse', 'HEAD');
+    const here = adopt(own);
+    assert.match(here.json.problems[0].problem, /commits of its own|is checked out/);
+    git(own.dir, 'switch', '-q', 'main');
+    writeFileSync(hook, '#!/bin/sh\n', { mode: 0o755 });
+    assert.equal(adopt(own).status, 0);
+    assert.equal(git(own.origin, 'rev-parse', BRANCH), sha);
+  });
+
+  it('clears what a stopped run left, and works in a sparse checkout', () => {
+    const stopped = repoWith(ODD);
+    const temp = mkdtempSync(join(tmpdir(), 'factory-adopt-'));
+    git(stopped.dir, 'worktree', 'add', '-q', '--detach', join(temp, 'repo'), 'main');
+    // No process has this number.
+    writeFileSync(join(temp, 'pid'), '99999999');
+    git(stopped.dir, 'sparse-checkout', 'set', 'src');
+    const out = adopt(stopped);
+    assert.equal(out.status, 0, out.stdout);
+    assert.ok(!existsSync(temp));
+    assert.equal(git(stopped.dir, 'worktree', 'list').split('\n').length, 1);
+  });
+
+  it('keeps a batch file as Windows needs it', () => {
+    const { clone: dir } = added(repoWith({ ...PLAYER, 'run.bat': 'a\nb\n', 'crlf.cmd': 'a\r\n' }));
+    assert.match(git(dir, 'check-attr', 'eol', 'run.bat'), /: crlf$/);
+    assert.match(readFileSync(join(dir, 'run.bat'), 'utf8'), /^a\r\nb\r\n$/);
+    assert.match(readFileSync(join(dir, 'crlf.cmd'), 'utf8'), /^a\r\n$/);
+    assert.equal(git(dir, 'status', '--porcelain'), '');
+  });
+
   it('leaves nothing behind when the packages cannot be installed', () => {
     const failing = repoWith();
     const bin = join(failing.dir, '..', 'bin');
@@ -290,8 +335,11 @@ describe('adopt-repo', () => {
 
 describe('an adopted repo', { skip: !TOOLCHAIN }, () => {
   it('passes factory:check, keeps its own tests, and has new code checked', () => {
-    const repo = repoWith({ ...ODD, 'package.json': PLAYER['package.json'] });
-    const { clone } = added(repo, { env: { FACTORY_PNPM_BIN: '' } });
+    // One of the owner's packages runs an install script, which pnpm must be told to allow.
+    const pkg = { ...JSON.parse(PLAYER['package.json']), dependencies: { esbuild: '0.28.2' } };
+    const repo = repoWith({ ...ODD, 'package.json': JSON.stringify(pkg) });
+    const { clone, github } = added(repo, { env: { FACTORY_PNPM_BIN: '' } });
+    assert.match(github.writes()[0][1].body, /\*\*Install scripts:\*\* `esbuild` runs one/);
     const run = (/** @type {string} */ command) => {
       const env = { ...process.env, FACTORY_BASE: '', EXPO_OFFLINE: '1' };
       delete (/** @type {NodeJS.ProcessEnv} */ (env).NODE_TEST_CONTEXT);

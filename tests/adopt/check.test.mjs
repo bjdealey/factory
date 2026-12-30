@@ -1,7 +1,7 @@
 // @ts-check
 // adopt-repo.mjs --check (R5.3): every problem at once, each with its fix, and nothing changed.
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { recorded } from '../fixtures/gh-rest/cloud.mjs';
@@ -106,12 +106,33 @@ describe('adopt-repo --check', () => {
     assert.equal(check(partial).status, 4);
   });
 
-  it('asks about the repo that origin is, and leaves submodules alone', () => {
+  it('asks about the repo that origin is, not another remote', () => {
     const fork = repoWith();
     git(fork.dir, 'remote', 'add', 'upstream', 'https://github.com/them/parent.git');
     const { status, github } = check(fork);
     assert.equal(status, 0);
     assert.ok(!github.calls().some((/** @type {any} */ c) => JSON.stringify(c).includes('them')));
+  });
+
+  it('takes a submodule as a folder that it reads nothing of', () => {
+    /** @type {Record<string, string>[]} */
+    const repos = [PLAYER, { 'README.md': '' }, { 'package.json': '{}' }];
+    for (const files of repos) {
+      const repo = repoWith(files);
+      const sha = git(repo.dir, 'rev-parse', 'HEAD');
+      const add = (/** @type {string} */ path) => {
+        git(repo.dir, 'update-index', '--add', '--cacheinfo', `160000,${sha},${path}`);
+        git(repo.dir, 'commit', '-q', '-m', 'A submodule');
+        git(repo.dir, 'push', '-q', 'origin', 'main');
+        mkdirSync(join(repo.dir, path), { recursive: true });
+      };
+      add('lib/theme');
+      const { json } = check(repo);
+      assert.ok(json.existing.includes('lib/'), JSON.stringify(json));
+      if (files === PLAYER) continue;
+      add('docs');
+      assert.match(refused(repo).join('\n'), /has them already: docs/);
+    }
   });
 
   it('names branches that would block its own', () => {
@@ -242,6 +263,10 @@ describe('adopt-repo --check', () => {
       'npx tsx --test',
     ])
       says(refused(repoWith(flow(run))), /mine\.yml runs "node --test"/);
+    for (const run of ['npx jest', 'npx vitest run --coverage', 'bun test'])
+      says(refused(repoWith(flow(run))), /mine\.yml runs (?:jest|vitest|bun test), which/);
+    for (const run of ['npx jest src/', 'npx vitest run --config my.ts', 'npm run jest:ci'])
+      assert.equal(check(repoWith(flow(run))).status, 0, run);
     const nested = flow('npm test\n        working-directory: server');
     assert.equal(check(repoWith({ ...nested, 'server/package.json': '{}' })).status, 0);
     says(refused(repoWith(nested)), /runs the script "test"/);
@@ -258,6 +283,12 @@ describe('adopt-repo --check', () => {
     });
     const scripts = { test: 'node --test', all: 'npm test && echo done' };
     says(refused(repoWith(pkg({ scripts }))), /"all" runs "test"/);
+    // Also one that is the factory's own, word for word: its settings come with it.
+    for (const test of ['jest', 'vitest run', 'cross-env CI=1 jest --coverage'])
+      says(
+        refused(repoWith(pkg({ scripts: { test } }))),
+        /the script "test" runs (?:jest|vitest), which/,
+      );
   });
 
   it('names a dependency in two versions, and what pnpm or Prettier would take otherwise', () => {

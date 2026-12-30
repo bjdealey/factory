@@ -123,7 +123,7 @@ function main(argv) {
       return 0;
     }
     // One that GitHub has already is the owner's to change now, so it isn't made again.
-    if (!repo.started) {
+    if (!repo.started && !repo.kept) {
       const made = commitAdoption(repo, adoption, { platforms, env });
       if (made.problems.length) {
         print({ ok: false, problems: made.problems });

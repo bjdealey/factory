@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { GitHubUnavailableError, ghJson } from './gh.mjs';
 import { originRepo } from './gh-rest.mjs';
 import { GUARD_DIR } from './hooks.mjs';
@@ -70,6 +70,7 @@ const LATER = [
  * @property {Set<string>} links  the paths in it that are symbolic links
  * @property {(path: string) => string} read  a file of `base`, as text
  * @property {boolean} started  whether this script's own branch is on GitHub
+ * @property {boolean} kept  whether that branch is only here, with commits of the owner's on it
  * @property {string} pr  the link of its open PR, or ''
  */
 
@@ -179,8 +180,8 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
       'rename them, on GitHub and here',
     );
 
-  const mine = (/** @type {string} */ sha) =>
-    git('log', '-50', '--format=%B', sha).out.split(/\r?\n/).includes(ADOPT_TRAILER);
+  const mine = (/** @type {string} */ sha, last = 50) =>
+    git('log', `-${last}`, '--format=%B', sha).out.split(/\r?\n/).includes(ADOPT_TRAILER);
   let started = false;
   let open = '';
   const local = git('rev-parse', '--verify', '--quiet', `refs/heads/${ADOPT_BRANCH}`);
@@ -214,6 +215,13 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     else if (started && pr?.state === 'MERGED')
       no(`the factory was added already, in PR #${pr.number}`, 'run /factory:start --continue');
   }
+  const elsewhere = git('worktree', 'list', '--porcelain').out.includes(
+    `\nbranch refs/heads/${ADOPT_BRANCH}\n`,
+  );
+  if (elsewhere && !started)
+    no(`${ADOPT_BRANCH} is checked out, here or in another worktree`, 'switch that to main');
+  // Commits on top of the script's own are the owner's, so it isn't made again.
+  const kept = local.ok && mine(local.out.trim()) && !mine(local.out.trim(), 1);
   if ((heads.has(ADOPT_BRANCH) && !started) || (local.ok && !mine(local.out.trim())))
     no(`there is a branch ${ADOPT_BRANCH} that the factory didn't make`, 'rename or delete it');
 
@@ -232,7 +240,8 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     if (!listed.ok) throw new GitHubUnavailableError(`main's files can't be read: ${listed.err}`);
     for (const line of listed.out.split('\0')) {
       const [, mode, sha, path] = /^(\d+) \w+ (\w+)\t([\s\S]+)$/.exec(line) ?? [];
-      if (path) tree.set(path, sha);
+      // A submodule is a folder of the owner's, with nothing of it here to read.
+      if (path) tree.set(mode === '160000' ? `${path}/.git` : path, sha);
       if (mode === '120000') links.add(path);
     }
   }
@@ -243,7 +252,10 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     return blob.out;
   };
   const pages = Boolean(onGitHub.has_pages);
-  return { repo: { root, name, pages, base, tree, links, read, started, pr: open }, problems };
+  return {
+    repo: { root, name, pages, base, tree, links, read, started, kept, pr: open },
+    problems,
+  };
 }
 
 /** The first few of a list, for a message. @param {string[]} items */
@@ -330,6 +342,7 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
         `${file} runs "node --test", which would also run the factory's tests`,
         'have it name the tests to run, on main, then try again',
       );
+    for (const runner of wideRunners(text, paths)) no(...wide(file, runner));
   }
   otherModules({ tree, read, paths, no });
 
@@ -378,6 +391,14 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     const lines = template('.gitattributes');
     files.set('.gitattributes', `${lines}${read('.gitattributes')}`);
     merged['.gitattributes'] = added(lines);
+  }
+  // The factory's line has git write LF everywhere, and Windows misreads a batch file with that.
+  const batch = paths.filter((p) => /\.(?:bat|cmd)$/i.test(p) && !/[\s"*?[\]\\]/.test(p));
+  const windows = batch.filter((p) => !read(p).includes('\r\n')).map((p) => `/${p} eol=crlf\n`);
+  if (windows.length) {
+    const lines = `${template('.gitattributes')}${windows.join('')}`;
+    files.set('.gitattributes', lines + (tree.has('.gitattributes') ? read('.gitattributes') : ''));
+    if (tree.has('.gitattributes')) merged['.gitattributes'] = added(lines);
   }
   const attributes = nestedFiles(
     paths,
@@ -490,7 +511,8 @@ function collisions({ files, paths, lower, no }) {
     if (workspace.includes(path)) continue;
     // A file of ours where theirs is, a folder of ours where they have a file, or the other way round.
     const same = ours.has(key) && !(MERGED.includes(path) && ours.get(key) === path);
-    if (same || ourFolders.has(key)) taken.add(path);
+    const isFolder = key.endsWith('/.git') && ourFolders.has(dirname(key));
+    if (same || isFolder || ourFolders.has(key)) taken.add(path);
     for (const folder of folders(key)) if (ours.has(folder)) taken.add(path);
     if (DEFINE.some((name) => `${key}/`.startsWith(`${name.toLowerCase()}/`))) taken.add(path);
   }
@@ -548,7 +570,9 @@ function calls(text, name) {
   const end = '(?![\\w:.-])';
   const flags = '(?:-\\S+\\s+)*';
   return [
-    `\\b(?:npm|pnpm|yarn|bun)\\s+${flags}(?:run(?:-script)?\\s+${flags})?["']?${names}${end}`,
+    `\\b(?:npm|pnpm|yarn)\\s+${flags}(?:run(?:-script)?\\s+${flags})?["']?${names}${end}`,
+    // `bun test` is Bun's own.
+    `\\bbun\\s+${flags}run\\s+${flags}["']?${word}${end}`,
     `\\bnode\\s+${flags}--run[\\s=]["']?${word}${end}`,
     `\\b(?:npm-run-all|run-[sp]|concurrently)\\b[^\\n]*[\\s"':]${word}${end}`,
   ].some((pattern) => new RegExp(pattern).test(text));
@@ -587,13 +611,46 @@ function testCommands(text, paths) {
 }
 
 /**
+ * The test runners in a shell text that look through the whole repo, or take the factory's settings, because
+ * the command names no file, folder or settings of its own.
+ * @param {string} text
+ * @param {string[]} paths
+ */
+function wideRunners(text, paths) {
+  const found = [];
+  const RUNNER = new RegExp(
+    `(?<![\\w@/.:-])(jest|vitest|bun[ \\t]+test|deno[ \\t]+test)(?![\\w./:-])((?:[ \\t]+(?!\\d*[<>])${WORD})*)`,
+    'g',
+  );
+  for (const [, runner, rest] of text.matchAll(RUNNER)) {
+    const words = rest.match(new RegExp(WORD, 'g')) ?? [];
+    const own = words.some((word) => {
+      const name = word.replace(/^["']|["']$/g, '').replace(/^\.\//, '');
+      return (
+        /^(?:-c|-r|--(?:config|root|rootDir|roots|dir|testMatch|testRegex))(?:=|$)/.test(word) ||
+        (!word.startsWith('-') &&
+          (/[/*]|\.\w+$/.test(name) || paths.some((p) => `${p}/`.startsWith(`${name}/`))))
+      );
+    });
+    if (!own) found.push(runner);
+  }
+  return [...new Set(found)];
+}
+
+/** @param {string} where @param {string} runner @returns {[string, string]} */
+const wide = (where, runner) => [
+  `${where} runs ${runner}, which would also find the factory's tests, or take its settings`,
+  'have it name the folder of your own tests, or your settings with --config, on main, then try again',
+];
+
+/**
  * A workflow's text without its comments, and without the steps that run in a folder with a package.json of its own.
  * @param {string} text
  * @param {Map<string, string>} tree
  */
 const rootSteps = (text, tree) =>
   text
-    .replace(/^\s*#.*$/gm, '')
+    .replace(/^\s*(?:#|(?:- )?name:).*$/gm, '')
     .split(/^(?=\s*- )/m)
     .filter((step) => {
       const folder = /working-directory:\s*["']?(?:\.\/)?([^\s"']+?)\/?["']?\s*$/m.exec(step)?.[1];
@@ -685,6 +742,10 @@ export function mergePackage(theirs, ours, paths) {
     let limited = command;
     for (const end of testCommands(command, paths).reverse())
       limited = limited.slice(0, end) + limit + limited.slice(end);
+    for (const runner of wideRunners(command, paths)) {
+      const [problem, fix] = wide(`the script "${name}"`, runner);
+      problems.push({ problem, fix });
+    }
     if (limited !== command && odd.length)
       problems.push({
         problem: `the script "${name}" runs "node --test", and it can't be limited to your tests, because of the names of ${some(odd)}`,
@@ -940,7 +1001,9 @@ function keepTracked(paths, read, theirs, ours) {
  * @returns {{ sha: string, problems: Problem[] }}
  */
 export function commitAdoption(repo, adoption, { platforms, env = process.env }) {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'factory-adopt-')));
+  clearStopped(repo.root, env);
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), WORKTREE)));
+  writeFileSync(join(temp, 'pid'), String(process.pid));
   const dir = join(temp, 'repo');
   // The owner's own git hooks aren't for this commit, and large files aren't needed for it.
   const quiet = ['-c', `core.hooksPath=${join(temp, 'no-hooks')}`];
@@ -959,10 +1022,18 @@ export function commitAdoption(repo, adoption, { platforms, env = process.env })
     // A script of the owner's, such as one that sets up git hooks, isn't to run here.
     const failed = pnpmInstall(dir, inside, ['--ignore-scripts', '--no-frozen-lockfile']);
     if (failed) throw new AdoptError(failed);
-    tidy(dir, ['spec/INTENT.md', 'tsconfig.json', '.github/workflows/release.yml', ...MERGED]);
+    allowBuilds(dir);
+    tidy(dir, [
+      'spec/INTENT.md',
+      'pnpm-workspace.yaml',
+      'tsconfig.json',
+      '.github/workflows/release.yml',
+      ...MERGED,
+    ]);
 
     // By name, since adding everything could rewrite the line endings of the owner's files.
-    git(dir, 'add', '-f', '--', ...adoption.files.keys());
+    const sparse = gitIn(dir, ['config', '--bool', 'core.sparseCheckout']).out.trim() === 'true';
+    git(dir, 'add', '-f', ...(sparse ? ['--sparse'] : []), '--', ...adoption.files.keys());
     const touched = git(dir, 'diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean);
     const allowed = new Set([...adoption.added, ...Object.keys(adoption.merged)]);
     const other = touched.filter((file) => !allowed.has(file));
@@ -989,6 +1060,56 @@ export function commitAdoption(repo, adoption, { platforms, env = process.env })
 }
 
 class AdoptError extends Error {}
+
+/** How the script's temporary folders start. */
+const WORKTREE = 'factory-adopt-';
+
+/** Removes the worktree of a run that was stopped half-way. @param {string} root @param {NodeJS.ProcessEnv} env */
+function clearStopped(root, env) {
+  const { out } = gitIn(root, ['worktree', 'list', '--porcelain'], { env });
+  for (const [, dir] of out.matchAll(/^worktree (.+)$/gm)) {
+    const temp = dirname(dir);
+    if (!basename(temp).startsWith(WORKTREE) || !existsSync(join(temp, 'pid'))) continue;
+    try {
+      process.kill(Number(readFileSync(join(temp, 'pid'), 'utf8')), 0);
+    } catch {
+      gitIn(root, ['worktree', 'remove', '--force', dir], { env });
+      rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  }
+}
+
+/**
+ * Lets the owner's packages run their install scripts, as npm does. pnpm fails an install over each one that
+ * pnpm-workspace.yaml doesn't mention.
+ * @param {string} dir
+ */
+function allowBuilds(dir) {
+  const state = join(dir, 'node_modules', '.modules.yaml');
+  if (!existsSync(state)) return;
+  // pnpm writes it as JSON.
+  /** @type {string[]} */
+  const pending = JSON.parse(readFileSync(state, 'utf8')).pendingBuilds ?? [];
+  const file = join(dir, 'pnpm-workspace.yaml');
+  const text = readFileSync(file, 'utf8');
+  const names = new Set(pending.map((id) => /^(@?[^@]+)@/.exec(id)?.[1] ?? '').filter(Boolean));
+  const lines = [...names]
+    .filter((name) => !text.includes(`'${name}':`))
+    .sort()
+    .map((name) => `  '${name}': true\n`);
+  if (!lines.length) return;
+  const block = `# Packages that the repo had already run their install scripts, as before.\n`;
+  writeFileSync(
+    file,
+    /^allowBuilds:\n/m.test(text)
+      ? text.replace(/^allowBuilds:\n/m, (line) => `${line}  ${block}${lines.join('')}`)
+      : `${text}\n${block}allowBuilds:\n${lines.join('')}`,
+  );
+}
+
+/** The packages that the adoption's commit lets run install scripts. @param {string} text pnpm-workspace.yaml */
+export const allowedBuilds = (text) =>
+  [...text.matchAll(/^ {2}'?([^':\s]+)'?: true$/gm)].map(([, name]) => name);
 
 /** Has git ignore the intent file, which waits in the checkout. @param {string} root @param {NodeJS.ProcessEnv} [env] */
 export function ignoreIntent(root, env = process.env) {
