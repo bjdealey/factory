@@ -12,6 +12,17 @@ test-results/
 # Secrets: only the example file is committed
 .env*
 !.env.example
+# Signing and store keys: they live at Expo
+*.p8
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+credentials*.json
+*service-account*.json
+*service_account*.json
 
 # Claude: personal settings stay local, and Build's agents work in worktrees here. Untracked, those
 # would make the quality gate check the main checkout, and eslint lint every worktree (CP6).

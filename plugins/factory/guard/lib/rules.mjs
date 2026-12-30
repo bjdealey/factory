@@ -78,6 +78,8 @@ const MSG = {
   railwayMcp:
     'production changes on Railway happen only through release.yml after Gate 2 — target staging instead.',
   eas: 'store submissions and production updates go through Gate 2 — use the preview profile or channel.',
+  store:
+    'sending a build to a store goes through Gate 2 — release.yml does it once the release PR is merged.',
   publish:
     'publishing is a release step — build with --publish never and leave publishing to the release workflow.',
   /** @param {string} path */
@@ -104,7 +106,7 @@ const MSG = {
 
 // Commands that mention these are blocked when the parser can't follow them.
 const RISKY =
-  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
+  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|\btestflight\b|\bfastlane\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|\.mobileprovision\b|service[-_]account|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL/i;
 const SECRET_VAR_REF =
   /\$\{?(?:env:)?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)\w*|%\w*(?:TOKEN|SECRET|PASSWORD|API_?KEY)\w*%/i;
@@ -256,7 +258,9 @@ export function isSecretPath(path) {
   if (base === '.env.example') return false;
   // .env, .env.local, .env.production, .envrc, and globs such as .env*; not .environments.
   if (/^\.env(rc)?($|[.*?_-])/.test(base)) return true;
-  if (/\.(pem|p8|p12|pfx|key|keystore|jks)$/.test(base)) return true;
+  if (/\.(pem|p8|p12|pfx|key|keystore|jks|mobileprovision)$/.test(base)) return true;
+  // A Google key, which submits to Google Play.
+  if (/service[-_]account.*\.json$/.test(base)) return true;
   if (/^credentials[^/]*\.json$/.test(base) || base === '.credentials.json') return true;
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
@@ -437,6 +441,13 @@ function checkCommand(cmd, prog, cwd, ctx) {
       break;
     case 'eas':
       verdict = checkEas(cmd, a);
+      break;
+    case 'testflight':
+      // It builds and submits, whatever its arguments.
+      verdict = deny('D6', MSG.store);
+      break;
+    case 'fastlane':
+      verdict = checkFastlane(cmd);
       break;
     case 'electron-builder':
     case 'npm':
@@ -1050,6 +1061,9 @@ function checkEas(cmd, a) {
   const sub = pos[0]?.text ?? '';
   if (sub === 'submit' || sub.startsWith('submit:')) return deny('D6', MSG.eas);
   if (sub === 'build' && a.some((o) => o.startsWith('--auto-submit'))) return deny('D6', MSG.eas);
+  // A workflow file can submit.
+  if (sub === 'workflow:run' || (sub === 'workflow' && pos[1]?.text !== undefined))
+    return deny('D6', MSG.store);
   if (sub === 'update' || sub.startsWith('update:')) {
     for (const name of ['--channel', '--branch', '--destination-channel', '--destination-branch']) {
       const w = optionWord(cmd, [name]);
@@ -1065,6 +1079,30 @@ function checkEas(cmd, a) {
   if (sub === 'deploy' && a.some((o) => o === '--prod' || o === '--production'))
     return deny('D6', MSG.eas);
   return ALLOW;
+}
+
+// What fastlane does without sending anything anywhere. The rest upload, or are a product's own
+// lanes, whose names don't say what they do.
+const FASTLANE_LOCAL = new Set(
+  (
+    'init new_action new_plugin add_plugin install_plugins update_plugins search_plugins actions ' +
+    'action lanes list docs help scan run_tests gym build_app build_ios_app build_mac_app ' +
+    'build_android_app snapshot capture_ios_screenshots screengrab capture_android_screenshots ' +
+    'frameit precheck'
+  ).split(' '),
+);
+
+/**
+ * D6: `fastlane [run] <tool>` or `fastlane [ios|android|mac] <lane>`.
+ * @param {Command} cmd
+ * @returns {Verdict}
+ */
+function checkFastlane(cmd) {
+  // RubyGems takes a version as the first argument, `_2.2_`.
+  const pos = positionals(cmd, 1, []).filter((w) => !/^_[\d.]+_$/.test(w.text));
+  if (/^(run|ios|android|mac)$/.test(pos[0]?.text ?? '')) pos.shift();
+  if (!pos.length) return cmd.incomplete ? deny('D6', MSG.store) : ALLOW;
+  return FASTLANE_LOCAL.has(pos[0].text.toLowerCase()) ? ALLOW : deny('D6', MSG.store);
 }
 
 /**

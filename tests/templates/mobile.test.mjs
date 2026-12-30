@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
+import { isSecretPath } from '../../plugins/factory/guard/lib/rules.mjs';
 import {
   TEMPLATES_DIR,
   TemplateError,
@@ -59,6 +60,24 @@ describe('templates/mobile', () => {
 
   it("answers Apple's export-compliance question", () => {
     assert.match(text('apps/mobile/app.config.ts'), /usesNonExemptEncryption: false/);
+  });
+
+  it('ignores every signing and store key the guard knows, and all that the common template does', () => {
+    const lines = text('.gitignore').split('\n');
+    for (const name of [
+      '*.p8',
+      '*.jks',
+      '*.keystore',
+      '*.mobileprovision',
+      'credentials*.json',
+      '*service-account*.json',
+      '*service_account*.json',
+    ]) {
+      assert.ok(lines.includes(name), name);
+      assert.ok(isSecretPath(name.replaceAll('*', 'x')) || isSecretPath(name.replaceAll('*', '')));
+    }
+    const common = readFileSync(join(TEMPLATES_DIR, 'common', '_gitignore'), 'utf8');
+    for (const line of common.split(/\r?\n/)) assert.ok(lines.includes(line), line);
   });
 
   it('commits no Sentry DSN, and uploads to Sentry only in a build that has its token', () => {

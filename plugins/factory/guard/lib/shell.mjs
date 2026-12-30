@@ -939,6 +939,21 @@ function expand(raw, prev, dialect, depth, via, out) {
         incomplete = next.length > 0;
         break;
       }
+      case 'bundle':
+      case 'gem': {
+        // `bundle exec <bin>` and `gem exec <bin>`, with options or a `_2.4.1_` version before exec.
+        let k = 0;
+        const skip = (/** @type {RegExp} */ takesValue) => {
+          for (; k < rest.length && /^(-|_[\d.]+_$)/.test(t(k)); k++)
+            if (takesValue.test(t(k))) k++;
+        };
+        skip(/^--gemfile$/);
+        if (!/^e(xec?)?$|^exe$/.test(t(k))) break;
+        k++;
+        skip(/^(--gemfile|-g|--gem|-v|--version)$/);
+        next = rest.slice(k);
+        break;
+      }
       case 'npx':
       case 'bunx':
       case 'pnpx': {
