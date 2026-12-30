@@ -482,6 +482,17 @@ describe('build.js, a run', () => {
     assert.match(result.blocked[0].action, /label #1 factory:ready again/);
   });
 
+  it('still names the red check when a later attempt failed for another reason', async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) => {
+      if (c.kind !== 'merge') return undefined;
+      return c.attempt < 3
+        ? { state: 'red', detail: '3 tests fail' }
+        : { state: 'error', detail: 'GitHub answered HTTP 502' };
+    });
+    assert.equal(result.blocked[0].reason, 'CI was still red after 3 attempt(s): 3 tests fail');
+    assert.match(result.blocked[0].action, /failing check/);
+  });
+
   it('counts an agent that dies as a failed attempt', async () => {
     const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
       c.kind === 'implement' ? null : undefined,

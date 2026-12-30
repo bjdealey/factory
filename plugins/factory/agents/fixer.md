@@ -19,8 +19,9 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
    again, up to five times, then return `error`. Exit 4 means GitHub couldn't be read, which
    says nothing about the checks: try again twice, a minute apart, then return `error`.
 2. **If a check failed, the PR conflicts with `develop`, or the previous attempt says the merge was
-   refused for a check or the constraint check** (that sticks to the commit, so it takes a new one,
-   even if every check is green now): work in this worktree on the PR's
+   refused because a check failed or for the constraint check** (that sticks to the commit, so it
+   takes a new one, even if every check is green now; if nothing needs changing, return `error` and
+   name the old failed run): work in this worktree on the PR's
    branch (`git fetch origin && git switch <branch>`). For a conflict, merge
    `origin/develop` into the branch and resolve it (no rebase, so no force-push). For a red
    check, read its log (`node "<plugin>/bin/gh.mjs" run view <run> --log-failed`), invoke
@@ -38,7 +39,8 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
       This is the only way you merge: whatever it answers, never use `gh pr merge` or `gh api`
       instead.
       - Exit 0: merged, now or in an earlier attempt. Carry on.
-      - Exit 1: refused, with a `reason`. Return `red` with that reason if it's about a check, the
+      - Exit 1: refused, with a `reason`. If checks haven't finished, wait a minute and run the same
+        command again, up to five times, then return `error`. Otherwise return `red` with that reason if it's about a check, the
         constraint check, a conflict or new commits, and `error` with it otherwise. A check that
         failed earlier on the same commit still counts after a newer pass.
       - Exit 4: GitHub couldn't be read, or didn't say whether it merged. Run the same command

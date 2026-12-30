@@ -43,12 +43,12 @@ describe('Build agents', () => {
     assert.match(fixer, /never use `gh pr merge` or `gh api`\s+instead/);
     // Exit 1 is a refusal, 4 isn't an answer, and 0 also means an earlier attempt merged it.
     assert.match(fixer, /Exit 0: merged, now or in an earlier attempt\. Carry on/);
-    assert.match(fixer, /Exit 1: refused[\s\S]*Return `red`[\s\S]*and `error` with it otherwise/);
+    assert.match(fixer, /Exit 1: refused[\s\S]*return `red`[\s\S]*and `error` with it otherwise/);
     assert.match(fixer, /Exit 4: [\s\S]*return `error`/);
     assert.match(fixer, /gh\.mjs" issue close <n> --reason completed/);
     // Checks that haven't started aren't red, and a refusal that sticks to a commit needs a new one.
     assert.match(fixer, /"no checks reported": then none\s+have started, which isn't a failure/);
-    assert.match(fixer, /previous attempt says the merge was\s+refused for a check/);
+    assert.match(fixer, /previous attempt says the merge was\s+refused because a check failed/);
     assert.match(fixer, /Once it's merged, return `merged`/);
     const merge = read('bin/merge-pr.mjs');
     assert.match(merge, /inspect: \(\) => constraints\(repo, pr\)/, 'it runs the constraint check');

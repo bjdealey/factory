@@ -71,8 +71,9 @@ export async function networkBlocks(address, env) {
   const direct = (env.NO_PROXY || env.no_proxy || '').split(/[\s,]+/).filter(Boolean);
   const skips = (/** @type {string} */ entry) => {
     // As Node's fetch reads it: a bare name is that host alone.
-    const suffix = /^\*?(\..+)$/.exec(entry)?.[1];
-    return entry === '*' || hostname === entry || (suffix ? hostname.endsWith(suffix) : false);
+    const [, star, name, only] = /^(\*?)(.*?)(?::(\d+))?$/.exec(entry.toLowerCase()) ?? [];
+    if (only && only !== (port || '443')) return false;
+    return star || name?.startsWith('.') ? hostname.endsWith(name ?? '') : hostname === name;
   };
   if (direct.some(skips)) return false;
   const via = new URL(proxy);

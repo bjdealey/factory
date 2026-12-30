@@ -328,7 +328,7 @@ export function checkSkills(skills, { configDir, projectDir, pluginRoot, cloud =
   if (results.some((r) => r.status === 'missing' && r.name.startsWith('agent-skills:'))) {
     fixes.push(
       cloud
-        ? sources.length
+        ? sources.some(({ from }) => from.endsWith('(claude.ai account)'))
           ? `Update the agent-skills plugin in your claude.ai account's plugin settings, then start a new session`
           : turnOn('agent-skills')
         : agentSkills && !agentSkillsEnabled
