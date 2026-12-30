@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
 
@@ -60,7 +60,8 @@ let count = 0;
 export function repoWith(files = PLAYER, { branch = 'main', commit = true } = {}) {
   count += 1;
   const dir = join(base, `r${count}`, 'todo-app');
-  const origin = join(base, `r${count}`, 'octo', 'todo-app.git');
+  // With slashes, as in a GitHub address, on Windows too.
+  const origin = join(base, `r${count}`, 'octo', 'todo-app.git').split(sep).join('/');
   mkdirSync(dir, { recursive: true });
   git(base, 'init', '-q', '--bare', '-b', branch, origin);
   git(dir, 'init', '-q', '-b', branch);

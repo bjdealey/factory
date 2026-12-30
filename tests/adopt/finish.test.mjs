@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cloud, recorded } from '../fixtures/gh-rest/cloud.mjs';
 import { adopt, git, removeAll, repoWith, write } from './harness.mjs';
 
@@ -63,7 +63,7 @@ function merged(how, { onBranch } = {}) {
 function session({ origin }, ...flags) {
   const dir = `${origin}-session`;
   rmSync(dir, { recursive: true, force: true });
-  git(join(origin, '..'), 'clone', '-q', ...flags, `file://${origin}`, dir);
+  git(join(origin, '..'), 'clone', '-q', ...flags, pathToFileURL(origin).href, dir);
   return dir;
 }
 
