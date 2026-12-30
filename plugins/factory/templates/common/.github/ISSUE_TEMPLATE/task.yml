@@ -22,7 +22,7 @@ body:
     id: verify
     attributes:
       label: Verify
-      description: The command that proves it, e.g. `pnpm --filter web test -- src/x.test.ts`.
+      description: The command that proves it, e.g. `pnpm exec vitest run --passWithNoTests=false packages/shared/src/x.test.ts`.
     validations:
       required: true
   - type: textarea

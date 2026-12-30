@@ -42,7 +42,8 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
    `apps/mobile/.maestro/`. Copy the form of `home.yaml`: the first line names the screens, the tag is
    `smoke`, and each screen has a step of its own that looks for its id. Only GitHub's machines can
    run flows, on each push to `develop`, so say in the PR body that yours hasn't run yet.
-5. Done means: the issue's **Verify** command passes, `pnpm factory:check` passes, and every
+5. Done means: the issue's **Verify** command passes and its output shows that your tests ran ("no tests" isn't a
+   pass: correct the path, or add `--passWithNoTests=false`), `pnpm factory:check` passes, and every
    acceptance criterion is met. Commit with a message naming the issue.
 6. Invoke `agent-skills:git-workflow-and-versioning`, push, and open the PR into `develop`:
    `node "<plugin>/scripts/gh.mjs" pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area> --body-file -`

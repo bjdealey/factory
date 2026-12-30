@@ -28,7 +28,7 @@ const issue = (key, dependsOn = [], extra = {}) => ({
   title: `Build ${key}`,
   goal: `The ${key} part works.`,
   acceptance: [`${key} does its job`, 'it has a test'],
-  verify: `pnpm --filter web test -- src/${key}.test.ts`,
+  verify: `pnpm exec vitest run --passWithNoTests=false apps/web/src/${key}.test.ts`,
   likelyFiles: [`apps/web/src/${key}.ts`, `apps/web/src/${key}.test.ts`],
   spec: `spec/SPEC.md#${key}`,
   dependsOn,
@@ -48,6 +48,35 @@ describe('checkPlan', () => {
       result.ordered.map((i) => i.key),
       ['docs', 'model', 'api', 'ui'],
     );
+  });
+
+  it('rejects a verify command that passes when no test runs', () => {
+    const check = (/** @type {string} */ verify) =>
+      checkPlan({ issues: [issue('a', [], { verify })] });
+    for (const verify of [
+      'pnpm --filter web test -- src/a.test.ts',
+      'pnpm --filter ./apps/mobile test',
+      'pnpm -F web run test src/a.test.ts',
+      'pnpm test -- src/a.test.ts',
+      'pnpm exec vitest run apps/web/src/a.test.ts',
+      'pnpm --filter ./apps/mobile exec jest src/a.test.ts',
+    ]) {
+      const result = check(verify);
+      assert.ok(!result.ok, verify);
+      assert.match(
+        result.problems[0] ?? '',
+        /^"a": .*passes when no test runs\. Use "pnpm exec vitest/,
+      );
+    }
+    for (const verify of [
+      'pnpm test',
+      'pnpm test && pnpm build',
+      'pnpm e2e -- export.spec.ts',
+      'pnpm factory:check',
+      'pnpm exec vitest run --passWithNoTests=false apps/web/src/a.test.ts',
+      'pnpm --filter ./apps/mobile exec jest --passWithNoTests=false src/a.test.ts',
+    ])
+      assert.ok(check(verify).ok, verify);
   });
 
   it('rejects a dependency cycle and names it', () => {
@@ -115,7 +144,7 @@ describe('the task-issue format', () => {
         { text: 'api does its job', done: false },
         { text: 'it has a test', done: false },
       ],
-      verify: 'pnpm --filter web test -- src/api.test.ts',
+      verify: 'pnpm exec vitest run --passWithNoTests=false apps/web/src/api.test.ts',
       likelyFiles: ['apps/web/src/api.ts', 'apps/web/src/api.test.ts'],
       spec: 'spec/SPEC.md#api',
       dependsOn: [12, 14],

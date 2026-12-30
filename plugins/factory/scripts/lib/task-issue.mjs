@@ -43,6 +43,22 @@ const MARKER =
  */
 
 /**
+ * Why a Verify command can pass without running a test, or ''. The whole suite (`pnpm test`) is left alone.
+ * @param {string} verify
+ */
+export function emptyPass(verify) {
+  if (/--passWithNoTests=false|--no-passWithNoTests/.test(verify)) return '';
+  const script = /\bpnpm\b(?=[^&|;]*\s(?:run\s+)?test\s)(?=[^&|;]*\s(?:--filter|-F)\b)/.test(
+    `${verify} `,
+  );
+  const file = /\bpnpm\s+(?:run\s+)?test\s+(?![&|;])\S/.test(verify);
+  const runner = /\b(?:vitest\s+(?:run\s+)?|jest\s+)(?![&|;])\S/.test(verify);
+  return script || file || runner
+    ? 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>"'
+    : '';
+}
+
+/**
  * Checks a plan: the schema, then unique keys, known dependencies, no cycles, and issue size.
  * Returns the issues in dependency order (plan order where dependencies allow), or problems.
  * @param {unknown} plan
@@ -68,6 +84,8 @@ export function checkPlan(plan) {
       else if (!byKey.has(dep))
         problems.push(`"${issue.key}" depends on "${dep}", which isn't in the plan`);
     }
+    const weak = emptyPass(issue.verify);
+    if (weak) problems.push(`"${issue.key}": its verify command ${weak}`);
     if (issue.likelyFiles.length > MAX_LIKELY_FILES) {
       problems.push(
         `"${issue.key}" touches ${issue.likelyFiles.length} files (more than ${MAX_LIKELY_FILES}): split it into smaller issues`,

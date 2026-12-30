@@ -60,8 +60,8 @@ planning:
   feature (the prompt names a `spec/features/` file), that file's requirements, and no others.
   Nothing outside it is planned: ideas go under the spec's "Out of scope".
 - At most 5 likely files per issue. Vertical slices, never horizontal layers.
-- Each issue's `verify` command must exist in the product (its `package.json` scripts), scoped to
-  that issue's tests.
+- Each issue's `verify` command must run in the product, be scoped to that issue's tests, and fail when there are
+  none: use the forms in the issue format, with `--passWithNoTests=false`.
 - Never plan changes to `.claude/`, `.factory/hooks/` or `.github/workflows/release*.yml`: Build's
   review blocks them. Release and CI changes the product needs are their own high-risk issue.
 - For a mobile product, also never plan changes to `mobile-preview.yml`, `.factory/product.json` or `apps/mobile/eas.json`:
