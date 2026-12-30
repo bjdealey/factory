@@ -226,7 +226,12 @@ describe('adopt-repo', () => {
       for (const file of ['pnpm-lock.yaml', '.factory/product.json', '.factory/operate/TRIAGE.md'])
         assert.ok((await getFileInfo(join(clone, file), { ignorePath })).ignored, file);
       for (const file of [
-        ...['.github/dependabot.yml', '.github/workflows/mine2.yml', '.claude/commands/x.md'],
+        ...[
+          '.github/dependabot.yml',
+          '.github/late.js',
+          '.github/workflows/mine2.yml',
+          '.claude/commands/x.md',
+        ],
         ...['e2e/site.js', 'playwright.config.ts', 'tailwind.config.ts'],
         'src/deep/new.js',
         'new.mjs',

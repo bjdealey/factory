@@ -627,14 +627,20 @@ jobs:
               );
               return;
             }
+            let unread;
             for (const result of results) {
               const said = await takeOver(result);
               if (said === null) continue;
-              refuse(`Expo can't say what an earlier try of this release did (${said}), so nothing new was started. Run this again.`);
-              return;
+              unread ??= said;
+              note(result, { state: 'unread' });
             }
             // What's on its way to a store is followed to its end, whatever the others come to.
             const following = Promise.all(results.filter((r) => sending.has(r.id)).map(submit));
+            if (unread) {
+              await following;
+              refuse(`Expo can't say what an earlier try of this release did (${unread}), so nothing new was started. Run this again.`);
+              return;
+            }
             // Each build counts against the account's limit, so one that can't start is the last to try.
             for (const result of results) {
               if (result.state !== 'waiting') continue;
@@ -783,6 +789,7 @@ jobs:
               'wrong-track': `⚠️ Google Play took ${it}, but not for the internal track${why}. Look in the Play Console now.`,
               'submit-failed': `❌ ${name} didn't get ${it}: ${link('submission', submission)} failed${why}`,
               'submit-unknown': `❔ ${name} may still get ${it}: ${why.slice(2) || 'nobody knows'}. Look at it at Expo.`,
+              unread: `❔ ${name} may have a build, if an earlier try sent one: Expo couldn't be read.`,
               submitting: `❔ ${name} may have ${it}: this run stopped while sending it. Look at it at Expo.`,
               built: `❌ ${name} didn't get ${it}. It was built, but not sent, because another store's build failed.`,
               'build-failed': `❌ ${name} didn't get a build: ${link('build', build)} failed${why}`,

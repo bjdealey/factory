@@ -394,7 +394,10 @@ describe('release-mobile', () => {
       assert.ok(!ok);
       assert.match(errors[0], /can't say what an earlier try.*Error: down.*Run this again/);
       assert.deepEqual(sent(w), []);
-      assert.match(w.github.issues[0].body, /can't say what an earlier try/);
+      const [{ title, body }] = w.github.issues;
+      assert.match(body, /can't say what an earlier try/);
+      assert.match(body, /TestFlight may have a build, if an earlier try sent one/);
+      assert.doesNotMatch(`${title} ${body}`, /no store has it/);
     });
   });
 

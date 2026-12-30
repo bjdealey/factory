@@ -30,7 +30,8 @@ const STORES = ['ios', 'android'];
 /**
  * Where the factory's files are. In an adopted repo with code of its own, everything else is the owner's, also
  * what they add later: the factory's checks skip it, and it starts no release. An app has no use for what only a
- * site has, so that's the owner's too. Each template's eslint.config.mjs has the same folders.
+ * site has, so that's the owner's too. Each template's eslint.config.mjs has the same folders,
+ * but for .github, where the factory has nothing to lint.
  * @param {boolean} mobile
  */
 export const factoryPlaces = (mobile) => ({

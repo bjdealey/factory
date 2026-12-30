@@ -150,7 +150,10 @@ describe("the factory's places in an adopted repo", () => {
       const names = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
       const { folders, files } = factoryPlaces(template === 'mobile');
       const configs = files.filter((name) => /^(?!sentry).*\.config\.m?[jt]s$/.test(name));
-      assert.deepEqual(names.sort(), [...folders, ...configs].sort());
+      assert.deepEqual(
+        names.sort(),
+        [...folders.filter((f) => f !== '.github'), ...configs].sort(),
+      );
     }
     const existing = ['index.html', 'scripts/mine.js'];
     for (const file of ['index.html', 'scripts/mine.js', 'model8.js', 'lib/a.js', 'e2e/site.js'])

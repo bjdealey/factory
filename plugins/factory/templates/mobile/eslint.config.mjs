@@ -12,7 +12,7 @@ const existing =
   (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];
 const checked = [
   ...['apps', 'packages', 'scripts', 'spec', 'docs', 'tasks'],
-  ...['.github', '.claude', '.factory'],
+  ...['.claude', '.factory'],
   ...['eslint.config.mjs', 'vitest.config.ts'],
 ];
 const owners = [

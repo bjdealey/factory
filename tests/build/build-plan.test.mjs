@@ -302,6 +302,9 @@ describe('build-plan assess', () => {
     const wrong = ['ruleset factory-main — missing', 'secret scanning and push protection — off'];
     const steps = browserSteps(wrong, 'o/r');
     assert.match(steps, /Here only factory-main is needed/);
+    const unread = browserSteps(["ruleset factory-main — its bypass list can't be read"], 'o/r');
+    assert.match(unread, /\(1\) On .* open factory-main and see that its bypass list is empty/);
+    assert.doesNotMatch(unread, /delete|Import/);
     const changed = browserSteps(['ruleset factory-develop — enforcement is disabled'], 'o/r');
     assert.match(
       changed,

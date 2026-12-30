@@ -52,15 +52,20 @@ const WHERE = ['--filter', '-F', '-C', '--dir', '--prefix'];
  */
 function passesEmpty(command, moved) {
   const words = command
+    .replace(/\s#.*$/, '')
     .replace(/\d*>+(?:&\d|\s*\S+)/g, ' ')
-    .split(/\s+/)
+    .split(/[\s()]+/)
     .filter(Boolean);
+  while (/^\w+=/.test(words[0] ?? '')) words.shift();
   // What comes after a lone -- is a file name to Vitest and Jest.
   const end = words.indexOf('--');
   const enforced = words.slice(0, end < 0 ? words.length : end).some((w) => ENFORCED.includes(w));
   /** @param {string[]} rest */
-  const names = (rest) => rest.some((w) => !w.startsWith('-'));
-  const runner = words.findIndex((w) => w === 'vitest' || w === 'jest');
+  const names = (rest) =>
+    rest.some(
+      (w, i) => !w.startsWith('-') && !['-c', '--config', '--reporter'].includes(rest[i - 1]),
+    );
+  const runner = words.findIndex((w) => /^(?:vitest|jest)(?:@|$)/.test(w));
   if (runner >= 0) {
     const rest = words.slice(runner + 1).filter((w) => w !== 'run');
     // Tests picked by name are skipped, not missing, so nothing fails.
@@ -88,7 +93,7 @@ function passesEmpty(command, moved) {
 export function emptyPass(verify) {
   let moved = false;
   for (const command of verify.split(/&&|\|\||[;|\n]/)) {
-    if (/^\s*cd\s/.test(command)) moved = true;
+    if (/^[\s(]*cd\s/.test(command)) moved ||= !/^[\s(]*cd\s+\.\/?\s*$/.test(command);
     else if (passesEmpty(command, moved))
       return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>"';
   }

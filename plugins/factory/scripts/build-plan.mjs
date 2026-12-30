@@ -508,15 +508,17 @@ export function browserSteps(wrong, repo) {
   const setup = JSON.parse(
     readFileSync(join(PLUGIN_ROOT, 'skills', 'setup', 'setup.json'), 'utf8'),
   );
+  // GitHub shows the list only to those who may edit the ruleset, so this says nothing against it.
+  const hidden = (/** @type {string} */ line) => / — its bypass list can't be read$/.test(line);
   const steps = /** @type {const} */ ([
     [/^ruleset /, 'protect-repo'],
     [/^environment /, 'production-environment'],
     [/^secret scanning/, 'secret-scanning'],
   ])
-    .filter(([pattern]) => wrong.some((line) => pattern.test(line)))
+    .filter(([pattern]) => wrong.some((line) => pattern.test(line) && !hidden(line)))
     .map(([, id]) => setup.find((step) => step.id === id)?.browser ?? '');
   const again = wrong
-    .filter((line) => line.startsWith('ruleset ') && !line.endsWith(' missing'))
+    .filter((line) => line.startsWith('ruleset ') && !line.endsWith(' missing') && !hidden(line))
     .map((line) => line.split(' ')[1]);
   const missing = wrong
     .filter((line) => line.startsWith('ruleset ') && line.endsWith(' missing'))
@@ -529,6 +531,10 @@ export function browserSteps(wrong, repo) {
   if (which.length === 1)
     steps[again.length ? 1 : 0] +=
       ` Here only ${which[0]} is needed: leave the other one as it is.`;
+  for (const line of wrong.filter(hidden))
+    steps.push(
+      `On https://github.com/{{repo}}/settings/rules, open ${line.split(' ')[1]} and see that its bypass list is empty: this session can't read it.`,
+    );
   return `These are the user's to do, in a browser, since Claude doesn't change branch protection. ${steps.map((step, i) => `(${i + 1}) ${step}`).join(' ')}`
     .replaceAll('{{repo}}', repo)
     .trim();

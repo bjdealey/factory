@@ -104,7 +104,7 @@ describe("a web product, against 0.11.3's", () => {
           "  (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];",
           'const checked = [',
           "  ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],",
-          "  ...['.github', '.claude', '.factory', '.railway'],",
+          "  ...['.claude', '.factory', '.railway'],",
           "  ...['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts'],",
           '];',
           'const owners = [',
