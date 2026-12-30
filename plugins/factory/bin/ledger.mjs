@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { readApproval } from './lib/cycle.mjs';
 import { readRuns, recordEnd, recordStart, runNumber } from './lib/build-runs.mjs';
 import { writeFileAtomic } from './lib/fs-atomic.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
@@ -14,6 +15,7 @@ import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
+import { nextAction } from './lib/summary.mjs';
 
 /** @typedef {import('./lib/ledger-core.mjs').Ledger} Ledger */
 
@@ -22,6 +24,7 @@ const USAGE = `usage: node ledger.mjs <command>
   get [--field <path>]                e.g. --field stage, --field gates.gate1.state
   set-stage <stage>
   gate <gate1|gate2> <pending|passed> --pr <n>
+  new-cycle                           a feature on a released product: stage gate1, gates cleared
   issue <n> <state> [--pr <m>] [--attempt]
   run-start <workflow>                prints the run id
   run-start build --issues <n,n,...> --limit <n>
@@ -287,7 +290,10 @@ function main(argv) {
               .filter(Boolean)
           : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
       // Read GitHub before taking the lock: the network can be slow.
-      const github = fetchGitHubState((args) => ghJson(args, { cwd: checkout }));
+      const github = fetchGitHubState(
+        (args) => ghJson(args, { cwd: checkout }),
+        (pr, repo) => readApproval(pr, repo, { cwd: checkout }),
+      );
       const nothingOnGitHub =
         github.specPrs.length + github.releasePrs.length + github.issues.length === 0;
       if (nothingOnGitHub && !values.new && !existsSync(paths.ledger)) {
@@ -334,6 +340,21 @@ function main(argv) {
         (current, at) => void core.setGate(current, gate, state, pr, at),
       );
       print(`${gate}: ${state} (PR #${pr}); stage: ${ledger.stage}`);
+      return EXIT.ok;
+    }
+
+    case 'new-cycle': {
+      parse(rest, {}, 0);
+      mutate(paths, 'new-cycle', {}, (ledger) => {
+        const { text } = nextAction(ledger);
+        try {
+          core.newCycle(ledger);
+        } catch (err) {
+          if (!(err instanceof core.UsageError)) throw err;
+          throw new core.UsageError(`${err.message}. What's in progress: ${text}`);
+        }
+      });
+      print('stage: gate1, with both gates open again');
       return EXIT.ok;
     }
 

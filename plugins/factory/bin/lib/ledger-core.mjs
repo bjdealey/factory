@@ -30,7 +30,8 @@ export const MAX_RUNS = 100;
 /** The stage each gate state moves the pipeline to. */
 const GATE_STAGE = /** @type {const} */ ({
   gate1: { pending: 'gate1', passed: 'build' },
-  gate2: { pending: 'gate2', passed: 'released' },
+  // Merged isn't released: setRelease moves on, once release.yml has published it.
+  gate2: { pending: 'gate2', passed: 'gate2' },
 });
 const RUN_END_STATUSES = ['ok', 'failed', 'interrupted'];
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
@@ -77,7 +78,7 @@ export function setStage(ledger, stage) {
 
 /**
  * Records a gate's state and moves the stage to match: gate1 pending → gate1, passed → build;
- * gate2 pending → gate2, passed → released. A gate is a fact from GitHub, so it is recorded even
+ * gate2 → gate2 until `setRelease`. A gate is a fact from GitHub, so it is recorded even
  * while blocked; then the stage to resume at changes instead.
  * @param {Ledger} ledger
  * @param {string} gate
@@ -208,7 +209,8 @@ export function block(ledger, reason, issue, now) {
 
 /**
  * Records a published release (`v<x.y.z>`) and moves on to Operate (SPEC-verify, after Gate 2).
- * While blocked, Operate becomes the stage to resume at instead.
+ * While blocked, Operate becomes the stage to resume at instead. A hotfix released while a feature
+ * is on its way leaves the stage alone.
  * @param {Ledger} ledger
  * @param {string} tag
  * @returns {Ledger}
@@ -217,8 +219,25 @@ export function setRelease(ledger, tag) {
   const m = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(tag);
   if (!m) throw new UsageError(`"${tag}" isn't a release tag like v1.2.3`);
   ledger.release = { version: m[1], tag };
+  const stage = ledger.blocked?.resumeStage ?? ledger.stage;
+  if (!['gate2', 'released', 'operate'].includes(stage)) return ledger;
   if (ledger.blocked) ledger.blocked.resumeStage = 'operate';
   else ledger.stage = 'operate';
+  return ledger;
+}
+
+/**
+ * Starts a feature's cycle on a released product: both gates are open again. Never `define`, the
+ * stage in which the guard lets Claude edit a product's Claude settings.
+ * @param {Ledger} ledger
+ * @returns {Ledger}
+ */
+export function newCycle(ledger) {
+  if (ledger.stage !== 'released' && ledger.stage !== 'operate') {
+    throw new UsageError(`the product is at stage "${ledger.stage}", so nothing changed`);
+  }
+  ledger.stage = 'gate1';
+  ledger.gates = {};
   return ledger;
 }
 

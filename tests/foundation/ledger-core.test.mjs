@@ -133,7 +133,8 @@ describe('ledger gate', () => {
       ['gate1', 'pending', '3', 'gate1'],
       ['gate1', 'passed', '3', 'build'],
       ['gate2', 'pending', '41', 'gate2'],
-      ['gate2', 'passed', '41', 'released'],
+      // Until its release is published.
+      ['gate2', 'passed', '41', 'gate2'],
     ];
     for (const [gate, state, pr, stage] of steps) {
       const result = ledger(dir, ['gate', gate, state, '--pr', pr]);
