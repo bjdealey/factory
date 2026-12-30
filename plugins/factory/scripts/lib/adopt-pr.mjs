@@ -1,0 +1,112 @@
+// @ts-check
+// The PR that adds the factory to a repo with code (spec/interfaces.md, "scripts/adopt-repo.mjs"). Only
+// the owner merges it, so it says all that it adds and what it could affect.
+import { GitHubUnavailableError, ghRun } from './gh.mjs';
+import { ADOPT_BRANCH, gitIn } from './adopt.mjs';
+
+/**
+ * Pushes the adoption's branch, unless GitHub has it, and opens its PR, unless there is one. Returns the PR's
+ * link. Throws GitHubUnavailableError when GitHub refuses either: the branch stays.
+ * @param {import('./adopt.mjs').Repo} repo
+ * @param {import('./adopt.mjs').Adoption} adoption
+ * @param {{ title: string, env?: NodeJS.ProcessEnv }} options
+ */
+export function openAdoption(repo, adoption, { title, env = process.env }) {
+  if (repo.pr) return repo.pr;
+  if (!repo.started) {
+    // The owner's own hook would run their tests on it, or stop it.
+    const push = ['push', '-q', '--no-verify', '--no-recurse-submodules', 'origin'];
+    const pushed = gitIn(repo.root, [...push, `refs/heads/${ADOPT_BRANCH}`], { env });
+    if (!pushed.ok)
+      throw new GitHubUnavailableError(`${ADOPT_BRANCH} couldn't be pushed: ${pushed.err}`);
+  }
+  const { name } = repo;
+  const subject = `Add the factory for ${title}`;
+  const out = ghRun(
+    [
+      'pr',
+      'create',
+      '--repo',
+      name,
+      '--base',
+      'main',
+      '--head',
+      ADOPT_BRANCH,
+      '--title',
+      subject,
+      '--body-file',
+      '-',
+    ],
+    { cwd: repo.root, env, input: adoptionBody(repo, adoption) },
+  );
+  return out.trim().split('\n').at(-1) ?? '';
+}
+
+/** @param {string[]} items */
+const bullets = (items) => items.map((item) => `- ${item}`).join('\n');
+/** @param {string} text */
+const code = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
+
+/**
+ * @param {import('./adopt.mjs').Repo} repo
+ * @param {import('./adopt.mjs').Adoption} adoption
+ */
+export function adoptionBody(repo, { added, merged, renamed, live, jekyll }) {
+  const pages = live.some(({ kind }) => kind === 'pages');
+  const workflows = live.filter(({ kind }) => kind === 'workflow').map(({ what }) => code(what));
+  const names = Object.keys(merged);
+  const site = {
+    added:
+      'It has no `_config.yml`, so this PR adds one that keeps the new files out of the site. Everything else is served as before.',
+    'add-lines': `Its \`_config.yml\` stays as it is, so the new files would be on the site too. To keep them out, add these lines under \`exclude:\` there, on \`main\` or on this branch:\n\n\`\`\`yaml\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}\`\`\`\n`,
+    'all-served':
+      'It has a `.nojekyll`, so Pages serves every file in the repo, and will serve the new ones too. There are no secrets in them.',
+    none: '',
+  }[jekyll.kind];
+  return `This adds the factory's files to the repo. No existing file is moved, deleted or replaced.
+**Only you merge it.** It starts no release.
+
+## What changes
+
+${bullets([
+  `${added.length} new files (listed below).`,
+  names.length
+    ? `${names.length} existing ${names.length > 1 ? 'files get' : 'file gets'} additions, and nothing else changes: ${names.map(code).join(', ')}.`
+    : 'No existing file changes.',
+])}
+${names.map((file) => `\n**${code(file)}**\n\n${bullets(merged[file].map(code))}\n`).join('')}
+<details><summary>New files</summary>
+
+${bullets(added.map(code))}
+
+</details>
+
+## What to check before you merge
+
+${bullets([
+  ...(renamed.length
+    ? [
+        `**Renamed scripts:** ${renamed.map((name) => `${code(name)} is now ${code(`original:${name}`)}`).join(', ')}. If a host outside GitHub, such as Netlify or Vercel, runs one of them, change it there first.`,
+      ]
+    : []),
+  `**A host that builds from this repo** will find \`pnpm-lock.yaml\` and a script called \`build\`, and may start to use them. If you have one, set its commands there first.`,
+  ...(pages ? [`**The live site:** GitHub Pages serves this repo. ${site}`.trim()] : []),
+  ...(workflows.length
+    ? [
+        `**Your workflows** stay as they are and run on this PR too: ${workflows.join(', ')}. See that they still pass.`,
+      ]
+    : []),
+])}
+
+## What is different afterwards
+
+- **Your existing code isn't checked by the factory**, and your existing tests aren't part of \`ci\`. Run them yourself, or keep the workflow that does.
+- Once \`main\` is protected, which is a setup step of yours, every change to it needs a PR with a green \`ci\`, also a change to your existing files.
+
+## Next
+
+After merging, start a new Claude session on this repo and run \`/factory:start --continue\`.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+`;
+}

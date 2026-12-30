@@ -12,7 +12,7 @@ const USAGE = `usage: node gh.mjs [--repo <owner/name>] <command>
   issue view | list | create | edit | close | comment
   run view | list | watch
   Takes gh's arguments and prints what gh prints. pr create needs --base develop, or --base main
-  with a --head that starts factory/spec. pr edit changes title, body and labels of an open PR.
+  with a --head that starts factory/spec or is factory/adopt. pr edit changes title, body and labels of an open PR.
 exit codes: gh's own for pr checks and --exit-status, 0 done, 2 not allowed, 4 GitHub failed`;
 
 /** Flags with a value, by their short form (or their own name when they have none). */
@@ -141,9 +141,9 @@ export function parseCommand(argv) {
 function checkCreate({ base = [], head = [] }) {
   if (base.length !== 1) throw new NotAllowed('`gh pr create` needs one --base');
   if (base[0] === 'develop') return;
-  if (base[0] === 'main' && head.length === 1 && head[0].startsWith('factory/spec')) return;
+  if (base[0] === 'main' && head.length === 1 && /^factory\/(?:spec|adopt$)/.test(head[0])) return;
   throw new NotAllowed(
-    `\`gh pr create\` opens PRs into develop, or into main from a --head that starts factory/spec, not into ${base[0]}`,
+    `\`gh pr create\` opens PRs into develop, or into main from a --head that starts factory/spec or is factory/adopt, not into ${base[0]}`,
   );
 }
 

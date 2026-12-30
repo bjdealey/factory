@@ -45,6 +45,11 @@ const LATER = [
 /** @typedef {{ problem: string, fix: string }} Problem */
 /** @typedef {{ kind: 'pages' | 'workflow', what: string }} Live */
 /**
+ * How the factory's files are kept out of a GitHub Pages site: a _config.yml was added, the owner's needs
+ * these lines, nothing can (.nojekyll), or there's no site.
+ * @typedef {{ kind: 'added' | 'add-lines' | 'all-served' | 'none', lines: string[] }} Jekyll
+ */
+/**
  * What adding the factory would do.
  * @typedef {object} Adoption
  * @property {Map<string, Buffer | string>} files  every file to write, merged ones included
@@ -52,6 +57,8 @@ const LATER = [
  * @property {Record<string, string[]>} merged  each merged file, and what was added to it
  * @property {string[]} existing  the owner's paths, for the product's settings
  * @property {Live[]} live  what may serve or run the repo now
+ * @property {string[]} renamed  the scripts that became `original:<name>`
+ * @property {Jekyll} jekyll
  */
 /**
  * @typedef {object} Repo
@@ -63,6 +70,7 @@ const LATER = [
  * @property {Set<string>} links  the paths in it that are symbolic links
  * @property {(path: string) => string} read  a file of `base`, as text
  * @property {boolean} started  whether this script's own branch is on GitHub
+ * @property {string} pr  the link of its open PR, or ''
  */
 
 /**
@@ -174,6 +182,7 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
   const mine = (/** @type {string} */ sha) =>
     git('log', '-50', '--format=%B', sha).out.split(/\r?\n/).includes(ADOPT_TRAILER);
   let started = false;
+  let open = '';
   const local = git('rev-parse', '--verify', '--quiet', `refs/heads/${ADOPT_BRANCH}`);
   if (heads.has(ADOPT_BRANCH)) {
     started = mine(get(ADOPT_BRANCH));
@@ -188,7 +197,7 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
         '--state',
         'all',
         '--json',
-        'number,state,isCrossRepository',
+        'number,state,isCrossRepository,url',
       ],
       { cwd: root, env },
     );
@@ -196,6 +205,7 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     const [pr] = all
       .filter((/** @type {any} */ p) => !p.isCrossRepository)
       .sort((/** @type {any} */ a, /** @type {any} */ b) => b.number - a.number);
+    if (started && pr?.state === 'OPEN') open = pr.url;
     if (started && pr?.state === 'CLOSED')
       no(
         `the PR that adds the factory (#${pr.number}) was closed without merging`,
@@ -233,7 +243,7 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     return blob.out;
   };
   const pages = Boolean(onGitHub.has_pages);
-  return { repo: { root, name, pages, base, tree, links, read, started }, problems };
+  return { repo: { root, name, pages, base, tree, links, read, started, pr: open }, problems };
 }
 
 /** The first few of a list, for a message. @param {string[]} items */
@@ -276,7 +286,8 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
 
   if (tree.has(PRODUCT_FILE) || tree.has('.factory/hooks/guard.mjs')) {
     no('this is a factory product already', 'run /factory:start "<feature>" to add to it');
-    return { problems, files, added: [], merged: {}, existing: [], live: [] };
+    const nothing = { added: [], merged: {}, existing: [], live: [], renamed: [] };
+    return { problems, files, ...nothing, jekyll: { kind: 'none', lines: [] } };
   }
 
   // An existing README and licence stay as they are.
@@ -332,6 +343,13 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     no(
       `file names with *, \\ or a space at either end can't be listed: ${some(odd)}`,
       'rename them on main, then try again',
+    );
+
+  const jekyll = keptOffSite(repo, files);
+  if (jekyll.kind === 'added')
+    files.set(
+      '_config.yml',
+      `# GitHub Pages: keeps the factory's files out of the site. The last ones are Jekyll's own defaults.\nexclude:\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}`,
     );
 
   // Which files git ignores is asked of git, in a folder of its own.
@@ -393,9 +411,37 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
     ...workflows.map((what) => ({ kind: /** @type {const} */ ('workflow'), what })),
   ];
   return {
-    ...{ problems, files, merged, existing, live },
+    ...{ problems, files, merged, existing, live, renamed, jekyll },
     added: [...files.keys()].filter((f) => !tree.has(f)).sort(),
   };
+}
+
+/** What Jekyll leaves out by itself, until a _config.yml has a list of its own. */
+const JEKYLL_DEFAULTS = [
+  ...['.sass-cache/', '.jekyll-cache/', 'gemfiles/', 'Gemfile', 'Gemfile.lock', 'node_modules/'],
+  ...['vendor/bundle/', 'vendor/cache/', 'vendor/gems/', 'vendor/ruby/'],
+];
+
+/**
+ * How to keep the factory's files, and those that its stages write later, out of the repo's site.
+ * @param {Repo} repo
+ * @param {Map<string, unknown>} files
+ * @returns {Jekyll}
+ */
+function keptOffSite({ pages, tree }, files) {
+  if (!pages) return { kind: 'none', lines: [] };
+  if (tree.has('.nojekyll')) return { kind: 'all-served', lines: [] };
+  const theirs = new Set([...tree.keys()].flatMap(folders));
+  const ours = [...files.keys(), ...LATER, 'CHANGELOG.md']
+    // Jekyll leaves out what starts with a dot or an underscore.
+    .filter((file) => !tree.has(file) && !/^[._]/.test(file))
+    .map((file) => {
+      const folder = folders(file).find((f) => !theirs.has(f));
+      return folder ? `${folder}/` : file;
+    });
+  const lines = [...[...new Set(ours)].sort(), ...JEKYLL_DEFAULTS];
+  const config = ['_config.yml', '_config.yaml', '_config.toml'].some((file) => tree.has(file));
+  return { kind: config ? 'add-lines' : 'added', lines };
 }
 
 /** @param {string} dir */

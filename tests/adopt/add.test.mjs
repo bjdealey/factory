@@ -88,7 +88,6 @@ describe('adopt-repo', () => {
     );
     assert.equal(git(repo.dir, 'status', '--porcelain'), '', 'the intent file is ignored');
     assert.equal(git(repo.dir, 'worktree', 'list').split('\n').length, 1);
-    assert.equal(git(repo.origin, 'branch', '--list', BRANCH), '');
   });
 
   it('merges the four: its own lines after theirs, but before them in .gitattributes', () => {
@@ -224,16 +223,28 @@ describe('adopt-repo', () => {
     assert.equal(result.deploy, 'false');
   });
 
-  it('running it again makes the same commit from the same main, and a new one from a new main', () => {
-    const tree = git(repo.dir, 'rev-parse', `${BRANCH}^{tree}`);
-    assert.equal(adopt(repo).status, 0);
-    assert.equal(git(repo.dir, 'rev-parse', `${BRANCH}^{tree}`), tree);
-    write(repo.dir, { 'late.js': 'export {}\n' });
-    git(repo.dir, 'add', 'late.js');
-    git(repo.dir, 'commit', '-q', '-m', 'Later');
-    git(repo.dir, 'push', '-q', 'origin', 'main');
-    assert.equal(adopt(repo).status, 0);
-    assert.equal(git(repo.dir, 'show', `${BRANCH}:late.js`), 'export {}');
+  it('makes the commit again from a new main while GitHub has none, and not after', () => {
+    const late = repoWith();
+    const hook = join(late.origin, 'hooks', 'update');
+    writeFileSync(hook, '#!/bin/sh\ntest "$1" != refs/heads/factory/adopt\n', { mode: 0o755 });
+    const push = (/** @type {string} */ file) => {
+      write(late.dir, { [file]: 'export {}\n' });
+      git(late.dir, 'add', file);
+      git(late.dir, 'commit', '-q', '-m', file);
+      git(late.dir, 'push', '-q', 'origin', 'main');
+    };
+    assert.equal(adopt(late).status, 4);
+    const tree = git(late.dir, 'rev-parse', `${BRANCH}^{tree}`);
+    assert.equal(adopt(late).status, 4);
+    assert.equal(git(late.dir, 'rev-parse', `${BRANCH}^{tree}`), tree);
+    push('late.js');
+    writeFileSync(hook, '#!/bin/sh\n', { mode: 0o755 });
+    assert.equal(adopt(late).status, 0);
+    assert.equal(git(late.dir, 'show', `${BRANCH}:late.js`), 'export {}');
+    const sha = git(late.origin, 'rev-parse', BRANCH);
+    push('later.js');
+    assert.equal(adopt(late).status, 0);
+    assert.equal(git(late.origin, 'rev-parse', BRANCH), sha);
   });
 
   it("runs none of the owner's git hooks", () => {

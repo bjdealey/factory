@@ -100,6 +100,7 @@ export function adopt(repo, args = [], { answers = {}, platform = MOBILE, env = 
   const github = cloud({
     '': { ...recorded[''], default_branch: 'main', has_pages: false },
     '/pulls': [],
+    'POST /pulls': { number: 7, html_url: 'https://github.com/octo/todo-app/pull/7' },
     ...answers,
   });
   const about = ['--title', 'Player', '--description', 'A music player.', '--intent', repo.intent];

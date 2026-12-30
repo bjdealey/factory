@@ -13,6 +13,7 @@ import {
   lookAt,
   planAdoption,
 } from './lib/adopt.mjs';
+import { openAdoption } from './lib/adopt-pr.mjs';
 import { GitHubUnavailableError } from './lib/gh.mjs';
 import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
 import { ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
@@ -24,7 +25,7 @@ const USAGE = `usage: node adopt-repo.mjs --platforms <web|web,api|mobile> --tit
 Run it in the repo to convert.
   --check  only say what stands in the way, or what would change
 exit codes: 0 done, 1 refused and nothing changed (each problem has its fix), 2 bad usage,
-            4 GitHub couldn't be read`;
+            4 GitHub couldn't be read, or refused the push or the PR: run it again to go on from there`;
 
 /** @param {object} result */
 const print = (result) => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -73,6 +74,8 @@ function main(argv) {
     return usage(`the intent file can't be read: ${/** @type {Error} */ (err).message}`);
   }
   if (!intent.trim()) return usage('the intent file is empty');
+  /** @type {string | undefined} */
+  let branch;
   try {
     const mobile = isMobile ? mobileSettings(values['app-id'], list(values.stores)) : undefined;
     const { repo, problems } = lookAt(process.cwd(), {
@@ -113,18 +116,23 @@ function main(argv) {
       print({ ok: true, ...plan });
       return 0;
     }
-    const made = commitAdoption(repo, adoption, { platforms, env });
-    if (made.problems.length) {
-      print({ ok: false, problems: made.problems });
-      return 1;
+    // One that GitHub has already is the owner's to change now, so it isn't made again.
+    if (!repo.started) {
+      const made = commitAdoption(repo, adoption, { platforms, env });
+      if (made.problems.length) {
+        print({ ok: false, problems: made.problems });
+        return 1;
+      }
     }
     ignoreIntent(repo.root, env);
-    print({ ok: true, branch: ADOPT_BRANCH, ...plan });
+    branch = ADOPT_BRANCH;
+    const pr = openAdoption(repo, adoption, { title, env });
+    print({ ok: true, branch, pr, ...plan });
     return 0;
   } catch (err) {
     if (err instanceof ProductError || err instanceof TemplateError) return usage(err.message);
     if (!(err instanceof GitHubUnavailableError)) throw err;
-    print({ ok: false, error: err.message });
+    print({ ok: false, error: err.message, branch });
     return 4;
   }
 }
