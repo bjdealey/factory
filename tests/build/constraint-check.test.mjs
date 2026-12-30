@@ -209,6 +209,10 @@ describe('constraint check', () => {
       assert.deepEqual(rules, runs ? [] : ['skipped-test'], lines.join());
     }
     assert.equal(readTags('tags:\n  - smoke.off\n---\n').unsure, true);
+    assert.deepEqual(readTags('tags: [\n  smoke,\n  slow\n]\n---\n'), {
+      smoke: false,
+      unsure: true,
+    });
     assert.equal(readTags('name: smoke\ntags:\n  - slow\n---\n').unsure, false);
   });
 
@@ -234,6 +238,7 @@ describe('constraint check', () => {
       ['a/apps/mobile/src/Home.test.tsx', 'b/apps/mobile/tests/Home.test.tsx'],
       ['a/apps/mobile/src/Home.test.tsx', 'b/apps/mobile/src/__tests__/Home.tsx'],
       ['a/tests/a.test.ts', 'b/tests/a.ts'],
+      ['a/src/__tests__/a.tsx', 'b/src/a.tsx'],
     ])
       assert.deepEqual(rules(from, to), ['deleted-test'], to);
     for (const [from, to] of [
@@ -262,7 +267,14 @@ describe('constraint check', () => {
     assert.deepEqual(rules('apps/mobile/jest.config.mjs', ['-  lines: 80,', '+  lines: 60,']), [
       'lowered-threshold',
     ]);
-    for (const each of ['describe.skip.each([1])(', 'fit.each([1])(', 'it.only.each`', 'fit('])
+    for (const each of [
+      'describe.skip.each([1])(',
+      'fit.each([1])(',
+      'it.only.each`',
+      'fit(',
+      "describe('x', () => { fit('y', f); });",
+      'it.concurrent.skip(',
+    ])
       assert.deepEqual(rules(path, [`+${each}`]), ['skipped-test'], each);
     for (const call of ['  expect(fit(box)).toEqual(x);', '  addon.fit();', '  fit(box);'])
       assert.deepEqual(rules(path, [`+${call}`]), [], call);
@@ -271,8 +283,13 @@ describe('constraint check', () => {
       ['-  global: { branches: 80, lines: 80 },', '+  global: { branches: 80, lines: 60 },'],
       ['-  statements: 80,', '+  statements: -500,'],
       ['-  coverageThreshold: { global: { lines: 80 } },'],
+      ['-  lines: 80,', '+  // lines: 80,'],
+      ['-  lines: 50,', '-  lines: 80,', '+  lines: 50,', '+  lines: 50,'],
     ])
       assert.deepEqual(rules(jest, lines), ['lowered-threshold'], lines.join());
+    const moved = ['-  lines: 60,', '-  lines: 90,', '+  lines: 90,', '+  lines: 60,'];
+    assert.deepEqual(rules(jest, moved), []);
+    assert.deepEqual(rules('apps/web/vite.config.ts', ['-  threshold: 10240,']), []);
     assert.deepEqual(rules('apps/mobile/src/page.ts', ['-  lines: 80,']), []);
   });
 

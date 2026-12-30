@@ -967,7 +967,15 @@ function expand(raw, prev, dialect, depth, via, out) {
         break;
       case 'mise': {
         const k = rest.findIndex((w) => w.text === '--');
-        if (/^(exec|x)$/.test(t(0)) && k > 0) next = rest.slice(k + 1);
+        const c = rest.findIndex((w) => /^(-c|--command)$/.test(w.text));
+        if (!/^(exec|x)$/.test(t(0))) break;
+        if (c > 0 && (k < 0 || c < k)) {
+          if (rest[c + 1]?.dynamic) out.opaque.push('mise runs text only known at run time');
+          runScript(t(c + 1), 'bash', prog);
+          emit(words, true);
+          return;
+        }
+        if (k > 0) next = rest.slice(k + 1);
         break;
       }
       case 'npx':
@@ -1009,6 +1017,8 @@ function expand(raw, prev, dialect, depth, via, out) {
           yarn: ['exec', 'dlx'],
           bun: ['x'],
         }[prog];
+        let bin = subcommand === 'run' ? k + 1 : k;
+        for (; bin < rest.length && t(bin).startsWith('-'); bin++) if (takesValue(t(bin))) bin++;
         if (execs.includes(subcommand)) {
           let j = k + 1;
           for (; j < rest.length && t(j).startsWith('-'); j++) {
@@ -1033,12 +1043,10 @@ function expand(raw, prev, dialect, depth, via, out) {
           next = rest.slice(j);
         } else if (prog === 'yarn' && subcommand === 'workspace') {
           next = [words[0], ...rest.slice(k + 2)];
-        } else if (
+        } else if (STORE_TOOLS.has(programName(t(bin)))) {
           // `yarn run <bin>` runs a package binary too, and `bun <bin>`. A script of that name counts.
-          STORE_TOOLS.has(programName(subcommand === 'run' ? t(k + 1) : subcommand))
-        ) {
           emit(words);
-          next = rest.slice(subcommand === 'run' ? k + 1 : k);
+          next = rest.slice(bin);
         } else if (
           subcommand &&
           ((prog === 'pnpm' && !PNPM_BUILTINS.has(subcommand)) ||

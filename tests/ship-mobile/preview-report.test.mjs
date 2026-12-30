@@ -248,7 +248,7 @@ describe('runFlows', () => {
     const files = { 'home.yaml': flow('home'), 'play.yaml': 'tags: [smoke.off]\n---\n' };
     const { problems } = await report(phone({}), files);
     assert.equal(problems.length, 1);
-    assert.match(problems[0], /^play\.yaml: its tags mention smoke/);
+    assert.match(problems[0], /^play\.yaml: its tags can't be read, or mention smoke/);
   });
 
   it("asks iOS for the app's own log lines, which it leaves out by default", async () => {

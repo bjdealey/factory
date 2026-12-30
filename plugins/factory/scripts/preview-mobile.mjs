@@ -22,7 +22,8 @@ const USAGE = `usage: node preview-mobile.mjs --sha <sha> [--repo <owner/name>] 
                                 [--interval <seconds>]
   --sha       the commit of develop that the app was built from, in full
   --repo      the product's repo (default: this folder's)
-  --timeout   how long to wait, in seconds (default 5400, 90 minutes)
+  --timeout   how long to wait, in seconds (default 5400, 90 minutes). A commit that has
+              no run at all after 10 minutes isn't ready then
 Prints {"kind":"run","url":…,"sha":…,"ready":true|false,"detail":…,"flows":[…]}
 exit codes: 0 ready, 1 not ready, 2 bad usage, 4 GitHub can't be read`;
 
@@ -68,8 +69,8 @@ export function readJobLog(log, platform, sha) {
   // Each line of a job's log starts with its time.
   const lines = [...log.matchAll(/^(?:\uFEFF?\S+Z )?factory:preview (.*?)\r?$/gm)].map((m) => m[1]);
   if (lines.length !== 1) {
-    const count = lines.length ? `${lines.length} results` : 'no result';
-    return { flows: [], problems: [`${platform}: its log has ${count}, not one`] };
+    const count = lines.length ? `${lines.length} results, not one` : 'no result';
+    return { flows: [], problems: [`${platform}: its log has ${count}`] };
   }
   let report;
   try {

@@ -24,9 +24,9 @@ const TEST_FILE = /(^|\/)(tests?|e2e|__tests__|\.maestro)\/|\.(test|spec)\.[cm]?
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SUPPRESSION = /@ts-(ignore|nocheck|expect-error)\b|eslint-disable/;
 const SKIPPED_TEST =
-  /\b(it|test|describe)\.(skip|only|todo|failing|fails)(\.each)?\s*[(`]|\bx(it|describe|test)\s*\(|\btest\.fixme\s*\(|\bskip\s*:\s*true\b/;
+  /\b(it|test|describe)(?:\.concurrent)?\.(skip|only|todo|failing|fails)(\.each)?\s*[(`]|\bx(it|describe|test)\s*\(|\btest\.fixme\s*\(|\bskip\s*:\s*true\b/;
 /** Jest's short names for .only, with a test's name: fit() is an ordinary function's name too. */
-const FOCUSED_TEST = /^\s*f(it|describe)\s*(\.each\b|\(\s*(['"`]|$))/;
+const FOCUSED_TEST = /(?:^|[;{]|=>)\s*f(it|describe)\s*(\.(?:each|concurrent)\b|\(\s*(['"`]|$))/;
 /** A mobile app's end-to-end test. */
 const FLOW_FILE = /(^|\/)\.maestro\/.*\.ya?ml$/;
 /** The steps that fail a flow. Maestro's assertions by AI don't, unless they're told to. */
@@ -38,7 +38,7 @@ const FLOW_TAGS = [
   /^\s*-\s+(['"]?)smoke\1\s*(\s#.*)?$|^['"]?tags['"]?\s*:[^#]*[\s,['"]smoke(?=[\s,\]'"]|$)/,
 ];
 /** A test by its own name, whatever folder it's in. */
-const NAMED_TEST = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const NAMED_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)__tests__\/[^/]+\.[cm]?[jt]sx?$/;
 /** Where a mobile app's tests and flows run from: its jest.config.mjs and preview-report.mjs. */
 const MOBILE_TEST = /^apps\/mobile\/(src\/.*\.test\.tsx?|\.maestro\/[^/]+\.ya?ml)$/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
@@ -252,37 +252,48 @@ function thresholdChanges(file) {
     [THRESHOLD, (before, after) => after < before],
     [WARNINGS, (before, after) => after > before],
   ])) {
-    /** @type {Map<string, number>} */
+    // A key can be there more than once, for the whole and for a folder: compare them from the worst.
+    /** @type {Map<string, number[]>} */
     const before = new Map();
-    for (const text of file.removed)
-      for (const m of text.matchAll(re)) before.set(m[1] ?? '', Number(m[2]));
-    /** @type {Set<string>} */
-    const kept = new Set();
-    for (const { line, text } of file.added) {
-      for (const [, key = '', value] of text.matchAll(re)) {
-        kept.add(key);
-        const old = before.get(key);
-        if (old === undefined || !worse(old, Number(value))) continue;
+    /** @type {Map<string, { value: number, line: number }[]>} */
+    const after = new Map();
+    const isComment = (/** @type {string} */ text) => /^\s*(\/\/|\*|\/\*|#)/.test(text);
+    for (const text of file.removed.filter((t) => !isComment(t)))
+      for (const [, key = '', value] of text.matchAll(re))
+        before.set(key, [...(before.get(key) ?? []), Number(value)]);
+    for (const { line, text } of file.added.filter((a) => !isComment(a.text)))
+      for (const [, key = '', value] of text.matchAll(re))
+        after.set(key, [...(after.get(key) ?? []), { value: Number(value), line }]);
+    const runner =
+      re === THRESHOLD && /(^|\/)(jest|vitest|vite)\.config\.[cm]?[jt]s$/.test(file.path);
+    for (const [key, olds] of before) {
+      const news = after.get(key) ?? [];
+      const order = (/** @type {number} */ a, /** @type {number} */ b) =>
+        a === b ? 0 : worse(a, b) ? 1 : -1;
+      olds.sort(order);
+      news.sort((a, b) => order(a.value, b.value));
+      const lowered = news.findIndex((n, k) => k < olds.length && worse(olds[k], n.value));
+      if (lowered >= 0) {
         findings.push({
           rule: 'lowered-threshold',
           file: file.path,
-          line,
-          problem: `changes ${key} from ${old} to ${value}`,
+          line: news[lowered].line,
+          problem: `changes ${key} from ${olds[lowered]} to ${news[lowered].value}`,
+          fix: 'Keep the threshold; meet it.',
+        });
+      } else if (
+        !news.length &&
+        runner &&
+        (key !== 'threshold' || !/vite\.config/.test(file.path))
+      ) {
+        // Only in a test runner's settings: elsewhere, such a number can be anything.
+        findings.push({
+          rule: 'lowered-threshold',
+          file: file.path,
+          problem: `removes the threshold for ${key}`,
           fix: 'Keep the threshold; meet it.',
         });
       }
-    }
-    // Only in a test runner's settings: elsewhere, such a number can be anything.
-    if (re !== THRESHOLD || !/(^|\/)(jest|vitest|vite)\.config\.[cm]?[jt]s$/.test(file.path))
-      continue;
-    for (const key of before.keys()) {
-      if (kept.has(key)) continue;
-      findings.push({
-        rule: 'lowered-threshold',
-        file: file.path,
-        problem: `removes the threshold for ${key}`,
-        fix: 'Keep the threshold; meet it.',
-      });
     }
   }
   return findings;

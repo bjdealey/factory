@@ -108,7 +108,7 @@ const MSG = {
 
 // Commands that mention these are blocked when the parser can't follow them.
 const RISKY =
-  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|\btestflight\b|\bfastlane\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|\.mobileprovision\b|service[-_]account\S*\.json|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
+  /\bgh(\.exe)?\b|\bgit\b[\s\S]*\bpush\b|\brailway\b|\beas(-cli)?\b|\btestflight\b|\bfastlane\b|electron-builder|\bpublish\b|\.env|\.pem\b|\.p12\b|\.pfx\b|\.mobileprovision\b|service[-_]account\S*(\.json|[*?])|credentials|printenv|settings(\.local)?\.json|\.factory|workflows[\\/]release|protect-repo|update-hooks/i;
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL/i;
 const SECRET_VAR_REF =
   /\$\{?(?:env:)?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)\w*|%\w*(?:TOKEN|SECRET|PASSWORD|API_?KEY)\w*%/i;
@@ -270,7 +270,7 @@ export function isSecretPath(path, spaces = false) {
   if (/^\.env(rc)?($|[.*?_-])/.test(base)) return true;
   if (/\.(pem|p8|p12|pfx|key|keystore|jks|mobileprovision)$/.test(base)) return true;
   // A Google key, which submits to Google Play.
-  if (/service[-_]account.*\.json$/.test(base)) return true;
+  if (/service[-_]account.*(\.json|[*?])$/.test(base)) return true;
   if (/^credentials[^/]*\.json$/.test(base) || base === '.credentials.json') return true;
   if (/(^|\/)\.config\/gh\/hosts\.yml$/.test(norm) || /(^|\/)github cli\/hosts\.yml$/.test(norm))
     return true;
@@ -1073,7 +1073,10 @@ function checkEas(cmd, a) {
   if (sub === 'submit' || sub.startsWith('submit:')) return deny('D6', MSG.eas);
   if (sub === 'build' && a.some((o) => o.startsWith('--auto-submit'))) return deny('D6', MSG.eas);
   // A workflow file can submit.
-  if (sub === 'workflow:run' || (sub === 'workflow' && (pos[1]?.dynamic || pos[1]?.text === 'run')))
+  if (
+    sub === 'workflow:run' ||
+    (sub === 'workflow' && pos.slice(1).some((w) => w.dynamic || w.text === 'run'))
+  )
     return deny('D6', MSG.store);
   if (sub === 'update' || sub.startsWith('update:')) {
     for (const name of ['--channel', '--branch', '--destination-channel', '--destination-branch']) {
@@ -1111,7 +1114,10 @@ const FASTLANE_LOCAL = new Set(
 function checkFastlane(cmd) {
   // RubyGems takes a version as the first argument, `_2.2_`.
   const pos = positionals(cmd, 1, ['--env']).filter((w) => !/^_[\d.]+_$/.test(w.text));
-  if (cmd.words.some((w) => w.text === '--help')) return ALLOW;
+  // Only as its own last word: after an option it can be that option's value, and after `--` a name.
+  const words = cmd.words.map((w) => w.text);
+  const help = words.at(-1) === '--help' && !words.at(-2)?.startsWith('-') && !words.includes('--');
+  if (help && !cmd.incomplete) return ALLOW;
   if (pos[0]?.text === 'run') pos.shift();
   if (!pos.length) return cmd.incomplete ? deny('D6', MSG.fastlane) : ALLOW;
   // After a platform comes a lane, whatever its name.

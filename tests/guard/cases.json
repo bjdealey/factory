@@ -1802,6 +1802,123 @@
         "command": "python tool.py --service-account x"
       }
     },
+    {
+      "id": "D6-91",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane beta --env --help"
+      }
+    },
+    {
+      "id": "D6-92",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane pilot upload -- --help"
+      }
+    },
+    {
+      "id": "D6-93",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run --bun eas submit"
+      }
+    },
+    {
+      "id": "D6-94",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run --silent fastlane beta"
+      }
+    },
+    {
+      "id": "D6-95",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "yarn run -T eas submit"
+      }
+    },
+    {
+      "id": "D6-96",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "pnpm run --silent eas submit"
+      }
+    },
+    {
+      "id": "D6-97",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "mise x -c \"eas submit\""
+      }
+    },
+    {
+      "id": "D6-98",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "mise exec ruby@3 --command \"eas submit\""
+      }
+    },
+    {
+      "id": "D6-99",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "eas workflow --ref main run x.yml"
+      }
+    },
+    {
+      "id": "D6-100",
+      "rule": "D6",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "echo --help | xargs fastlane beta"
+      }
+    },
+    {
+      "id": "D6-101",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "fastlane beta --help"
+      }
+    },
+    {
+      "id": "D6-102",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "bun run --silent build"
+      }
+    },
+    {
+      "id": "D6-103",
+      "rule": "D6",
+      "expect": "allow",
+      "tool": "Bash",
+      "input": {
+        "command": "mise exec node@22 -- node -v"
+      }
+    },
 
     {
       "id": "D7-01",
@@ -3915,6 +4032,15 @@
       "tool": "Bash",
       "input": {
         "command": "git add \"docs/App Store.md\""
+      }
+    },
+    {
+      "id": "D8-102",
+      "rule": "D8",
+      "expect": "deny",
+      "tool": "Bash",
+      "input": {
+        "command": "cat keys/service-account*"
       }
     }
   ]

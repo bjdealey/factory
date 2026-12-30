@@ -187,7 +187,7 @@ describe('preview-mobile', { concurrency: 4 }, () => {
     [
       'a log has no result',
       { logs: { 2: edit(LOGS.ios, () => ''), 4: LOGS.android } },
-      /^ios: its log has no result, not one$/,
+      /^ios: its log has no result$/,
     ],
     [
       'a log has two',

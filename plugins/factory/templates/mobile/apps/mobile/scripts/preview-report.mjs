@@ -99,6 +99,8 @@ export function readTags(text) {
   const at = lines.findIndex((l) => /^(['"]?)tags\1\s*:/.test(l));
   if (at < 0) return { smoke: false, unsure: false };
   const first = lines[at].replace(/^[^:]*:\s*/, '');
+  // A [list] over several lines: the constraint check couldn't see a line taken out of it.
+  if (first.startsWith('[') && !first.endsWith(']')) return { smoke: false, unsure: true };
   const after = lines.slice(at + 1);
   const end = after.findIndex((l) => !/^[\s\]-]/.test(l));
   const rest = end < 0 ? after : after.slice(0, end);
@@ -231,7 +233,7 @@ export async function runFlows({ platform, appId, exec, files, note = () => {}, 
     if (!smoke) {
       if (readTags(text).unsure)
         problems.push(
-          `${file}: its tags mention smoke, but not as the tag "smoke", so it can't run`,
+          `${file}: its tags can't be read, or mention smoke but not as the tag: write "tags:" and below it "  - smoke"`,
         );
       note(`Flow ${file} is not tagged smoke, so it doesn't run here`);
       continue;
