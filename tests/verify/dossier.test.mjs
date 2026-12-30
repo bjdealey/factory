@@ -285,21 +285,24 @@ describe('dossier.mjs', () => {
   });
 
   describe("a feature's release", () => {
+    /** @type {object[]} */
+    let later = [];
+    beforeEach(() => void (later = []));
+    /** @param {number} number @param {string} closedAt @param {string} [stateReason] */
+    const closed = (number, closedAt, stateReason = 'COMPLETED') => ({
+      ...{ number, title: `Issue ${number}`, state: 'closed', closedAt, stateReason },
+      labels: ['factory:task', 'risk:low'],
+    });
     const approval = { cycle: 'export', issues: [22, 23], buildBudget: 60 };
     /**
      * The spec PR (#20) merged on the 20th; v0.1.0 came before it and the hotfix v0.1.1 after.
      * @param {any} approved the approval file, or null for a spec PR without one
-     * @param {{ releases?: object[], previousTag?: string }} [options]
+     * @param {{ releases?: object[], previousTag?: string, releasePrs?: object[] }} [options]
      */
-    const whatShips = (approved, { releases, previousTag = 'v0.1.1' } = {}) => {
+    const whatShips = (approved, { releases, previousTag = 'v0.1.1', releasePrs = [] } = {}) => {
       const path = 'spec/cycles/export/approval.json';
       const files = approved ? [{ filename: path, status: 'added' }] : [];
       const content = Buffer.from(JSON.stringify(approved)).toString('base64');
-      /** @param {number} number @param {string} closedAt @param {string} [stateReason] */
-      const closed = (number, closedAt, stateReason = 'COMPLETED') => ({
-        ...{ number, title: `Issue ${number}`, state: 'closed', closedAt, stateReason },
-        labels: ['factory:task', 'risk:low'],
-      });
       const issues = [
         closed(2, '2026-12-10T00:00:00Z'), // shipped in v0.1.0
         closed(18, '2026-12-17T00:00:00Z'), // a fix since, before the feature was planned
@@ -307,6 +310,8 @@ describe('dossier.mjs', () => {
         closed(23, '2026-12-23T00:00:00Z'), // and after it
         closed(24, '2026-12-23T00:00:00Z'), // found in Verify
         closed(25, '2026-12-23T00:00:00Z', 'NOT_PLANNED'),
+        closed(26, '2026-12-23T00:00:00Z', 'DUPLICATE'),
+        ...later,
       ];
       const spec = {
         ...{ number: 20, state: 'MERGED', baseRefName: 'main', headRefName: 'factory/spec-export' },
@@ -324,7 +329,12 @@ describe('dossier.mjs', () => {
       ];
       writeFileSync(
         join(dir, 'state.json'),
-        JSON.stringify({ issues, prs: [spec], api, releases: releases ?? published }),
+        JSON.stringify({
+          issues,
+          prs: [spec, ...releasePrs],
+          api,
+          releases: releases ?? published,
+        }),
       );
       mkdirSync(join(dir, 'factory'), { recursive: true });
       const gates = { gate1: { pr: 20, state: 'passed', at: spec.mergedAt } };
@@ -356,9 +366,31 @@ describe('dossier.mjs', () => {
       assert.ok(!first.body.includes('in the spec PR'));
     });
 
+    it('lists nothing again once the feature is out, but all of it if its release failed', () => {
+      const releasePrs = [
+        {
+          ...{ number: 30, state: 'MERGED', baseRefName: 'main', headRefName: 'develop' },
+          labels: ['factory:release'],
+          ...{ createdAt: '2026-12-24T00:00:00Z', mergedAt: '2026-12-25T00:00:00Z' },
+        },
+      ];
+      later = [closed(40, '2026-12-28T00:00:00Z')];
+      const hotfixed = [
+        { tagName: 'v0.1.1', isDraft: false, publishedAt: '2026-12-22T00:00:00Z' },
+        { tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-15T00:00:00Z' },
+      ];
+      const shipped = { tagName: 'v0.2.0', isDraft: false, publishedAt: '2026-12-25T01:00:00Z' };
+      const releases = [shipped, ...hotfixed];
+      const next = whatShips(approval, { releases, previousTag: 'v0.2.0', releasePrs });
+      assert.deepEqual(next.lines, ['- #40 Issue 40 (risk: low)']);
+      const failed = whatShips(approval, { releases: hotfixed, releasePrs });
+      assert.equal(failed.lines.length, 5);
+    });
+
     it('says when the approval cannot be used, and marks nothing', () => {
       const { lines, body } = whatShips({ ...approval, issues: [] });
-      assert.equal(lines.length, 2);
+      assert.equal(lines.length, 4, 'as many as with one');
+      assert.ok(!body.includes('in the spec PR'));
       assert.match(
         body,
         /- Warning \(doesn't block\): the approved issues can't be marked: .*approval\.json is wrong/,

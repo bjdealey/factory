@@ -54,11 +54,15 @@ const riskOf = (issue) =>
 
 /**
  * What a feature's release ships, when its spec PR approved a list of issues: those issues, and
- * the last release before that approval, which a hotfix released since doesn't change.
+ * all since the last release before that approval, which a hotfix released since doesn't change.
+ * Null once the feature is out: what comes after is a release like any other.
  * @param {string} repo
  * @param {{ number: number, mergedAt: string | null }} spec
+ * @returns {{ since: string, issues: Set<number>, problem?: string } | null}
  */
 function readFeature(repo, spec) {
+  const approvedAt = spec.mergedAt;
+  if (!approvedAt) return null;
   /** @type {{ publishedAt: string | null, isDraft: boolean }[]} */
   const releases = ghJson([
     'release',
@@ -70,15 +74,38 @@ function readFeature(repo, spec) {
     '--json',
     'publishedAt,isDraft',
   ]);
-  const before = releases
+  const published = releases
     .flatMap((r) => (r.isDraft || !r.publishedAt ? [] : [r.publishedAt]))
-    .filter((at) => spec.mergedAt && at < spec.mergedAt)
-    .sort()
-    .pop();
+    .sort();
+  const since = published.filter((at) => at < approvedAt).pop();
   // A first release ships everything, and has nothing to tell apart.
-  if (!before) return null;
-  const approval = readApproval(spec.number, repo);
-  return approval && { since: before, issues: new Set(approval.issues) };
+  if (!since) return null;
+  /** @type {{ createdAt: string, mergedAt: string | null }[]} */
+  const releasePrs = ghJson([
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--label',
+    'factory:release',
+    '--state',
+    'merged',
+    '--limit',
+    '100',
+    '--json',
+    'createdAt,mergedAt',
+  ]);
+  const out = releasePrs.some(
+    (pr) => pr.createdAt >= approvedAt && published.some((at) => pr.mergedAt && at >= pr.mergedAt),
+  );
+  if (out) return null;
+  try {
+    const approval = readApproval(spec.number, repo);
+    return approval && { since, issues: new Set(approval.issues) };
+  } catch (err) {
+    if (!(err instanceof ApprovalError)) throw err;
+    return { since, issues: new Set(), problem: err.message };
+  }
 }
 
 /**
@@ -97,15 +124,8 @@ function gather(result, repo, filesPath) {
     ? ghJson(['pr', 'view', String(gate1), ...r, '--json', 'number,body,mergedAt'])
     : null;
   const warnings = [...(result.warnings ?? [])];
-  let feature = null;
-  if (previousTag && spec) {
-    try {
-      feature = readFeature(repo, spec);
-    } catch (err) {
-      if (!(err instanceof ApprovalError)) throw err;
-      warnings.push(`the approved issues can't be marked: ${err.message}`);
-    }
-  }
+  const feature = previousTag && spec ? readFeature(repo, spec) : null;
+  if (feature?.problem) warnings.push(`the approved issues can't be marked: ${feature.problem}`);
   const since =
     feature?.since ??
     (previousTag
@@ -124,7 +144,7 @@ function gather(result, repo, filesPath) {
     '--json',
     'number,title,labels,closedAt,stateReason',
   ])
-    .filter((/** @type {any} */ i) => i.stateReason !== 'NOT_PLANNED')
+    .filter((/** @type {any} */ i) => !['NOT_PLANNED', 'DUPLICATE'].includes(i.stateReason))
     .filter((/** @type {any} */ i) => !since || i.closedAt >= since)
     .map((/** @type {any} */ i) => ({
       number: i.number,

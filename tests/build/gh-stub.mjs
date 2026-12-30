@@ -116,8 +116,17 @@ if (is('issue', 'view')) {
   print(
     state.prs
       .filter((p) => (!base || p.baseRefName === base) && (!head || p.headRefName === head))
-      .filter((p) => (flags('--state')[0] ?? 'open') === 'all' || p.state === 'OPEN')
-      .map((p) => ({ number: p.number, url: `https://github.com/o/r/pull/${p.number}` })),
+      .filter((p) => flags('--label').every((l) => (p.labels ?? []).includes(l)))
+      .filter((p) => {
+        const wanted = flags('--state')[0] ?? 'open';
+        return wanted === 'all' || p.state === wanted.toUpperCase();
+      })
+      .map((p) => ({
+        number: p.number,
+        url: `https://github.com/o/r/pull/${p.number}`,
+        createdAt: p.createdAt,
+        mergedAt: p.mergedAt,
+      })),
   );
 } else if (is('pr', 'create')) {
   const next =
