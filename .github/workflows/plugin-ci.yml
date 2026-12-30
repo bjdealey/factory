@@ -74,10 +74,10 @@ jobs:
         run: |
           pm=$(node -p 'require("./plugins/factory/templates/common/package.json").packageManager')
           npm install -g "${pm}"
-      - name: Render, install and check (render.test.mjs)
+      - name: Render, install and check (render.test.mjs, mobile.test.mjs)
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
-        run: node --test tests/templates/render.test.mjs
+        run: node --test tests/templates/render.test.mjs tests/templates/mobile.test.mjs
       - name: Render a web product, with Operate
         run: |
           node --input-type=module -e '
@@ -86,12 +86,30 @@ jobs:
             const values = templateValues({ name: "ci-check", owner: "o", factoryRepo: "o/factory" });
             renderTemplates(["common", "web", "operate"].map((t) => join(TEMPLATES_DIR, t)), process.argv[1], values);
           ' "$RUNNER_TEMP/rendered"
+      - name: Render a mobile product, with Operate
+        run: |
+          node --input-type=module -e '
+            import { renderTemplates, templateValues, TEMPLATES_DIR } from "./plugins/factory/scripts/lib/templates.mjs";
+            import { join } from "node:path";
+            const mobile = { id: "com.example.cicheck", stores: ["ios", "android"] };
+            const values = templateValues({ name: "ci-check", owner: "o", factoryRepo: "o/factory", mobile });
+            renderTemplates(["common", "mobile", "operate"].map((t) => join(TEMPLATES_DIR, t)), process.argv[1], values);
+          ' "$RUNNER_TEMP/rendered-mobile"
+      # Asks Expo's service, which a cloud session can't reach, so it's here and not in a test.
+      - name: Expo accepts every pinned version
+        working-directory: ${{ runner.temp }}/rendered-mobile
+        run: |
+          git init -q -b main
+          pnpm install --no-frozen-lockfile
+          pnpm --filter ./apps/mobile exec expo install --check
       - name: actionlint (rendered product workflows and this repo's)
         run: |
-          docker run --rm -v "$RUNNER_TEMP/rendered:/product" -v "$PWD:/factory" rhysd/actionlint:latest \
+          docker run --rm -v "$RUNNER_TEMP/rendered:/product" \
+            -v "$RUNNER_TEMP/rendered-mobile:/mobile" -v "$PWD:/factory" rhysd/actionlint:latest \
             -color /product/.github/workflows/ci.yml \
             /product/.github/workflows/release.yml /product/.github/workflows/sentry-issues.yml \
             /product/.github/workflows/staging-sentry.yml /product/.github/workflows/staging-sentry-run.yml \
+            /mobile/.github/workflows/ci.yml /mobile/.github/workflows/sentry-issues.yml \
             /factory/.github/workflows/plugin-ci.yml /factory/.github/workflows/plugin-evals.yml
       # What release.yml does after a deploy, against the web product running here: /healthz, the
       # home page and the Playwright @smoke specs in a real browser.

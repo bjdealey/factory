@@ -1,0 +1,4 @@
+# Files of the common template that only a web product uses. See lib/templates.mjs.
+e2e/
+playwright.config.ts
+scripts/db-migrate.mjs

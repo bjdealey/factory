@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+dist/
+build/
+coverage/
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/.expo/
+apps/mobile/expo-env.d.ts
+.factory/
