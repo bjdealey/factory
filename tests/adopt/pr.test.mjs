@@ -13,7 +13,14 @@ after(removeAll);
 
 const URL_OF = 'https://github.com/octo/todo-app/pull/7';
 const OPENED = { 'POST /pulls': { number: 7, html_url: URL_OF } };
-const PAGES = { '': { ...recorded[''], default_branch: 'main', has_pages: true } };
+/** What GitHub says about a site built from a branch. */
+const built = (/** @type {string} */ path, branch = 'main') => ({
+  '/pages': { build_type: 'legacy', source: { branch, path } },
+});
+const PAGES = {
+  ...built('/'),
+  '': { ...recorded[''], default_branch: 'main', has_pages: true },
+};
 const REFUSED = { status: 403, body: { message: 'Resource not accessible by integration' } };
 
 /** The PR that was opened. @param {ReturnType<typeof adopt>} out */
@@ -46,6 +53,7 @@ describe('the adoption PR', () => {
     for (const file of out.json.added) assert.ok(body.includes(`\`${file}\``), file);
     for (const text of [
       '`test` is now `original:test`. If a host outside GitHub',
+      '**Any that runs on a push to `main`, such as a deploy or a publish, runs when you merge.**',
       "your existing tests aren't part of `ci`",
       'every change to it needs a PR with a green `ci`',
       '`.github/workflows/mine.yml`',
@@ -75,17 +83,76 @@ describe('the adoption PR', () => {
     for (const file of ['spec/SPEC.md', 'tasks/plan.md', 'docs/adr/0002-x.md', 'CHANGELOG.md'])
       assert.ok(!served(file), file);
     for (const file of Object.keys(PLAYER)) assert.ok(served(file), file);
-    assert.match(opened(out).body, /GitHub Pages serves this repo\. It has no `_config\.yml`/);
+    assert.match(opened(out).body, /GitHub Pages serves this repo\. There is no `_config\.yml`/);
   });
 
   it('leaves a _config.yml or .nojekyll alone, and says what that means', () => {
     const answers = { ...OPENED, ...PAGES };
     const own = adopt(repoWith({ ...PLAYER, '_config.yml': 'title: Mine\n' }), [], { answers });
     assert.ok(!own.json.added.includes('_config.yml'));
-    assert.match(opened(own).body, /add these lines under `exclude:`[\s\S]*\n {2}- apps\/\n/);
+    assert.match(
+      opened(own).body,
+      /add these lines under `exclude:` there, on `main`\.[\s\S]*\n {2}- apps\/\n/,
+    );
     const all = adopt(repoWith({ ...PLAYER, '.nojekyll': '' }), [], { answers });
     assert.ok(!all.json.added.includes('_config.yml'));
-    assert.match(opened(all).body, /has a `\.nojekyll`, so Pages serves every file/);
+    assert.match(opened(all).body, /has a `\.nojekyll`, so GitHub serves every file/);
+  });
+
+  it('says what holds for the way GitHub builds the site', () => {
+    const of = (
+      /** @type {object} */ pages,
+      /** @type {Record<string, string>} */ files = PLAYER,
+    ) => {
+      const out = adopt(repoWith(files), [], { answers: { ...OPENED, ...PAGES, ...pages } });
+      assert.equal(out.status, 0, out.stdout);
+      const added = out.json.added.filter((/** @type {string} */ f) => f.endsWith('_config.yml'));
+      return { added, body: opened(out).body };
+    };
+    const kept = /keeps the new files out of the site/;
+    const docs = of(built('/docs'));
+    assert.deepEqual(docs.added, ['docs/_config.yml']);
+    assert.match(docs.body, /There is no `docs\/_config\.yml`/);
+    const theirs = of(built('/docs'), { ...PLAYER, 'docs/_config.yml': 'title: Mine\n' });
+    assert.deepEqual(theirs.added, []);
+    assert.match(
+      theirs.body,
+      /Its `docs\/_config\.yml` stays[\s\S]*exclude:[\s\S]*\n {2}- adr\/\n/,
+    );
+
+    const other = of(built('/', 'gh-pages'));
+    assert.deepEqual(other.added, []);
+    assert.match(other.body, /built from the branch `gh-pages`/);
+    const flow = '.github/workflows/site.yml';
+    const uses = 'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/deploy-pages@v4\n';
+    // Asked of GitHub, and seen in the workflow when a session may not ask.
+    for (const pages of [{ build_type: 'workflow' }, REFUSED]) {
+      const { added, body } = of({ '/pages': pages }, { ...PLAYER, [flow]: uses });
+      assert.deepEqual(added, []);
+      assert.match(body, /A workflow of yours publishes it when you merge/);
+      assert.doesNotMatch(body, kept);
+    }
+    const unknown = of({ '/pages': REFUSED });
+    assert.deepEqual(unknown.added, ['_config.yml']);
+    assert.match(
+      unknown.body,
+      /couldn't be read, so look under Settings[^\n]*There is no `_config/,
+    );
+  });
+
+  it('names packages with install scripts from the branch, in a clone that has only main', () => {
+    const repo = repoWith();
+    assert.equal(adopt(repo, [], { answers: { 'POST /pulls': REFUSED } }).status, 4);
+    git(repo.dir, 'switch', '-q', 'factory/adopt');
+    const file = join(repo.dir, 'pnpm-workspace.yaml');
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\n# mine\nallowBuilds:\n  'sharp': true\n`);
+    git(repo.dir, 'commit', '-q', '-am', 'Mine');
+    git(repo.dir, 'push', '-q', 'origin', 'factory/adopt');
+    const dir = `${repo.dir}-single`;
+    git(repo.dir, 'clone', '-q', '--single-branch', repo.origin, dir);
+    const out = adopt({ dir, intent: repo.intent }, [], { answers: OPENED });
+    assert.equal(out.status, 0, out.stdout);
+    assert.match(opened(out).body, /`sharp`/);
   });
 
   it('goes on from there when GitHub refused the push or the PR, and never opens a second', () => {

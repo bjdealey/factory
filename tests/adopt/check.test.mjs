@@ -208,6 +208,10 @@ describe('adopt-repo --check', () => {
       [{ 'eslint.config.js': '' }, /in place of the factory's: eslint\.config\.js/],
       [{ '.prettierrc': '' }, /in place of the factory's: \.prettierrc/],
       [{ '.github/.prettierrc': '' }, /in place of the factory's: \.github\/\.prettierrc/],
+      [
+        { '.gitattributes': '*.png filter=lfs diff=lfs merge=lfs -text\n' },
+        /such as Git LFS: apps/,
+      ],
       [{ '.gitattributes': '* text eol=crlf\n' }, /\.gitattributes would give .* line endings/],
       [{ 'node_modules/a/index.js': '' }, /node_modules\/ is in git/],
       [{ 'spec/SPEC.md': '' }, /has them already: spec\/SPEC\.md/],

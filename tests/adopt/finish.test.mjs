@@ -152,6 +152,18 @@ describe('adopt-repo --finish', () => {
       assert.equal(finish(session(repo), repo.merge).status, 0);
     });
 
+  it('finds a loss after a rebase, wherever a shallow clone starts', () => {
+    const repo = merged('rebase', {
+      onBranch: (dir) => {
+        write(dir, { 'ipod.js': 'broken\n' });
+        git(dir, 'commit', '-q', '-am', 'First');
+        write(dir, { 'apps/mine.md': 'x\n' });
+      },
+    });
+    for (const depth of ['1', '2', '3', '4'])
+      refused(finish(session(repo, '--depth', depth), repo.merge), repo, /had to keep: ipod\.js$/);
+  });
+
   it('refuses a PR that is open, closed, missing or merged elsewhere', () => {
     const repo = merged('merge');
     const dir = session(repo);

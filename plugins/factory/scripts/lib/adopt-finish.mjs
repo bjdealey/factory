@@ -98,7 +98,14 @@ export function finishAdoption(dir, { env: given = process.env } = {}) {
   // After a rebase, the commits of the PR stand one by one on main: go back to before the first.
   let parent = `${merge}^`;
   let before = files(parent);
-  while (before.has(PRODUCT_FILE) && has(`${parent}^`)) {
+  while (before.has(PRODUCT_FILE)) {
+    if (!has(`${parent}^`)) {
+      // This clone may start in the middle of them.
+      if (git('rev-parse', '--is-shallow-repository').out.trim() !== 'true')
+        return no("main has had the factory's settings from its first commit", 'look at main');
+      remote('fetch', ...quiet, '--unshallow', ...refs);
+      if (!has(`${parent}^`)) continue;
+    }
     parent += '^';
     before = files(parent);
   }

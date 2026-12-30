@@ -21,7 +21,7 @@ export function openAdoption(repo, adoption, { title, env = process.env }) {
       throw new GitHubUnavailableError(`${ADOPT_BRANCH} couldn't be pushed: ${pushed.err}`);
   }
   const { name } = repo;
-  const at = repo.started ? `refs/remotes/origin/${ADOPT_BRANCH}` : `refs/heads/${ADOPT_BRANCH}`;
+  const at = repo.tip || `refs/heads/${ADOPT_BRANCH}`;
   const workspace = gitIn(repo.root, ['show', `${at}:pnpm-workspace.yaml`], { env });
   const builds = workspace.ok ? allowedBuilds(workspace.out) : [];
   const subject = `Add the factory for ${title}`;
@@ -40,47 +40,61 @@ export function openAdoption(repo, adoption, { title, env = process.env }) {
       '--body-file',
       '-',
     ],
-    { cwd: repo.root, env, input: adoptionBody(adoption, builds) },
+    { cwd: repo.root, env, input: adoptionBody(adoption, builds, repo.pages) },
   );
   return out.trim().split('\n').at(-1) ?? '';
 }
 
 /** @param {string[]} items */
 const bullets = (items) => items.map((item) => `- ${item}`).join('\n');
+/** GitHub takes 65,536 characters, so a very long list ends with a count. @param {string[]} items */
+const short = (items) =>
+  items.length > 150 ? [...items.slice(0, 150), `and ${items.length - 150} more`] : items;
+/** @param {string[]} items */
+const few = (items) => short(items).join(', ');
 /** @param {string} text */
 const code = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 
 /**
  * @param {import('./adopt.mjs').Adoption} adoption
  * @param {string[]} builds  the packages that run an install script
+ * @param {import('./adopt.mjs').Pages | null} source  how GitHub builds the site
  */
-export function adoptionBody({ added, merged, renamed, live, jekyll }, builds) {
+export function adoptionBody({ added, merged, renamed, live, jekyll }, builds, source) {
+  const { from, branch, folder } = source ?? { from: 'branch', branch: 'main', folder: '' };
+  const guess =
+    from === 'unknown' && jekyll.kind !== 'workflow'
+      ? 'How it is built couldn\'t be read, so look under Settings, then Pages. If that says "Deploy from a branch", `main` and `/ (root)`, this holds; for anything else, the new files could be on the site: '
+      : '';
   const pages = live.some(({ kind }) => kind === 'pages');
   const workflows = live.filter(({ kind }) => kind === 'workflow').map(({ what }) => code(what));
   const names = Object.keys(merged);
+  const file = code(`${folder}_config.yml`);
   const site = {
-    added:
-      'It has no `_config.yml`, so this PR adds one that keeps the new files out of the site. Everything else is served as before.',
-    'add-lines': `Its \`_config.yml\` stays as it is, so the new files would be on the site too. To keep them out, add these lines under \`exclude:\` there, on \`main\` or on this branch:\n\n\`\`\`yaml\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}\`\`\`\n`,
+    added: `There is no ${file}, so this PR adds one that keeps the new files out of the site. Everything else is served as before.`,
+    workflow:
+      'A workflow of yours publishes it when you merge, and decides what is on it. If it publishes the whole repo, the new files will be there too: to avoid that, have it publish only the site. There are no secrets in them.',
+    elsewhere: `It's built from the branch ${code(branch)}, which this PR doesn't change.`,
+    'add-lines': `Its ${file} stays as it is, so the new files would be on the site too. To keep them out, add these lines under \`exclude:\` there, on \`main\`. You can do that before you merge:\n\n\`\`\`yaml\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}\`\`\`\n`,
     'all-served':
-      'It has a `.nojekyll`, so Pages serves every file in the repo, and will serve the new ones too. There are no secrets in them.',
+      'It has a `.nojekyll`, so GitHub serves every file in the repo, and will serve the new ones too. There are no secrets in them.',
     none: '',
   }[jekyll.kind];
   return `This adds the factory's files to the repo. No existing file is moved, deleted or replaced.
-**Only you merge it.** It starts no release.
+**Only you merge it.** It doesn't start the factory's own release.
 
 ## What changes
 
 ${bullets([
   `${added.length} new files (listed below).`,
   names.length
-    ? `${names.length} existing ${names.length > 1 ? 'files get' : 'file gets'} additions, and nothing else changes: ${names.map(code).join(', ')}.`
+    ? `${names.length} existing ${names.length > 1 ? 'files are' : 'file is'} changed only as listed here: ${names.map(code).join(', ')}.`
     : 'No existing file changes.',
 ])}
-${names.map((file) => `\n**${code(file)}**\n\n${bullets(merged[file].map(code))}\n`).join('')}
+${names.map((file) => `\n**${code(file)}**\n\n${bullets(short(merged[file].map(code)))}\n`).join('')}
 <details><summary>New files</summary>
 
-${bullets(added.map(code))}
+${bullets(short(added.map(code)))}
 
 </details>
 
@@ -89,7 +103,7 @@ ${bullets(added.map(code))}
 ${bullets([
   ...(renamed.length
     ? [
-        `**Renamed scripts:** ${renamed.map((name) => `${code(name)} is now ${code(`original:${name}`)}`).join(', ')}. If a host outside GitHub, such as Netlify or Vercel, runs one of them, change it there first.`,
+        `**Renamed scripts:** ${renamed.map((name) => `${code(name)} is now ${code(`original:${name}`)}`).join(', ')}. If a host outside GitHub, such as Netlify or Vercel, runs one of them, give it the script's own command there before you merge: that works before and after.`,
       ]
     : []),
   `**A host that builds from this repo** will find \`pnpm-lock.yaml\` and a script called \`build\`, and may start to use them. If you have one, set its commands there first.`,
@@ -98,10 +112,10 @@ ${bullets([
         `**Install scripts:** ${builds.map(code).join(', ')} ${builds.length > 1 ? 'run one' : 'runs one'} when installed, as with npm. \`pnpm-workspace.yaml\` allows it. Change \`true\` to \`false\` there for any you don't trust.`,
       ]
     : []),
-  ...(pages ? [`**The live site:** GitHub Pages serves this repo. ${site}`.trim()] : []),
+  ...(pages ? [`**The live site:** GitHub Pages serves this repo. ${guess}${site}`.trim()] : []),
   ...(workflows.length
     ? [
-        `**Your workflows** stay as they are and run on this PR too: ${workflows.join(', ')}. See that they still pass.`,
+        `**Your workflows** stay as they are: ${few(workflows)}. Those for pull requests run on this one too, so see that they pass. **Any that runs on a push to \`main\`, such as a deploy or a publish, runs when you merge.**`,
       ]
     : []),
 ])}

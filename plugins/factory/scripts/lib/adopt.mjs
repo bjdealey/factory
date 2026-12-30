@@ -45,9 +45,13 @@ const LATER = [
 /** @typedef {{ problem: string, fix: string }} Problem */
 /** @typedef {{ kind: 'pages' | 'workflow', what: string }} Live */
 /**
+ * Where a site comes from: `folder` is '' or 'docs/'.
+ * @typedef {{ from: 'branch' | 'workflow' | 'unknown', branch: string, folder: string }} Pages
+ */
+/**
  * How the factory's files are kept out of a GitHub Pages site: a _config.yml was added, the owner's needs
- * these lines, nothing can (.nojekyll), or there's no site.
- * @typedef {{ kind: 'added' | 'add-lines' | 'all-served' | 'none', lines: string[] }} Jekyll
+ * these lines, nothing can (.nojekyll), a workflow decides, it's built from another branch, or there's no site.
+ * @typedef {{ kind: 'added' | 'add-lines' | 'all-served' | 'workflow' | 'elsewhere' | 'none', lines: string[] }} Jekyll
  */
 /**
  * What adding the factory would do.
@@ -64,12 +68,13 @@ const LATER = [
  * @typedef {object} Repo
  * @property {string} root
  * @property {string} name  owner/name on GitHub
- * @property {boolean} pages  whether GitHub Pages serves it
+ * @property {Pages | null} pages  how GitHub Pages builds its site, or null when it has none
  * @property {string} base  the commit of main on GitHub, or '' when there is none
  * @property {Map<string, string>} tree  its files: path to blob id
  * @property {Set<string>} links  the paths in it that are symbolic links
  * @property {(path: string) => string} read  a file of `base`, as text
  * @property {boolean} started  whether this script's own branch is on GitHub
+ * @property {string} tip  that branch's commit on GitHub, or ''
  * @property {boolean} kept  whether that branch is only here, with commits of the owner's on it
  * @property {string} pr  the link of its open PR, or ''
  */
@@ -213,7 +218,10 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
         `reopen it, or delete the branch ${ADOPT_BRANCH} on GitHub to start again`,
       );
     else if (started && pr?.state === 'MERGED')
-      no(`the factory was added already, in PR #${pr.number}`, 'run /factory:start --continue');
+      no(
+        `the factory was added already, in PR #${pr.number}`,
+        `run /factory:start --continue. If its files aren't on main, delete the branch ${ADOPT_BRANCH} on GitHub to start again`,
+      );
   }
   const elsewhere = git('worktree', 'list', '--porcelain').out.includes(
     `\nbranch refs/heads/${ADOPT_BRANCH}\n`,
@@ -251,11 +259,30 @@ export function lookAt(dir, { intent = ADOPT_INTENT, env = process.env }) {
     if (!blob.ok) throw new GitHubUnavailableError(`${path} can't be read: ${blob.err}`);
     return blob.out;
   };
-  const pages = Boolean(onGitHub.has_pages);
+  const pages = onGitHub.has_pages ? sourceOfPages(name, { cwd: root, env }) : null;
+  const tip = started ? get(ADOPT_BRANCH) : '';
   return {
-    repo: { root, name, pages, base, tree, links, read, started, kept, pr: open },
+    repo: { root, name, pages, base, tree, links, read, started, tip, kept, pr: open },
     problems,
   };
+}
+
+/**
+ * How GitHub builds the repo's site. A cloud session may not ask.
+ * @param {string} name @param {{ cwd: string, env: NodeJS.ProcessEnv }} options
+ * @returns {Pages}
+ */
+function sourceOfPages(name, options) {
+  try {
+    const { build_type: type, source } = ghJson(['api', `repos/${name}/pages`], options);
+    if (type === 'workflow') return { from: 'workflow', branch: '', folder: '' };
+    if (!source?.branch) return { from: 'unknown', branch: '', folder: '' };
+    const folder = source.path === '/docs' ? 'docs/' : '';
+    return { from: 'branch', branch: source.branch, folder };
+  } catch (err) {
+    if (!(err instanceof GitHubUnavailableError)) throw err;
+    return { from: 'unknown', branch: '', folder: '' };
+  }
 }
 
 /** The first few of a list, for a message. @param {string[]} items */
@@ -361,7 +388,7 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   const jekyll = keptOffSite(repo, files);
   if (jekyll.kind === 'added')
     files.set(
-      '_config.yml',
+      `${repo.pages?.folder ?? ''}_config.yml`,
       `# GitHub Pages: keeps the factory's files out of the site. The last ones are Jekyll's own defaults.\nexclude:\n${jekyll.lines.map((line) => `  - ${line}\n`).join('')}`,
     );
 
@@ -409,7 +436,7 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   const endings = lineEndings(attributes, [...files.keys()]);
   if (endings.length)
     no(
-      `.gitattributes would give the factory's files other line endings or another encoding: ${some(endings)}`,
+      `.gitattributes would give the factory's files other line endings, another encoding or a filter such as Git LFS: ${some(endings)}`,
       'limit that line to your own folders on main, then try again',
     );
   const own = alone.length
@@ -449,21 +476,36 @@ const JEKYLL_DEFAULTS = [
  * @param {Map<string, unknown>} files
  * @returns {Jekyll}
  */
-function keptOffSite({ pages, tree }, files) {
+function keptOffSite({ pages, tree, read }, files) {
   if (!pages) return { kind: 'none', lines: [] };
-  if (tree.has('.nojekyll')) return { kind: 'all-served', lines: [] };
+  const { from, branch, folder: site } = pages;
+  if (from === 'workflow' || (from === 'unknown' && deploysPages(tree, read)))
+    return { kind: 'workflow', lines: [] };
+  if (from === 'branch' && branch !== 'main') return { kind: 'elsewhere', lines: [] };
+  if (tree.has(`${site}.nojekyll`)) return { kind: 'all-served', lines: [] };
   const theirs = new Set([...tree.keys()].flatMap(folders));
   const ours = [...files.keys(), ...LATER, 'CHANGELOG.md']
     // Jekyll leaves out what starts with a dot or an underscore.
-    .filter((file) => !tree.has(file) && !/^[._]/.test(file))
+    .filter((file) => !tree.has(file) && file.startsWith(site))
+    .filter((file) => !/^[._]/.test(file.slice(site.length)))
     .map((file) => {
       const folder = folders(file).find((f) => !theirs.has(f));
-      return folder ? `${folder}/` : file;
+      return (folder ? `${folder}/` : file).slice(site.length);
     });
   const lines = [...[...new Set(ours)].sort(), ...JEKYLL_DEFAULTS];
-  const config = ['_config.yml', '_config.yaml', '_config.toml'].some((file) => tree.has(file));
+  const config = ['_config.yml', '_config.yaml', '_config.toml'].some((file) =>
+    tree.has(site + file),
+  );
   return { kind: config ? 'add-lines' : 'added', lines };
 }
+
+/** Whether a workflow of the owner's publishes the site. @param {Map<string, string>} tree @param {(path: string) => string} read */
+const deploysPages = (tree, read) =>
+  [...tree.keys()].some(
+    (p) =>
+      /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p) &&
+      /actions\/(?:deploy-pages|upload-pages-artifact)@/.test(read(p)),
+  );
 
 /** @param {string} dir */
 const filesUnder = (dir) =>
@@ -932,12 +974,13 @@ function askGit(rules, paths, args) {
 
 /** The files that wouldn't keep their line endings. @param {Map<string, string>} rules @param {string[]} paths */
 function lineEndings(rules, paths) {
-  const args = ['check-attr', '-z', '--stdin', 'eol', 'working-tree-encoding'];
+  const args = ['check-attr', '-z', '--stdin', 'eol', 'working-tree-encoding', 'filter'];
   const fields = askGit(rules, paths, args);
   const found = new Set();
   for (let i = 0; i + 2 < fields.length; i += 3) {
     const [path, name, value] = fields.slice(i, i + 3);
-    if (name === 'eol' ? value === 'crlf' : value !== 'unspecified') found.add(path);
+    if (name === 'eol' ? value === 'crlf' : !['unspecified', 'unset'].includes(value))
+      found.add(path);
   }
   return [...found];
 }
