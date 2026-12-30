@@ -38,7 +38,8 @@ Run this **in the background** and wait for it to finish. It waits up to 30 minu
 `develop` and 15 for staging to run it. For a web product it then checks Sentry: that it's set up,
 and, with the product's own `staging-sentry.yml`, that an error on staging reaches it (up to 15
 minutes more). For a mobile product it waits instead for ci and the app's preview run together, up to
-110 minutes, and only reads whether Sentry is set up. Give the command the longest time limit, 120
+110 minutes, and only reads whether Sentry is set up. It has GitHub try again when it had no machine for the app, passes
+a flow that failed on to step 2, and starts over when `develop` moves on meanwhile. Give the command the longest time limit, 120
 minutes (`timeout: 7200000`): the default can stop it halfway.
 
 ```bash
@@ -54,7 +55,7 @@ unblock` first: the user has dealt with the block. Then:
 | `verify`  | Go to step 2.                                                                                                                                                                                                               |
 | `build`   | Issues are still to build (`buildIssues`). `ledger set-stage build`, say so in one line, and invoke `factory:build` with the Skill tool. Build hands back here when it's done.                                              |
 | `gate2`   | The release PR (`releasePr`) is open and describes `develop` HEAD: go to step 5.                                                                                                                                            |
-| `watch`   | The release PR (`releasePr`) merged, but its release isn't recorded yet: go to step 6.                                                                                                                                      |
+| `watch`   | The release PR (`releasePr`) merged, but its release isn't recorded yet, or it's being run again: go to step 6.                                                                                                                                      |
 | `nothing` | Say that `develop` has nothing to release, and stop.                                                                                                                                                                        |
 | `blocked` | If the only failed check is `develop-has-main`, run its `fix` (it merges `main` into `develop`, which is allowed, or in an older product waits for its `sync-develop` workflow), then run step 1 again, at most once. Otherwise `ledger block "<detail>"`, then tell the user each failed check's `detail` and `fix`. A `guard` failure needs no block. Stop. Exit 4 means GitHub couldn't be read: say `/factory:resume` carries on once it can, and stop. |
 
@@ -154,7 +155,8 @@ release PR.
 
 ## 6. After the merge
 
-Run this as a **background** shell command (it waits for `release.yml`, read-only):
+Run this as a **background** shell command, with the longest time limit (`timeout: 7200000`). It waits for
+`release.yml`, read-only: up to 45 minutes, or 110 for a mobile product, whose release can take six hours:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/release-watch.mjs" <release pr>
@@ -166,11 +168,12 @@ It records `gate gate2 passed` and the outcome in the ledger itself:
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live or, for a mobile product, that the stores took it for testers and Apple can still hold it.                                                                                                                                    |
 | `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`; for a mobile product, "Re-run failed jobs" on the run). |
-| `timeout`               | Nothing. Say `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
+| `timeout`               | Nothing. For a mobile product whose `run` is there, start the watch again and end your turn without a message, but the first time say that Expo's queue can take hours and, in a cloud session, that `/factory:resume` picks it up if nothing happens here. Otherwise say that `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
 
 ## Resuming
 
 Every step reads GitHub, so `/factory:resume` brings you back to step 1, which decides again:
 an open release PR that describes `develop` HEAD goes straight to the Gate 2 wait, one that
 `develop` has moved past is verified again and updated, and a merged one whose release isn't
-recorded yet goes to step 6.
+recorded yet goes to step 6. If that release failed, and `develop` has a fix for it, the fix is what's built, verified
+and released next.

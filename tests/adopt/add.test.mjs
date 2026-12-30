@@ -157,6 +157,13 @@ describe('adopt-repo', () => {
       assert.equal(own('node --test', [path]), null, path);
   });
 
+  it("tells later sessions which code is the owner's, and which command runs its tests", () => {
+    const text = readFileSync(join(clone, 'CLAUDE.md'), 'utf8');
+    assert.match(text, /## The code from before the factory/);
+    assert.match(text, /outside the factory's folders \(apps, packages, scripts,/);
+    assert.match(text, /`npm run original:test` runs the owner's/);
+  });
+
   it('lists a whole folder only where it adds nothing', () => {
     assert.deepEqual(settings?.existing, json.existing);
     for (const path of ['src/', 'sounds/', 'dist/', 'test/', 'docs/img/', 'docs/notes.md'])

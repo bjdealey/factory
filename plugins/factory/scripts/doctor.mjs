@@ -184,6 +184,16 @@ async function main(argv) {
       checks.push({ name: 'staging', ok: true, detail: "this session's network allows staging" });
     }
   }
+  // `expo install` asks it which version of a package fits.
+  const expo = 'api.expo.dev';
+  if (cloud && mobile && (await networkBlocks(`https://${expo}`, env))) {
+    warnings.push(
+      `this session's network doesn't allow Expo (${expo}), so adding a package to the app takes longer: its version comes from a list that may be older`,
+    );
+    fixes.push(
+      `in this cloud environment's settings, under Network access, allow ${expo}, or tell Claude here to ask you for it`,
+    );
+  }
   const missing = results.filter((r) => r.status === 'missing' && r.needed === 'required');
   const healthy = checks.every((check) => check.ok) && missing.length === 0;
 

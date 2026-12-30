@@ -175,7 +175,7 @@ const putRight = (blocked, stage, releases) =>
     (blocked.resumeStage !== 'operate' && publishedSince(releases, blocked.since)));
 
 /** @param {GhRelease[]} releases @param {string | null} since */
-const publishedSince = (releases, since) =>
+export const publishedSince = (releases, since) =>
   releases.some(
     (r) =>
       !r.isDraft && SHIPPED_TAG.test(r.tagName) && since && r.publishedAt && r.publishedAt >= since,

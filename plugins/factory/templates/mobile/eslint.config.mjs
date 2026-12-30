@@ -12,8 +12,8 @@ const existing =
   (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];
 const checked = [
   ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],
-  ...['.github', '.claude', '.factory', '.railway'],
-  ...['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts'],
+  ...['.github', '.claude', '.factory'],
+  ...['eslint.config.mjs', 'vitest.config.ts'],
 ];
 const owners = [
   ...(existing.length ? ['*', ...checked.map((name) => `!${name}`)] : []),

@@ -121,6 +121,11 @@ describe("a web product, against 0.11.3's", () => {
         '  { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },',
       ],
     };
+    // 0.12.1 corrects one example: the old command passes when no test runs.
+    const example =
+      '      description: The command that proves it, e.g. `pnpm exec vitest run --passWithNoTests=false packages/shared/src/x.test.ts`.';
+    const was =
+      '      description: The command that proves it, e.g. `pnpm --filter web test -- src/x.test.ts`.';
     /** @type {Record<string, string>} */
     const now = {};
     const added = ['factory-main.json', 'factory-develop.json'].map(
@@ -130,6 +135,10 @@ describe("a web product, against 0.11.3's", () => {
     for (const [file, contents] of plan) {
       if (added.includes(file)) continue;
       let old = contents;
+      if (file === '.github/ISSUE_TEMPLATE/task.yml') {
+        assert.ok(String(old).includes(example));
+        old = String(old).replace(example, was);
+      }
       for (const line of gained[file] ?? []) {
         assert.equal(String(old).split(`${line}\n`).length, 2, `${file} has it once: ${line}`);
         old = String(old).replace(`${line}\n`, '');

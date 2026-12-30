@@ -78,14 +78,14 @@ From Expo's and Sentry's documentation, not tried:
 2. Nothing goes to the public. The track is written by `release.yml` itself, which Claude can't edit, and not read from a
    file that Build could change. No step submits for public review. The owner does that in each store.
 3. If a build or a submission fails, there is no tag and no release. An issue labelled `bug` says which store
-   got the build and which didn't, and links the builds. Running the workflow again is safe: it gives each build a higher number.
+   got the build and which didn't, and links the builds. Running the workflow again is safe: it uses what an earlier try built and sent, and only what failed gets a new build, with a higher number.
    If Google refuses an app's first release because it wants a manual upload, the issue says so, with the build to upload and where.
 4. There is no automatic rollback, since a store can't take a build back. Testers keep the earlier
    build, and the issue and the release PR say how to stop a bad one. The release PR never claims a rollback.
 5. Before any build, the run checks its settings, and that the `production` environment, which holds Expo's token, allows
    only `main`. What's missing or wrong fails it, each with the step that fixes it.
-6. A release waits at Expo for as long as its queue takes, up to 5.5 hours. `release-watch.mjs` waits as long as it does now, then says
-   it's still running, and `/factory:resume` picks it up.
+6. A release waits at Expo for as long as its queue takes, up to 5.5 hours. `release-watch.mjs` waits up to 110 minutes at a time, then says
+   it's still running, and Verify starts it again, or `/factory:resume` picks it up.
 7. The release PR says that merging sends builds to testers and what each store still needs from the owner. In an adopted
    repo it lists every existing file the release changes, since merging also publishes those to whatever site `main` serves.
 8. The app's own settings answer Apple's export-compliance question, so a build isn't held for it.

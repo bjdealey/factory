@@ -20,7 +20,9 @@ spec PR (Gate 1) and the release PR (Gate 2). Everything between them runs witho
   keys live at Expo: never put one here.
 - `apps/mobile/android/` and `ios/` are made by Expo and never committed. Change `app.config.ts`.
 - Add Expo and React Native packages with `pnpm --filter ./apps/mobile exec expo install <package>`,
-  which picks the version this Expo SDK expects.
+  which picks the version this Expo SDK expects. Where Expo's service can't be reached, as in some cloud
+  sessions, put `EXPO_OFFLINE=1` before it. It then says that it can't write to `app.config.ts`: the package
+  is in, and if it has a config plugin, add that to `plugins` there yourself.
 - Work is done when `pnpm factory:check` passes. The quality gate runs it when you stop.
 - Every change has tests. Follow `spec/SPEC.md` and `CONSTRAINTS.md`; if they disagree with an
   issue, the spec wins and the issue gets a comment.

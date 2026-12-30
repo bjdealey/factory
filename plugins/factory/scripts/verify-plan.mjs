@@ -498,8 +498,16 @@ const listReleases = (repo) =>
 function releaseRun(repo, merge) {
   /** @type {GhRun[]} */
   const runs = ghJson([
-    ...['run', 'list', '--repo', repo, '--workflow', 'release.yml', '--limit', '10'],
-    ...['--json', 'databaseId,headSha,status,conclusion,url'],
+    'run',
+    'list',
+    '--repo',
+    repo,
+    '--workflow',
+    'release.yml',
+    '--limit',
+    '10',
+    '--json',
+    'databaseId,headSha,status,conclusion,url',
   ]);
   const run = runs.find((r) => r.headSha === merge);
   if (!run) return 'none';

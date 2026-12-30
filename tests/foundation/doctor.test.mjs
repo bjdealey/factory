@@ -430,6 +430,7 @@ describe('doctor: the command', () => {
       const refused = await run();
       assert.equal(refused.code, 0, refused.out);
       assert.match(refused.out, /network doesn't allow staging \(staging\.example\.test\)/);
+      assert.doesNotMatch(refused.out, /Expo/);
       assert.match(refused.out, /under Network access, allow staging\.example\.test/);
       assert.match(refused.out, /tell Claude here: "open the PR that updates the guard hooks"/);
       assert.doesNotMatch(refused.out, /in your own terminal/);
@@ -447,6 +448,11 @@ describe('doctor: the command', () => {
       const phone = await run();
       assert.equal(phone.code, 0, phone.out);
       assert.doesNotMatch(phone.out, /staging/);
+      assert.match(phone.out, /network doesn't allow Expo \(api\.expo\.dev\)/);
+      assert.match(phone.out, /under Network access, allow api\.expo\.dev/);
+      allowed = true;
+      assert.doesNotMatch((await run()).out, /Expo/);
+      allowed = false;
       save({ platforms: ['web'] });
       assert.match((await run()).out, /network doesn't allow staging/);
       rmSync(settings);

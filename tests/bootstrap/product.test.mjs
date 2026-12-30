@@ -143,7 +143,9 @@ describe("the factory's places in an adopted repo", () => {
       const list = /const checked = \[(.*?)\];/s.exec(text)?.[1] ?? '';
       const names = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
       const configs = ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts'];
-      assert.deepEqual(names, [...FACTORY_FOLDERS, ...configs]);
+      const web = template === 'common' ? [] : ['.railway', 'playwright.config.ts'];
+      const all = [...FACTORY_FOLDERS, ...configs].filter((name) => !web.includes(name));
+      assert.deepEqual(names, all);
     }
     const existing = ['index.html', 'scripts/mine.js'];
     for (const file of ['index.html', 'scripts/mine.js', 'model8.js', 'lib/a.js'])

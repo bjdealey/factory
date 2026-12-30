@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assess } from '../../plugins/factory/scripts/build-plan.mjs';
+import { assess, browserSteps } from '../../plugins/factory/scripts/build-plan.mjs';
 
 const CLI = fileURLToPath(new URL('../../plugins/factory/scripts/build-plan.mjs', import.meta.url));
 const OPTIONS = {
@@ -290,6 +290,20 @@ describe('build-plan assess', () => {
     );
     assert.equal(fixes['develop-ci'], `Wait for it: ${GH} run watch 77 --repo o/r --exit-status`);
     assert.match(fixes.protection ?? '', /protect-repo\.mjs" o\/r yourself/);
+    const steps = 'In a browser: import the rulesets.';
+    const cloud = { ok: false, detail: 'x', steps };
+    assert.equal(
+      assess(facts({ protection: cloud }), OPTIONS).checks.find((c) => c.id === 'protection')?.fix,
+      steps,
+    );
+  });
+
+  it("names what isn't protected, and in a cloud session how to put it right in a browser", () => {
+    const wrong = ['ruleset factory-main — missing', 'secret scanning and push protection — off'];
+    const steps = browserSteps(wrong, 'o/r');
+    assert.match(steps, /\(1\) Import the two rulesets\..*github\.com\/o\/r\/settings\/rules/);
+    assert.match(steps, /\(2\) On https:\/\/github\.com\/o\/r\/settings\/security_analysis/);
+    assert.doesNotMatch(steps, /\{\{|environments|protect-repo\.mjs/);
   });
 
   it('waits for a sync-develop run still going, and merges on top of origin otherwise (T36)', () => {

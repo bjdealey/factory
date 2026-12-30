@@ -176,7 +176,9 @@ during the build or after it. List the open steps, and that, under the PR's "Kno
 
 **In a cloud session** the checklist checks nothing: it lists the steps, and exits 1. Carry on with
 step 4, and in step 11 list under the PR's "Known risks" the setup steps that couldn't be checked. For a mobile
-product, show the user the list now, since each step says how to do it in a browser, ask for the two IDs if they have them, and
+product, also ask them to allow `api.expo.dev` in the cloud environment's settings, under Network access (if you have
+a tool that updates the environment, propose it with that instead): without it, adding a package to the app falls back on an
+older list of versions. Build works either way. Then show the user the list, since each step says how to do it in a browser, ask for the two IDs if they have them, and
 don't wait for the rest: Build needs only the protection. For a web product, also say there that the user
 should run `/factory:start --continue` in the product folder on their computer before merging: it starts with that
 checklist. (`/factory:setup` checks only the computer.)

@@ -10,6 +10,7 @@ import { whereAdoption } from './lib/adoption.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { originRepo } from './lib/gh-rest.mjs';
 import { validateLedger } from './lib/ledger-core.mjs';
+import { publishedSince } from './lib/rebuild.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { findPluginSkill } from './lib/plugin.mjs';
 import { ProductError } from './lib/product.mjs';
@@ -88,6 +89,25 @@ function openOnGitHub(checkout) {
   }
 }
 
+/**
+ * Whether a release has been published since this block: then the failed one was run again, or replaced, and the
+ * block is over. The ledger doesn't know until it's rebuilt.
+ * @param {Ledger} ledger @param {string} checkout
+ */
+function releasedSinceBlock({ blocked, repo }, checkout) {
+  if (!blocked || blocked.resumeStage === 'operate') return false;
+  try {
+    const releases = ghJson(
+      ['release', 'list', '--repo', repo, '--limit', '10', '--json', 'tagName,isDraft,publishedAt'],
+      { cwd: checkout },
+    );
+    return publishedSince(releases, blocked.since);
+  } catch (err) {
+    if (err instanceof GitHubUnavailableError) return false;
+    throw err;
+  }
+}
+
 /** What each state of an adoption is called here. */
 const ADOPTING = {
   open: 'its PR is open',
@@ -137,9 +157,17 @@ function describeCommand(command) {
  * @param {Ledger} ledger
  * @param {GitHubView | null} github null when --offline
  * @param {string} now
+ * @param {boolean} over whether a release since the block says that it's over
  */
-function buildReport(ledger, github, now) {
-  const next = nextAction(ledger);
+function buildReport(ledger, github, now, over) {
+  const next = over
+    ? {
+        who: /** @type {const} */ ('you'),
+        text: 'A release has been published since, so this block is over. Run /factory:resume to bring this up to date.',
+        command: '/factory:resume',
+        url: null,
+      }
+    : nextAction(ledger);
   const retryCommand = ledger.blocked
     ? nextAction({ ...ledger, stage: ledger.blocked.resumeStage, blocked: null }).command
     : null;
@@ -296,7 +324,9 @@ function main(argv) {
   }
   const github = values.offline ? null : openOnGitHub(dirname(factoryDir));
   const now = process.env.FACTORY_NOW || new Date().toISOString();
-  const report = buildReport(loaded.ledger, github, now);
+  const over =
+    !!github && !github.unavailable && releasedSinceBlock(loaded.ledger, dirname(factoryDir));
+  const report = buildReport(loaded.ledger, github, now, over);
   process.stdout.write(
     values.json
       ? `${JSON.stringify(report, null, 2)}\n`

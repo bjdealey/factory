@@ -124,6 +124,7 @@ describe('templates/mobile', () => {
     const rules = (config) =>
       config
         .replace(/ignores: \[[^\]]*\]/, '')
+        .replace(/const checked = \[.*?\n\];/s, '')
         .replace(/ {2}\{ files: \['apps\/web\/\*\*'\].*\n/, '');
     assert.equal(rules(text('eslint.config.mjs')), rules(common));
   });

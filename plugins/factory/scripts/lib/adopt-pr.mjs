@@ -80,6 +80,9 @@ export function adoptionBody({ added, merged, renamed, live, jekyll }, builds, s
     'all-served': `It has a \`.nojekyll\`, so GitHub serves every file in ${folder ? code(folder) : 'the repo'}, and will serve the new ones there too. There are no secrets in them.`,
     none: '',
   }[jekyll.kind];
+  const ownTests = renamed.includes('test')
+    ? " **`npm test` now runs the factory's tests, and `npm run original:test` runs yours**, so correct any README that says otherwise."
+    : '';
   return `This adds the factory's files to the repo. No existing file is moved, deleted or replaced.
 **Only you merge it.** It doesn't start the factory's own release.
 
@@ -122,7 +125,7 @@ ${bullets([
 
 ## What is different afterwards
 
-- **Your existing code isn't checked by the factory**, and your existing tests aren't part of \`ci\`. Run them yourself, or keep the workflow that does.
+- **Your existing code isn't checked by the factory**, and your existing tests aren't part of \`ci\`. Run them yourself, or keep the workflow that does. The same goes for files you add beside it later: the factory checks only its own folders, such as \`apps/\`, \`packages/\` and \`scripts/\`.${ownTests}
 - Once \`main\` is protected, which is a setup step of yours, every change to it needs a PR with a green \`ci\`, also a change to your existing files.
 
 ## Next

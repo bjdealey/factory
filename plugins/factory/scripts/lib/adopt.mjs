@@ -388,6 +388,12 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
       'rename them on main, then try again',
     );
 
+  if (existing.length && !tree.has('CLAUDE.md'))
+    files.set(
+      'CLAUDE.md',
+      `${template('CLAUDE.md').trimEnd()}\n\n${ownersCode(renamed.includes('test'))}`,
+    );
+
   const jekyll = keptOffSite(repo, files);
   if (jekyll.kind === 'added')
     files.set(
@@ -903,6 +909,17 @@ export function existingPaths(paths, files) {
     });
   return [...new Set(own)].sort();
 }
+
+/** What a session must know about the owner's code, for CLAUDE.md. @param {boolean} tests whether they had `npm test` */
+const ownersCode = (tests) => `## The code from before the factory
+
+This repo had code of its own when the factory was added. It's the owner's, and it isn't part of the product above.
+
+- It's whatever is outside the factory's folders (${FACTORY_FOLDERS.filter((f) => !f.startsWith('.')).join(', ')}) and settings files, and what
+  \`existing\` in \`.factory/product.json\` lists inside them.
+- Never move, rewrite or delete it, and never put the product's code beside it: \`pnpm factory:check\`, \`ci\` and the
+  release skip everything there.
+${tests ? "- `npm test` runs the factory's tests now. `npm run original:test` runs the owner's, as `npm test` did before.\n" : ''}`;
 
 /** @param {string} path */
 const escapeIgnore = (path) => path.replace(/[?[\]]/g, '\\$&');

@@ -29,7 +29,8 @@ export const PRODUCT_FILE = '.factory/product.json';
 const STORES = ['ios', 'android'];
 /**
  * Where the factory's files are. In an adopted repo with code of its own, everything else is the owner's, also
- * what they add later: the factory's checks skip it, and it starts no release. eslint.config.mjs has the same list.
+ * what they add later: the factory's checks skip it, and it starts no release. eslint.config.mjs has
+ * the same list, but in an app without what only a site has.
  */
 export const FACTORY_FOLDERS = [
   ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],

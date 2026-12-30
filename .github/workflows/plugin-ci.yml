@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: plugin-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On main every commit gets its result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -113,6 +114,24 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           PORT=3000 node apps/api/src/index.ts &
           node scripts/smoke-web.mjs http://localhost:3000 0123456789abcdef0123456789abcdef01234567 --timeout 60
+
+  # A phone whose machine never came counts as cancelled, which a PR shows as neither red nor green.
+  mobile:
+    name: the app ran on both phones
+    if: always()
+    needs: [mobile-build-android, mobile-android, mobile-build-ios, mobile-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless both ran and passed
+        env:
+          ANDROID: ${{ needs.mobile-android.result }}
+          IOS: ${{ needs.mobile-ios.result }}
+        run: |
+          echo "Android: $ANDROID, iOS: $IOS"
+          if [ "$ANDROID" != success ] || [ "$IOS" != success ]; then
+            echo "::error::Not every phone ran the app. If a job never started, run the failed jobs again. Don't release without both."
+            exit 1
+          fi
 
   # The mobile template's mobile-preview.yml, on a rendered product that takes this repo's place:
   # GitHub can't start a workflow from a rendered folder. tests/ship-mobile/preview-workflow.test.mjs
