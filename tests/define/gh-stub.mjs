@@ -5,6 +5,8 @@
 //                    issue edit change it
 //   pr-sequence.json what each `gh pr view` returns, in turn; the last one repeats. An entry
 //                    "FAIL" makes that read fail.
+//   api.json         what `gh api <path>` returns, by path; any other path is a 404
+//   releases.json    what `gh release list` returns
 // GH_STUB_FAIL_CREATE_AT=n makes the nth `gh issue create` of this test fail.
 // GH_STUB_LISTEN: event (default) | timeout | unsupported | broken, for `gh event listen`.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,7 +29,13 @@ const fail = (text) => {
   process.exit(1);
 };
 
-if (is('issue', 'list')) {
+if (is('api')) {
+  const answer = load('api.json', {})[args[1]];
+  if (answer === undefined) fail('gh: Not Found (HTTP 404)');
+  process.stdout.write(JSON.stringify(answer));
+} else if (is('release', 'list')) {
+  process.stdout.write(JSON.stringify(load('releases.json', [])));
+} else if (is('issue', 'list')) {
   /** @type {{ number: number, url: string, body: string, labels: string[], state: string }[]} */
   const issues = load('issues.json', []);
   const label = flag('--label');

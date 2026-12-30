@@ -3,12 +3,16 @@
 // Define step 10 (SPEC-define): estimates what building a plan costs, in agent calls and as a
 // share of a week's allowance, against the 30% cap per build-out. When the plan is over the cap
 // it proposes cuts, so the skill can put them to you while Define is still interactive.
+// Given the cycle and its issue numbers, it also writes the approval file: merging the spec PR
+// approves the most agent calls Build may use for those issues.
 //
 // The numbers are starting estimates. Task T52 calibrates them from the pilot's real runs
 // (the ledger records every run's agent calls).
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { approvalPath, buildCeiling, checkApproval } from './lib/cycle.mjs';
 import { checkPlan } from './lib/task-issue.mjs';
 
 /** @typedef {import('./lib/task-issue.mjs').PlannedIssue} PlannedIssue */
@@ -22,13 +26,16 @@ export const ESTIMATES = {
   verify: 20,
   /** Implement, the review panel for the risk level, fixes and CI (SPEC-build). */
   perIssue: { low: 3, medium: 5, high: 8 },
-  /** Build's per-run cap (SPEC-build): a bigger plan takes more than one run. */
+  /** A Build run's limit for a spec PR from before 0.11.0, which approved no number. */
   maxAgentCalls: 160,
 };
 
-const USAGE = `usage: node budget.mjs --plan <plan.json>
-  Prints JSON: {issues, calls, share, cap, over, buildRuns, cuts, markdown}.
-exit codes: 0 estimated (read "over"), 1 the plan is invalid, 2 bad usage`;
+const USAGE = `usage: node budget.mjs --plan <plan.json> [--cycle <slug> --issues <n,n,...>]
+  --cycle, --issues  write spec/cycles/<slug>/approval.json in the current folder: the plan's
+                     issue numbers, and the most agent calls Build may use for them
+  Prints JSON: {issues, calls, share, cap, over, buildBudget, shareAtMost, cuts, markdown},
+  and approval, the file it wrote.
+exit codes: 0 estimated (read "over"), 1 the plan or the issue numbers are wrong, 2 bad usage`;
 
 /**
  * @param {PlannedIssue[]} issues
@@ -74,13 +81,15 @@ export function estimate(issues, e = ESTIMATES) {
   const total = e.define + build + e.verify;
   const share = total / e.weeklyAgentCalls;
   const over = share > e.cap;
-  const buildRuns = Math.max(1, Math.ceil(build / e.maxAgentCalls));
+  const buildBudget = buildCeiling(build);
+  const atMost = (e.define + buildBudget + e.verify) / e.weeklyAgentCalls;
   const { cuts, left } = over ? proposeCuts(issues, e) : { cuts: [], left: issues };
   const afterCuts = (e.define + buildCalls(left, e) + e.verify) / e.weeklyAgentCalls;
 
   const lines = [
     `- **≈ ${total} agent calls**: ${issues.length} issues (${count('low')} low, ${count('medium')} medium, ${count('high')} high) ≈ ${build} for Build, plus about ${e.define} for Define and ${e.verify} for Verify.`,
-    `- **≈ ${percent(share)} of a week's allowance**, against the ${percent(e.cap)} cap. Build ${buildRuns === 1 ? 'fits in one run' : `takes about ${buildRuns} runs`} (at most ${e.maxAgentCalls} agent calls each).`,
+    `- **≈ ${percent(share)} of a week's allowance**, against the ${percent(e.cap)} cap.`,
+    `- **Merging approves at most ${buildBudget} agent calls for Build**, fixes from Verify included. If it used them all, that would be ≈ ${percent(atMost)} of a week's allowance.`,
   ];
   if (over) {
     lines.push(
@@ -102,7 +111,8 @@ export function estimate(issues, e = ESTIMATES) {
     share: Math.round(share * 1000) / 1000,
     cap: e.cap,
     over,
-    buildRuns,
+    buildBudget,
+    shareAtMost: Math.round(atMost * 1000) / 1000,
     calibrated: e.calibrated,
     cuts: cuts.map((c) => ({
       key: c.key,
@@ -121,7 +131,12 @@ function main(argv) {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { plan: { type: 'string' }, help: { type: 'boolean', default: false } },
+      options: {
+        plan: { type: 'string' },
+        cycle: { type: 'string' },
+        issues: { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
       strict: true,
     }));
   } catch (err) {
@@ -131,6 +146,10 @@ function main(argv) {
   if (values.help || !values.plan) {
     process.stderr.write(`${values.help ? '' : '--plan is required\n'}${USAGE}\n`);
     return values.help ? 0 : 2;
+  }
+  if ((values.cycle === undefined) !== (values.issues === undefined)) {
+    process.stderr.write(`--cycle and --issues go together\n${USAGE}\n`);
+    return 2;
   }
   let plan;
   try {
@@ -146,7 +165,31 @@ function main(argv) {
     process.stdout.write(`${JSON.stringify({ ok: false, problems: checked.problems }, null, 2)}\n`);
     return 1;
   }
-  process.stdout.write(`${JSON.stringify({ ok: true, ...estimate(checked.ordered) }, null, 2)}\n`);
+  const result = estimate(checked.ordered);
+  /** @type {{ approval?: string }} */
+  const wrote = {};
+  if (values.cycle !== undefined && values.issues !== undefined) {
+    const issues = values.issues
+      .split(',')
+      .map((n) => (/^\s*#?\d+\s*$/.test(n) ? Number(n.replace('#', '')) : NaN));
+    const { cycle } = values;
+    try {
+      const approval = checkApproval({ cycle, issues, buildBudget: result.buildBudget }, cycle);
+      if (issues.length !== checked.ordered.length) {
+        throw new Error(
+          `the plan has ${checked.ordered.length} issues, but --issues has ${issues.length}`,
+        );
+      }
+      wrote.approval = approvalPath(cycle);
+      mkdirSync(dirname(wrote.approval), { recursive: true });
+      writeFileSync(wrote.approval, `${JSON.stringify(approval, null, 2)}\n`);
+    } catch (err) {
+      const problems = [/** @type {Error} */ (err).message];
+      process.stdout.write(`${JSON.stringify({ ok: false, problems }, null, 2)}\n`);
+      return 1;
+    }
+  }
+  process.stdout.write(`${JSON.stringify({ ok: true, ...result, ...wrote }, null, 2)}\n`);
   return 0;
 }
 

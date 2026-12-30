@@ -12,6 +12,8 @@ const BIN = fileURLToPath(new URL('../../plugins/factory/bin/gate1-passed.mjs', 
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('../fixtures/ledgers/gate1-pending.json', import.meta.url));
 
+const SHA = 'c'.repeat(40);
+
 describe('gate1-passed.mjs', () => {
   /** @type {string[]} */
   const dirs = [];
@@ -19,8 +21,12 @@ describe('gate1-passed.mjs', () => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  /** @param {string} prState @param {{ fixture?: string | null }} [options] */
-  function setup(prState, { fixture = FIXTURE } = {}) {
+  /**
+   * @param {string} prState
+   * @param {{ fixture?: string | null, approval?: unknown, files?: object[], api?: object, released?: boolean }} [options]
+   *   approval: what the spec PR's approval file holds, as JSON or as text
+   */
+  function setup(prState, { fixture = FIXTURE, approval, files, api = {}, released } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'factory-gate1-'));
     dirs.push(root);
     mkdirSync(join(root, '.factory'));
@@ -42,13 +48,41 @@ describe('gate1-passed.mjs', () => {
         issue(4, ['factory:task', 'factory:planned', 'risk:low']),
         issue(5, ['factory:task', 'factory:planned', 'risk:high']),
         issue(6, ['factory:task', 'factory:planned']),
+        issue(7, ['factory:task', 'factory:ready']),
+        issue(8, ['factory:task', 'factory:planned'], 'closed'),
         issue(9, ['bug']),
       ]),
     );
     writeFileSync(
       join(root, 'pr-sequence.json'),
-      JSON.stringify([{ state: prState, mergedAt: null }]),
+      JSON.stringify([
+        {
+          ...{ state: prState, baseRefName: 'main', url: 'https://github.com/octo/demo/pull/3' },
+          mergeCommit: prState === 'MERGED' ? { oid: SHA } : null,
+        },
+      ]),
     );
+    const text = typeof approval === 'string' ? approval : JSON.stringify(approval);
+    const added = { filename: 'spec/cycles/due-dates/approval.json', status: 'added' };
+    writeFileSync(
+      join(root, 'api.json'),
+      JSON.stringify({
+        'repos/octo/demo/pulls/3/files?per_page=100&page=1': files ?? [
+          { filename: 'spec/SPEC.md', status: 'modified' },
+          ...(approval === undefined ? [] : [added]),
+        ],
+        ...(approval === undefined
+          ? {}
+          : {
+              [`repos/octo/demo/contents/spec/cycles/due-dates/approval.json?ref=${SHA}`]: {
+                content: Buffer.from(text).toString('base64'),
+              },
+            }),
+        ...api,
+      }),
+    );
+    const releases = released ? [{ isDraft: true }, { isDraft: false }] : [{ isDraft: true }];
+    writeFileSync(join(root, 'releases.json'), JSON.stringify(releases));
     const run = () =>
       spawnSync(process.execPath, [BIN], {
         cwd: root,
@@ -70,7 +104,7 @@ describe('gate1-passed.mjs', () => {
     return { run, labels, ledger };
   }
 
-  it('readies the planned issues and passes gate 1 once the spec PR is merged', () => {
+  it('without an approval file, readies every planned issue of a product never released', () => {
     const t = setup('MERGED');
     const result = t.run();
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -79,6 +113,8 @@ describe('gate1-passed.mjs', () => {
       [4, 'factory:task factory:ready'],
       [5, 'factory:task factory:ready'],
       [6, 'factory:task factory:ready'],
+      [7, 'factory:task factory:ready'],
+      [8, 'factory:task factory:planned'],
       [9, ''],
     ]);
     const ledger = t.ledger();
@@ -93,6 +129,72 @@ describe('gate1-passed.mjs', () => {
     assert.equal(again.status, 0, again.stdout + again.stderr);
     assert.deepEqual(JSON.parse(again.stdout).ready, []);
     assert.equal(t.ledger().stage, 'build');
+  });
+
+  it('readies only the approved issues, and leaves parked and ready ones alone', () => {
+    const approval = { cycle: 'due-dates', issues: [5, 6, 8], buildBudget: 40 };
+    for (const released of [false, true]) {
+      const t = setup('MERGED', { approval, released });
+      const before = t.labels();
+      const result = t.run();
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).ready, [5, 6]);
+      const ready = (/** @type {number} */ n) =>
+        n === 5 || n === 6 ? 'factory:task factory:ready' : null;
+      const after = before.map((/** @type {[number, string]} */ [n, l]) => [n, ready(n) ?? l]);
+      assert.deepEqual(t.labels(), after);
+      assert.equal(t.ledger().stage, 'build');
+      assert.deepEqual(JSON.parse(t.run().stdout).ready, []);
+      assert.deepEqual(t.labels(), after);
+    }
+  });
+
+  it('changes nothing when a released product’s spec PR has no approval file', () => {
+    const t = setup('MERGED', { released: true });
+    const before = t.labels();
+    const result = t.run();
+    assert.equal(result.status, 1);
+    assert.match(JSON.parse(result.stdout).error, /Run \/factory:start --continue/);
+    assert.deepEqual(t.labels(), before);
+    assert.equal(t.ledger().stage, 'gate1');
+  });
+
+  it('changes nothing when the approval file can’t be used or read', () => {
+    const good = { cycle: 'due-dates', issues: [5], buildBudget: 40 };
+    const file = (/** @type {string} */ slug) => ({
+      ...{ filename: `spec/cycles/${slug}/approval.json`, status: 'added' },
+    });
+    for (const [options, status, error] of /** @type {const} */ ([
+      [{ approval: '{' }, 1, /isn't JSON/],
+      [{ approval: null }, 1, /cycle must be/],
+      [{ approval: { ...good, cycle: 'v1' } }, 1, /cycle must be "due-dates"/],
+      [{ approval: { ...good, issues: [] } }, 1, /list of issue numbers/],
+      [{ approval: { ...good, issues: ['5'] } }, 1, /list of issue numbers/],
+      [{ approval: { ...good, issues: [5, 5] } }, 1, /twice/],
+      [{ approval: { ...good, buildBudget: 0 } }, 1, /whole number/],
+      [{ approval: { ...good, buildBudget: undefined } }, 1, /whole number/],
+      [{ approval: good, files: [file('v1'), file('due-dates')] }, 1, /only one counts/],
+      [{ files: [file('due-dates')] }, 4, /404/],
+    ])) {
+      const t = setup('MERGED', /** @type {any} */ (options));
+      const before = t.labels();
+      const result = t.run();
+      assert.equal(result.status, status, result.stdout);
+      assert.match(JSON.parse(result.stdout).error, error);
+      assert.deepEqual(t.labels(), before);
+      assert.equal(t.ledger().stage, 'gate1');
+    }
+  });
+
+  it('finds the approval file on a later page of the PR’s files', () => {
+    const other = (/** @type {number} */ n) => ({ filename: `docs/${n}.md`, status: 'added' });
+    const next = 'repos/octo/demo/pulls/3/files?per_page=100&page=2';
+    const t = setup('MERGED', {
+      approval: { cycle: 'due-dates', issues: [5], buildBudget: 40 },
+      files: Array.from({ length: 100 }, (_, n) => other(n)),
+      api: { [next]: [{ filename: 'spec/cycles/due-dates/approval.json', status: 'added' }] },
+    });
+    assert.deepEqual(JSON.parse(t.run().stdout).ready, [5]);
   });
 
   it('changes nothing while the spec PR is open', () => {
