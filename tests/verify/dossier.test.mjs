@@ -284,6 +284,88 @@ describe('dossier.mjs', () => {
     assert.equal(state().prs.length, 1);
   });
 
+  describe("a feature's release", () => {
+    const approval = { cycle: 'export', issues: [22, 23], buildBudget: 60 };
+    /**
+     * The spec PR (#20) merged on the 20th; v0.1.0 came before it and the hotfix v0.1.1 after.
+     * @param {any} approved the approval file, or null for a spec PR without one
+     * @param {{ releases?: object[], previousTag?: string }} [options]
+     */
+    const whatShips = (approved, { releases, previousTag = 'v0.1.1' } = {}) => {
+      const path = 'spec/cycles/export/approval.json';
+      const files = approved ? [{ filename: path, status: 'added' }] : [];
+      const content = Buffer.from(JSON.stringify(approved)).toString('base64');
+      /** @param {number} number @param {string} closedAt @param {string} [stateReason] */
+      const closed = (number, closedAt, stateReason = 'COMPLETED') => ({
+        ...{ number, title: `Issue ${number}`, state: 'closed', closedAt, stateReason },
+        labels: ['factory:task', 'risk:low'],
+      });
+      const issues = [
+        closed(2, '2026-12-10T00:00:00Z'), // shipped in v0.1.0
+        closed(18, '2026-12-17T00:00:00Z'), // a fix since, before the feature was planned
+        closed(22, '2026-12-21T00:00:00Z'), // the feature, before the hotfix
+        closed(23, '2026-12-23T00:00:00Z'), // and after it
+        closed(24, '2026-12-23T00:00:00Z'), // found in Verify
+        closed(25, '2026-12-23T00:00:00Z', 'NOT_PLANNED'),
+      ];
+      const spec = {
+        ...{ number: 20, state: 'MERGED', baseRefName: 'main', headRefName: 'factory/spec-export' },
+        ...{ mergeCommit: { oid: 'abc' }, mergedAt: '2026-12-20T00:00:00Z' },
+        body: '## Known risks\n- Big files are slow',
+      };
+      const api = {
+        'repos/o/r/pulls/20/files?per_page=100&page=1': files,
+        [`repos/o/r/contents/${path}?ref=abc`]: { content },
+      };
+      const published = [
+        { tagName: 'v0.2.0', isDraft: true, publishedAt: null },
+        { tagName: 'v0.1.1', isDraft: false, publishedAt: '2026-12-22T00:00:00Z' },
+        { tagName: 'v0.1.0', isDraft: false, publishedAt: '2026-12-15T00:00:00Z' },
+      ];
+      writeFileSync(
+        join(dir, 'state.json'),
+        JSON.stringify({ issues, prs: [spec], api, releases: releases ?? published }),
+      );
+      mkdirSync(join(dir, 'factory'), { recursive: true });
+      const gates = { gate1: { pr: 20, state: 'passed', at: spec.mergedAt } };
+      writeFileSync(join(dir, 'factory', 'ledger.json'), JSON.stringify({ gates, runs: [] }));
+      const { status, json, out } = run({ ...pass, previousTag }, []);
+      assert.equal(status, 0, out.stdout);
+      const lines = json.body.split('## Evidence')[0].match(/^- #.*$/gm);
+      return { lines, body: json.body };
+    };
+
+    it("lists all it ships, with the feature's issues marked, despite a hotfix", () => {
+      const { lines, body } = whatShips(approval);
+      assert.deepEqual(lines, [
+        '- #18 Issue 18 (risk: low)',
+        '- #22 Issue 22 (risk: low; in the spec PR)',
+        '- #23 Issue 23 (risk: low; in the spec PR)',
+        '- #24 Issue 24 (risk: low)',
+      ]);
+      assert.match(body, /- Big files are slow/);
+    });
+
+    it('gives the list as before without an approval, and for a first release', () => {
+      assert.deepEqual(whatShips(null).lines, [
+        '- #23 Issue 23 (risk: low)',
+        '- #24 Issue 24 (risk: low)',
+      ]);
+      const first = whatShips(approval, { releases: [], previousTag: '' });
+      assert.equal(first.lines.length, 5);
+      assert.ok(!first.body.includes('in the spec PR'));
+    });
+
+    it('says when the approval cannot be used, and marks nothing', () => {
+      const { lines, body } = whatShips({ ...approval, issues: [] });
+      assert.equal(lines.length, 2);
+      assert.match(
+        body,
+        /- Warning \(doesn't block\): the approved issues can't be marked: .*approval\.json is wrong/,
+      );
+    });
+  });
+
   it('opens the release PR once, then updates it, and records gate2 pending', () => {
     mkdirSync(join(dir, 'factory'));
     const init = spawnSync(

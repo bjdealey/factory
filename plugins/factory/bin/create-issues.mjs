@@ -6,19 +6,21 @@
 // name its dependencies by number, and labelled factory:task + factory:planned + risk + area.
 //
 // Safe to run again after a failure: an open factory:planned issue whose marker carries the
-// same key is reused, not duplicated. Each issue is recorded in the ledger as `planned`.
+// same key and cycle is reused, not duplicated. Each issue is recorded in the ledger as `planned`.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { FIRST_CYCLE, isSlug } from './lib/cycle.mjs';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { checkPlan, renderTaskIssue, taskKey, taskLabels } from './lib/task-issue.mjs';
+import { checkPlan, renderTaskIssue, taskCycle, taskKey, taskLabels } from './lib/task-issue.mjs';
 
 /** @typedef {import('./lib/task-issue.mjs').PlannedIssue} PlannedIssue */
 
-const USAGE = `usage: node create-issues.mjs --plan <plan.json> [--repo <owner/name>] [--check]
+const USAGE = `usage: node create-issues.mjs --plan <plan.json> [--cycle <slug>] [--repo <owner/name>] [--check]
+  --cycle   the feature's slug (default v1, the product's first cycle)
   --check   only check the plan; create nothing
   Prints JSON: {ok, issues: [{key, number, url, title, risk, dependsOn, created}], table}.
 exit codes: 0 done, 1 plan rejected or creation stopped (run again to finish), 2 bad usage,
@@ -41,11 +43,12 @@ const printJson = (value) => process.stdout.write(`${JSON.stringify(value, null,
 const tell = (text) => process.stderr.write(`${text}\n`);
 
 /**
- * The open factory:planned issues already carrying a task marker, by key.
+ * The open factory:planned issues already carrying this cycle's task marker, by key.
  * @param {string | undefined} repo
+ * @param {string} cycle
  * @returns {Map<string, { number: number, url: string }>}
  */
-function existingIssues(repo) {
+function existingIssues(repo, cycle) {
   /** @type {{ number: number, url: string, body: string }[]} */
   const issues = ghJson([
     'issue',
@@ -64,7 +67,8 @@ function existingIssues(repo) {
   const byKey = new Map();
   for (const issue of issues) {
     const key = taskKey(issue.body ?? '');
-    if (key && !byKey.has(key)) byKey.set(key, { number: issue.number, url: issue.url });
+    if (key && taskCycle(issue.body) === cycle && !byKey.has(key))
+      byKey.set(key, { number: issue.number, url: issue.url });
   }
   return byKey;
 }
@@ -137,6 +141,7 @@ function main(argv) {
       args: argv,
       options: {
         plan: { type: 'string' },
+        cycle: { type: 'string' },
         repo: { type: 'string' },
         check: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
@@ -157,6 +162,11 @@ function main(argv) {
   }
   if (values.repo !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(values.repo)) {
     tell(`--repo must look like owner/name\n${USAGE}`);
+    return 2;
+  }
+
+  if (values.cycle !== undefined && !isSlug(values.cycle)) {
+    tell(`--cycle must be lowercase words joined by hyphens, at most 50 characters\n${USAGE}`);
     return 2;
   }
 
@@ -192,10 +202,10 @@ function main(argv) {
   /** @type {Map<string, number>} */
   const numbers = new Map();
   try {
-    const existing = existingIssues(repo);
+    const existing = existingIssues(repo, values.cycle ?? FIRST_CYCLE);
     for (const issue of checked.ordered) {
       const found = existing.get(issue.key);
-      const made = found ?? createIssue(issue, renderTaskIssue(issue, numbers), repo);
+      const made = found ?? createIssue(issue, renderTaskIssue(issue, numbers, values.cycle), repo);
       numbers.set(issue.key, made.number);
       done.push({
         key: issue.key,

@@ -4,6 +4,7 @@
 //   state.json  { issues: [{number, title, state, labels: [name], body, createdAt, comments: [{body}]}],
 //                 prs: [{number, state, isDraft, baseRefName, headRefName, title, labels, body}],
 //                 refuse: a command that fails, such as 'pr ready',
+//                 api: what `gh api <path>` returns, by path (any other is a 404),
 //                 releases: [{tagName, isDraft, publishedAt}],
 //                 runs: [{workflow, branch, databaseId, headSha, status, conclusion, url}] }
 // Anything else fails, as gh would for something it can't do.
@@ -21,7 +22,7 @@ const is = (/** @type {string[]} */ ...prefix) => prefix.every((p, k) => args[k]
 /** @param {string} name */
 const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1] ?? ''] : []));
 const path = join(dir, 'state.json');
-/** @type {{ issues: any[], prs: any[], releases?: any[], runs?: any[], refuse?: string }} */
+/** @type {{ issues: any[], prs: any[], api?: Record<string, unknown>, releases?: any[], runs?: any[], refuse?: string }} */
 const state = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { issues: [], prs: [] };
 const save = () => writeFileSync(path, JSON.stringify(state, null, 2));
 /** @param {unknown} value */
@@ -55,6 +56,8 @@ if (is('issue', 'view')) {
 } else if (is('pr', 'view')) {
   if (!pr) fail(`GraphQL: Could not resolve to a PullRequest with the number of ${number}.`);
   print({
+    number: pr.number,
+    baseRefName: pr.baseRefName,
     state: pr.state,
     isDraft: pr.isDraft ?? false,
     body: pr.body ?? '',
@@ -87,6 +90,9 @@ if (is('issue', 'view')) {
         labels: i.labels.map((/** @type {string} */ name) => ({ name })),
       })),
   );
+} else if (is('api')) {
+  if (!state.api || !(args[1] in state.api)) fail('gh: Not Found (HTTP 404)');
+  print(state.api?.[args[1]]);
 } else if (is('release', 'list')) {
   print(state.releases ?? []);
 } else if (is('run', 'list')) {

@@ -34,7 +34,8 @@ const SECRETS = [
  * @property {string} repo owner/name
  * @property {string} version the version this release deploys
  * @property {string} previousTag '' for a first release
- * @property {{ number: number, title: string, risk: string }[]} ships
+ * @property {{ number: number, title: string, risk: string, approved?: boolean }[]} ships approved: in this
+ *   feature's spec PR; the rest are fixes and other issues that go out with it
  * @property {string} ciUrl
  * @property {{ label: string, detail: string, url: string }[]} evidence
  * @property {string} stagingUrl
@@ -118,7 +119,10 @@ export function renderDossier(d) {
     '',
     '## What ships',
     ...(d.ships.length
-      ? d.ships.map((s) => `- #${s.number} ${s.title} (risk: ${s.risk})`)
+      ? d.ships.map(
+          (s) =>
+            `- #${s.number} ${s.title} (risk: ${s.risk}${s.approved ? '; in the spec PR' : ''})`,
+        )
       : ['- No factory issues: maintenance changes only.']),
     '## Evidence',
     `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}${evidence.length ? ` · ${evidence.join(' · ')}` : ''}`,

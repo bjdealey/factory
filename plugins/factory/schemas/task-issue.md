@@ -6,7 +6,7 @@ The interface between Define, which writes task issues, and Build and Verify, wh
 and this file, together.
 
 ```markdown
-<!-- factory:task v1 key=compiler-parse -->
+<!-- factory:task v1 key=compiler-parse cycle=v1 -->
 ## Goal
 One sentence a reviewer can check.
 
@@ -33,9 +33,11 @@ medium: new module boundary between compiler and exporter
 
 ## Rules
 
-- **Marker:** the first line. `key` is the planner's name for the task. Re-running
-  `create-issues` reuses an open `factory:planned` issue with the same key instead of creating a
-  second one.
+- **Marker:** the first line. `key` is the planner's name for the task, and `cycle` the slug of the
+  feature that planned it. An issue without `cycle` belongs to `v1`, the product's first cycle.
+  Re-running `create-issues` reuses an open `factory:planned` issue with the same key and cycle
+  instead of creating a second one. The cycle decides nothing else: Build takes what's labelled
+  `factory:ready`.
 - **Verify:** one command, in backticks; a fenced `sh` block if the command itself contains a
   backtick. Build runs it to decide the issue is done.
 - **Likely files:** at most 5. A plan with more for one issue is rejected with a message to split
