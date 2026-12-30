@@ -37,4 +37,6 @@ pnpm typecheck | pnpm lint | pnpm test | pnpm build
 - `CONSTRAINTS.md`: limits every change must respect
 - `tasks/plan.md`: the plan. Issues labelled `factory:task` are the tickets
 - `apps/mobile/`: the Expo app; its routes are in `src/app/`. `packages/shared/`: code without UI
+- `apps/mobile/.maestro/`: one flow for each journey, tagged `smoke`, run on every push to `develop`.
+  Its first line names the screens it opens, and each screen has a `testID` to find it by
 - `.factory/`: the factory's ledger (local only) and hooks (committed)

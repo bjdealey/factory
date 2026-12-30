@@ -14,6 +14,7 @@ export default tseslint.config(
       'apps/mobile/android/**',
       'apps/mobile/ios/**',
       'apps/mobile/.expo/**',
+      'apps/mobile/preview/**',
       '.factory/**',
       // Build's agents work in worktrees here, each a whole copy of the repo (CP6).
       '.claude/**',

@@ -52,7 +52,7 @@ describe('templates/mobile', () => {
     assert.match(String(one), /platforms: \['android'\]/);
     assert.throws(
       () => planRender(SOURCES, NOWHERE, templateValues(PRODUCT)),
-      /no value for \{\{appId\}\}, \{\{appPlatforms\}\}/,
+      /no value for .*\{\{appId\}\}/,
     );
   });
 
@@ -69,11 +69,20 @@ describe('templates/mobile', () => {
   });
 
   it('has nothing of a web product in it', () => {
-    // These three name such words without using them: labels are the factory's own, Operate's
-    // files are the same in every product, and the ignore list keeps every common line.
-    const shared = /^(?:labels\.json|\.gitignore|\.claude\/agents\/.*)$/;
-    for (const [file, contents] of plan) {
-      if (shared.test(file) || typeof contents !== 'string') continue;
+    // These say such a word without using it: a label's description, what Operate redacts, its
+    // examples, and an ignore list that keeps every common line.
+    const words = new Map([
+      ['labels.json', ['Found by Verify on staging', 'apps/web', 'apps/api']],
+      ['.gitignore', ['playwright-report/']],
+      ['.claude/agents/triager.md', ['Railway', 'apps/api/src/routes/orders.ts']],
+      ['.claude/agents/hotfixer.md', ['apps/api/src/cart.test.ts', 'apps/api/src/cart.ts']],
+    ]);
+    for (const [file, whole] of plan) {
+      if (typeof whole !== 'string') continue;
+      const contents = (words.get(file) ?? []).reduce(
+        (text, word) => text.replace(word, ''),
+        whole,
+      );
       assert.doesNotMatch(contents, /playwright|railway|staging|apps\/web|apps\/api/i, file);
       assert.doesNotMatch(contents, /(?<!\$)\{\{/, file);
     }
@@ -86,6 +95,16 @@ describe('templates/mobile', () => {
     const common = String(planRender([SOURCES[0]], NOWHERE, VALUES).get('.gitignore')).split('\n');
     for (const line of [...common, 'apps/mobile/android/', 'apps/mobile/ios/', '.expo/'])
       assert.ok(lines.includes(line), line);
+  });
+
+  it('lints by the same rules as other products', () => {
+    const common = String(planRender([SOURCES[0]], NOWHERE, VALUES).get('eslint.config.mjs'));
+    /** @param {string} config  everything but the ignored paths and the web app's globals */
+    const rules = (config) =>
+      config
+        .replace(/ignores: \[[^\]]*\]/, '')
+        .replace(/ {2}\{ files: \['apps\/web\/\*\*'\].*\n/, '');
+    assert.equal(rules(text('eslint.config.mjs')), rules(common));
   });
 
   it('keeps CLAUDE.md to 60 lines or fewer', () => {
@@ -217,9 +236,10 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       const shared = checkWith(SHARED, (s) => `${s}// changed\n`);
       assert.equal(shared.status, 0, shared.out);
       assert.match(shared.out, /Test Files {2}1 passed/);
-      assert.match(shared.out, /Test Suites: 1 passed, 1 total/);
+      assert.match(shared.out, /Test Suites: 2 passed, 2 total/);
       const settings = checkWith('sentry.config.json', () => '{\n  "dsn": "",\n  "x": 1\n}\n');
-      assert.match(settings.out, /Test Suites: 2 passed, 2 total/);
+      assert.equal(settings.status, 0, settings.out);
+      assert.match(settings.out, /Test Suites: 4 passed, 4 total/);
 
       const type = checkWith(HOME, (s) => `${s}export const n: number = 'x';\n`);
       assert.notEqual(type.status, 0);
@@ -231,6 +251,39 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       const test = checkWith(HOME, (s) => s.replace('{productName}', '{productName}!'));
       assert.notEqual(test.status, 0);
       assert.match(test.out, /test failed/);
+      // A change that Jest can't trace: where the shared package's import leads.
+      const other = join(dir, 'packages', 'shared', 'src', 'other.ts');
+      writeFileSync(
+        other,
+        readFileSync(join(dir, SHARED), 'utf8').replace('Pocket Player', 'Other'),
+      );
+      const layout = 'apps/mobile/src/screens/Home.test.tsx';
+      const literal = readFileSync(join(dir, layout), 'utf8');
+      writeFileSync(
+        join(dir, layout),
+        literal
+          .replace('name: productName', "name: 'Pocket Player'")
+          .replace(/import \{ productName.*\n/, ''),
+      );
+      assert.equal(
+        run(
+          'git add -A && git -c user.name=t -c user.email=t@example.com commit -qm more && git tag -f base',
+        ).status,
+        0,
+      );
+      const moved = checkWith('packages/shared/package.json', (s) =>
+        s.replace('./src/index.ts', './src/other.ts'),
+      );
+      assert.notEqual(moved.status, 0, moved.out);
+      assert.match(moved.out, /test failed/);
+
+      // Both kinds of test run, so that a known shared failure can't hide a new one in the app.
+      const home = readFileSync(join(dir, HOME), 'utf8');
+      writeFileSync(join(dir, HOME), home.replace('{productName}', '{productName}!'));
+      const both = checkWith(SHARED, (s) => s.replace("'-')", "'_')"));
+      writeFileSync(join(dir, HOME), home);
+      assert.notEqual(both.status, 0);
+      assert.equal(both.out.match(/^factory:check: test failed$/gm)?.length, 2, both.out);
       const sharedTest = checkWith(SHARED, (s) => s.replace("'-')", "'_')"));
       assert.notEqual(sharedTest.status, 0);
       assert.match(sharedTest.out, /test failed/);

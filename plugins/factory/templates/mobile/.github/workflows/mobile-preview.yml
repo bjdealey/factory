@@ -1,0 +1,136 @@
+name: mobile-preview
+
+# Builds the app as a release and runs its smoke flows on an emulator and a simulator, for every push
+# to develop. The factory's Verify reads the result from each job's log. Nothing here needs an Expo
+# or store account, or a secret.
+#
+# The factory's own file: a pull request can't change it, because Verify rests on it.
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-preview
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Built into the app, which reports it when it starts.
+  EXPO_PUBLIC_FACTORY_SHA: ${{ github.sha }}
+  EXPO_PUBLIC_ENVIRONMENT: preview
+  EXPO_NO_TELEMETRY: '1'
+  SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+  MAESTRO_VERSION: 2.14.0
+  MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
+
+jobs:
+  android:
+    if: contains(fromJSON('{{appStores}}'), 'android')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+      - name: Let the emulator use the machine's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the flows
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          working-directory: apps/mobile
+          script: |
+            adb install android/app/build/outputs/apk/release/app-release.apk
+            node scripts/preview-report.mjs android {{appId}}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preview-android
+          path: apps/mobile/preview
+          if-no-files-found: ignore
+
+  ios:
+    if: contains(fromJSON('{{appStores}}'), 'ios')
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+          workspace=$(ls -d ./*.xcworkspace)
+          xcodebuild -quiet -workspace "$workspace" -scheme "$(basename "$workspace" .xcworkspace)" \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+      - name: Run the flows
+        working-directory: apps/mobile
+        run: |
+          phone=$(xcrun simctl list devices available -j | jq -r \
+            '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" ios/build/Build/Products/Release-iphonesimulator/*.app
+          node scripts/preview-report.mjs ios {{appId}}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: preview-ios
+          path: apps/mobile/preview
+          if-no-files-found: ignore

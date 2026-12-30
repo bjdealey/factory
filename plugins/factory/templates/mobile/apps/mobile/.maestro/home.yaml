@@ -1,0 +1,14 @@
+# screens: home
+appId: '{{appId}}'
+tags:
+  - smoke
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: home
+    timeout: 60000
+- assertVisible:
+    id: home
+- takeScreenshot: home

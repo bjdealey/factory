@@ -12,11 +12,11 @@ if (base && !/^[\w./-]+$/.test(base)) {
 }
 
 /**
- * Files that no app test imports, but that change how every one of them runs. Vitest has such a list
- * built in; Jest doesn't.
+ * Files whose change Jest can't trace to a test: settings, and what the app imports from outside
+ * its src/ (jest.config.mjs, `roots`). Vitest has such a list built in; Jest doesn't.
  */
 const RUNS_EVERY_APP_TEST =
-  /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|sentry\.config\.json|tsconfig\.base\.json|apps\/mobile\/[^/]+\.(?:json|[cm]?[jt]s))$/;
+  /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|sentry\.config\.json|tsconfig[^/]*\.json|(?:apps|packages)\/[^/]+\/(?!src\/).+)$/;
 
 /** Whether only the affected app tests can run. If git can't say what changed, they all run. */
 function onlyAffected() {
@@ -44,12 +44,18 @@ const steps = [
   ],
 ];
 
+// Both kinds of test run even when the first fails: the quality gate has to see every failure, or
+// one it already knows about would hide a new one.
+let failed = 0;
 for (const [name, command] of steps) {
+  if (failed && name !== 'test') break;
   console.log(`factory:check › ${name}`);
   const result = spawnSync(command, { stdio: 'inherit', shell: true });
   if (result.status !== 0) {
     console.error(`factory:check: ${name} failed`);
-    process.exit(result.status ?? 1);
+    failed ||= result.status ?? 1;
+    if (name !== 'test') break;
   }
 }
+if (failed) process.exit(failed);
 console.log('factory:check: all passed');

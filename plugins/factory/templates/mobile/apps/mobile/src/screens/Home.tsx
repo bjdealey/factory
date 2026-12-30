@@ -3,7 +3,7 @@ import { productName } from '@{{name}}/shared';
 
 export function Home() {
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} testID="home">
       <Text accessibilityRole="header" style={styles.title}>
         {productName}
       </Text>

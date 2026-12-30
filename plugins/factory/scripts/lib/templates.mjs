@@ -179,6 +179,7 @@ export function templateValues({ name, title, owner, description, factoryRepo, m
     factoryRepo,
     ...(mobile && {
       appId: mobile.id,
+      appStores: JSON.stringify(mobile.stores),
       // Goes between the quotes of a one-item list, so that the template is valid TypeScript too.
       appPlatforms: mobile.stores.join("', '"),
     }),
