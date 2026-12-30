@@ -168,7 +168,9 @@ const productName = (name) =>
 function fromRoot(file) {
   const top = gitIn(process.cwd(), ['rev-parse', '--show-toplevel']).out.trim();
   if (!top) return undefined;
-  const path = relative(realpathSync(top), realpathSync(resolve(file)));
+  // The native one also makes Windows' short names, such as RUNNER~1, whole.
+  const { native } = realpathSync;
+  const path = relative(native(top), native(resolve(file)));
   return isAbsolute(path) || path.startsWith('..') ? undefined : path.split(sep).join('/');
 }
 
