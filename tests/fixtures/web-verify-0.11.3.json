@@ -1,0 +1,487 @@
+[
+  {
+    "result": {
+      "status": "pass",
+      "missing": [],
+      "agentCalls": 6,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "browser-sweep",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 0
+        }
+      ],
+      "blocking": [],
+      "warnings": [],
+      "evidence": [
+        {
+          "label": "e2e",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "browser-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "docs",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": {
+        "version": "0.1.0",
+        "pr": 50,
+        "notes": []
+      },
+      "releaseReady": true,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "stagingUrl": "https://app-staging.example.test",
+      "previousTag": "",
+      "migrations": [],
+      "loop": 0,
+      "ciUrl": ""
+    },
+    "logs": ["5 of 5 checks ran; 0 blocking finding(s)"],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: e2e. Run the full Playwright suite against staging: E2E_BASE_URL=https://app-staging.example.test pnpm e2e.\nUse these skills, in order: factory:webapp-testing.\nWhat blocks the release: Any failing test. Evidence: passed/total, and where the report is.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "browser-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: browser-sweep. Open each key page listed in spec/SPEC.md on staging with a Playwright script (under .factory/), capturing console messages, failed requests and each page's LCP.\nUse these skills, in order: factory:webapp-testing.\nWhat blocks the release: A console error, a failed network request, or an LCP over the budget in CONSTRAINTS.md.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "browser-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: observability. Read the code that changed in this first release (the whole tree) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: security-performance. Sweep the whole release diff (the whole tree) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "release",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nYour job: release preparation. Every Verify check passed on staging.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "label": "version bump",
+          "phase": "Release"
+        },
+        "returns": ["version", "pr", "notes"]
+      }
+    ]
+  },
+  {
+    "result": {
+      "status": "pass",
+      "missing": [],
+      "agentCalls": 7,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "browser-sweep",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "migrations",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 0
+        }
+      ],
+      "blocking": [],
+      "warnings": ["sentry: not tested"],
+      "evidence": [
+        {
+          "label": "e2e",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "browser-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "migrations",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "docs",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": {
+        "version": "0.1.0",
+        "pr": 50,
+        "notes": []
+      },
+      "releaseReady": true,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "stagingUrl": "https://app-staging.example.test",
+      "previousTag": "v0.1.0",
+      "migrations": ["apps/api/migrations/2.sql"],
+      "loop": 1,
+      "ciUrl": "https://example.test/ci"
+    },
+    "logs": ["6 of 6 checks ran; 0 blocking finding(s)"],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: e2e. Run the full Playwright suite against staging: E2E_BASE_URL=https://app-staging.example.test pnpm e2e.\nUse these skills, in order: factory:webapp-testing.\nWhat blocks the release: Any failing test. Evidence: passed/total, and where the report is.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "browser-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: browser-sweep. Open each key page listed in spec/SPEC.md on staging with the chrome-devtools MCP tools, and capture console messages, network requests and LCP.\nUse these skills, in order: agent-skills:browser-testing-with-devtools.\nWhat blocks the release: A console error, a failed network request, or an LCP over the budget in CONSTRAINTS.md.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "browser-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: observability. Read the code that changed since v0.1.0 (git diff v0.1.0...origin/develop) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "migrations",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: migrations. Review the migrations changed since v0.1.0: apps/api/migrations/2.sql.\nUse these skills, in order: agent-skills:deprecation-and-migration.\nWhat blocks the release: A migration that isn't expand/contract, so rolling back wouldn't be safe.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "migrations",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: security-performance. Sweep the whole release diff (git diff v0.1.0...origin/develop) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "release",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nYour job: release preparation. Every Verify check passed on staging.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "label": "version bump",
+          "phase": "Release"
+        },
+        "returns": ["version", "pr", "notes"]
+      }
+    ]
+  },
+  {
+    "result": {
+      "status": "fail",
+      "missing": [],
+      "agentCalls": 7,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 1
+        },
+        {
+          "check": "browser-sweep",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "migrations",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 1
+        }
+      ],
+      "blocking": [
+        {
+          "check": "e2e",
+          "title": "Export button throws on an empty screen",
+          "problem": "The E2E test \"exports an empty screen\" fails: the export handler throws.",
+          "fix": "Handle a screen with no components in the export handler.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "web",
+          "verify": "pnpm e2e -g \"exports an empty screen\"",
+          "files": ["apps/web/src/export.ts"]
+        },
+        {
+          "check": "docs",
+          "title": "Export button throws on an empty screen",
+          "problem": "The E2E test \"exports an empty screen\" fails: the export handler throws.",
+          "fix": "Handle a screen with no components in the export handler.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "web",
+          "verify": "pnpm e2e -g \"exports an empty screen\"",
+          "files": ["apps/web/src/export.ts"]
+        }
+      ],
+      "warnings": ["sentry: not tested", "e2e: slow", "docs: slow"],
+      "evidence": [
+        {
+          "label": "browser-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "migrations",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": null,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "stagingUrl": "https://app-staging.example.test",
+      "previousTag": "v0.1.0",
+      "migrations": ["apps/api/migrations/2.sql"],
+      "loop": 1,
+      "ciUrl": "https://example.test/ci"
+    },
+    "logs": [
+      "Couldn't group the findings, so each is filed on its own.",
+      "6 of 6 checks ran; 2 blocking finding(s)"
+    ],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: e2e. Run the full Playwright suite against staging: E2E_BASE_URL=https://app-staging.example.test pnpm e2e.\nUse these skills, in order: factory:webapp-testing.\nWhat blocks the release: Any failing test. Evidence: passed/total, and where the report is.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "browser-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: browser-sweep. Open each key page listed in spec/SPEC.md on staging with the chrome-devtools MCP tools, and capture console messages, network requests and LCP.\nUse these skills, in order: agent-skills:browser-testing-with-devtools.\nWhat blocks the release: A console error, a failed network request, or an LCP over the budget in CONSTRAINTS.md.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "browser-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: observability. Read the code that changed since v0.1.0 (git diff v0.1.0...origin/develop) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "migrations",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: migrations. Review the migrations changed since v0.1.0: apps/api/migrations/2.sql.\nUse these skills, in order: agent-skills:deprecation-and-migration.\nWhat blocks the release: A migration that isn't expand/contract, so rolling back wouldn't be safe.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "migrations",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: security-performance. Sweep the whole release diff (git diff v0.1.0...origin/develop) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md exceeded (bundle size, LCP).",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nStaging: https://app-staging.example.test, running abc1234def (develop HEAD).\nYour findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "group findings",
+        "prompt": "Repo: o/r. Staging runs abc1234def (develop HEAD). Previous release: v0.1.0.\n\nVerify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.\n\n0. [e2e] Export button throws on an empty screen\n   problem: The E2E test \"exports an empty screen\" fails: the export handler throws.\n   fix: Handle a screen with no components in the export handler.\n   files: apps/web/src/export.ts\n1. [docs] Export button throws on an empty screen\n   problem: The E2E test \"exports an empty screen\" fails: the export handler throws.\n   fix: Handle a screen with no components in the export handler.\n   files: apps/web/src/export.ts\n\nRead the release diff (git diff v0.1.0...origin/develop) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.\n\nReturn every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.\n\nThe repo is public: no secrets, personal data or Sentry event text, and write the staging address as $STAGING_URL.",
+        "opts": {
+          "model": "sonnet",
+          "label": "group findings",
+          "phase": "Checks"
+        },
+        "returns": ["groups"]
+      }
+    ]
+  }
+]

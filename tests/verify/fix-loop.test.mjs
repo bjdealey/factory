@@ -119,6 +119,10 @@ describe('found-in-verify issues', () => {
     const single = findingIssue(finding({ check: 'e2e' }), 1, 0);
     assert.equal(single.key, 'verify-l1-e2e-1');
     assert.match(single.body, /Verify's e2e check passes against staging/);
+    const app = findingIssue(finding({ check: 'e2e', area: 'mobile' }), 1, 0, 'mobile');
+    assert.match(app.body, /Verify's e2e check passes in the mobile preview/);
+    assert.doesNotMatch(app.body, /staging/i);
+    assert.ok(app.labels.includes('area:mobile'));
   });
 
   it('count loops from their markers, ignoring an earlier build-out', () => {

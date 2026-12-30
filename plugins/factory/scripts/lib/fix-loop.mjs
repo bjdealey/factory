@@ -15,7 +15,7 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  * @property {string} fix
  * @property {'build' | 'you'} fixBy
  * @property {'low' | 'medium' | 'high'} risk
- * @property {'web' | 'api' | 'shared'} area
+ * @property {'web' | 'api' | 'mobile' | 'shared'} area
  * @property {string} verify
  * @property {string[]} files
  *
@@ -24,6 +24,7 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  * @property {string[]} missing
  * @property {Finding[]} blocking
  * @property {number} loop
+ * @property {string} [platform]
  * @property {{ version: string, pr: number, notes: string[] } | null} release
  * @property {boolean} [releaseReady]
  *
@@ -112,8 +113,9 @@ export function decide(result, loop, maxLoops = MAX_LOOPS) {
  * @param {Finding} finding
  * @param {number} loop
  * @param {number} index
+ * @param {string} [platform]  mobile for an app, which has no staging
  */
-export function findingIssue(finding, loop, index) {
+export function findingIssue(finding, loop, index, platform) {
   // A finding several checks saw (the workflow merged them) names them all: e2e+observability.
   const ids = String(finding.check ?? 'verify').split('+');
   const checks =
@@ -128,7 +130,7 @@ export function findingIssue(finding, loop, index) {
       goal: finding.problem,
       acceptance: [
         finding.fix,
-        `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} against staging`,
+        `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} ${platform === 'mobile' ? 'in the mobile preview' : 'against staging'}`,
       ],
       verify: finding.verify || 'pnpm factory:check',
       likelyFiles: finding.files.slice(0, 5),

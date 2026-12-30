@@ -1,8 +1,9 @@
 // @ts-check
 // T43: workflows/verify.js with stub agents.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { finding, runVerify, STAGING } from './harness.mjs';
+import { finding, runVerify, STAGING, webRuns } from './harness.mjs';
 
 const ALWAYS = ['e2e', 'browser-sweep', 'observability', 'security-performance', 'docs'];
 
@@ -247,8 +248,81 @@ describe('verify.js', () => {
     assert.ok(!skipped.calls.some((c) => c.check === 'release'));
   });
 
+  it('does for a web product exactly what 0.11.3 did', async () => {
+    const before = new URL('../fixtures/web-verify-0.11.3.json', import.meta.url);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(await webRuns())),
+      JSON.parse(readFileSync(before, 'utf8')),
+    );
+  });
+
   it('refuses to start without the repo, plugin, staging URL and SHA', async () => {
     await assert.rejects(runVerify({ stagingUrl: '' }), /needs args/);
     await assert.rejects(runVerify({ sha: undefined }), /needs args/);
+  });
+});
+
+describe('verify.js for a mobile product', () => {
+  const flows = [
+    { platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 },
+    { platform: 'android', name: 'home', ok: false, screens: ['home', 'player'], errors: 2 },
+  ];
+  const preview = { url: 'https://github.com/o/r/actions/runs/7', flows };
+  const app = { platform: 'mobile', preview, stagingUrl: undefined };
+  const six = [
+    'e2e',
+    'screen-sweep',
+    'observability',
+    'migrations',
+    'security-performance',
+    'docs',
+  ];
+
+  it('runs its six checks from the preview, with no word of staging or a browser', async () => {
+    const { result, calls } = await runVerify(
+      { ...app, previousTag: 'v0.1.0', migrations: ['a.sql'] },
+      (call) =>
+        ['e2e', 'docs'].includes(call.check) && call.attempt === 1
+          ? { blocking: [finding({ area: 'mobile' })], warnings: [], evidence: [] }
+          : undefined,
+    );
+    assert.deepEqual(
+      calls.map((c) => c.check),
+      [...six, 'group findings'],
+    );
+    const passed = await runVerify(app);
+    assert.equal(passed.result.status, 'pass');
+    assert.ok(passed.calls.some((c) => c.check === 'release'));
+    for (const { check, prompt } of [...calls, ...passed.calls]) {
+      assert.doesNotMatch(prompt, /staging|playwright|browser|webapp-testing|LCP/i, check);
+      if (!['release', 'group findings'].includes(check))
+        assert.match(prompt, /actions\/runs\/7/, check);
+    }
+    assert.deepEqual([result.platform, result.preview], ['mobile', preview]);
+    assert.ok(!('stagingUrl' in result));
+    assert.equal(result.blocking[0].area, 'mobile');
+  });
+
+  it('gives the two checks that rest on the run what it showed', async () => {
+    const { calls } = await runVerify(app);
+    const prompt = (/** @type {string} */ id) => calls.find((c) => c.check === id)?.prompt ?? '';
+    for (const id of ['e2e', 'screen-sweep']) {
+      assert.match(prompt(id), /^Failed: home on android\.$/m);
+      assert.match(prompt(id), /^Logged an uncaught error: home on android\.$/m);
+      assert.match(prompt(id), /^Screens opened: home, player\.$/m);
+      for (const flow of flows) assert.ok(prompt(id).includes(JSON.stringify(flow)));
+    }
+    assert.match(prompt('e2e'), /blocks the release: A flow that failed/);
+    assert.match(
+      prompt('screen-sweep'),
+      /blocks the release: A key screen in the spec that no flow opened .*uncaught error/,
+    );
+  });
+
+  it('needs a preview with flows, and only a mobile product may leave out staging', async () => {
+    for (const bad of [undefined, {}, { url: 'x' }, { url: 'x', flows: [] }, { flows }])
+      await assert.rejects(runVerify({ ...app, preview: bad }), /needs args .*preview/);
+    await assert.rejects(runVerify({ ...app, platform: undefined }), /stagingUrl/);
+    await assert.rejects(runVerify({ ...app, platform: 'web' }), /stagingUrl/);
   });
 });
