@@ -1,0 +1,694 @@
+﻿2026-12-30T10:58:28.2622390Z Current runner version: '2.338.2'
+2026-12-30T10:58:28.2640930Z ##[group]Runner Image Provisioner
+2026-12-30T10:58:28.2641550Z Hosted Compute Agent
+2026-12-30T10:58:28.2641930Z Version: 20261207.648
+2026-12-30T10:58:28.2642340Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-30T10:58:28.2642810Z Build Date: 2026-12-07T12:11:09Z
+2026-12-30T10:58:28.2643320Z Worker ID: {4fefe87d-7f97-4e9a-ae6b-71ad656ccf17}
+2026-12-30T10:58:28.2643800Z Region: westus
+2026-12-30T10:58:28.2644330Z Cloud: MacCloud
+2026-12-30T10:58:28.2644720Z ##[endgroup]
+2026-12-30T10:58:28.2645890Z ##[group]Operating System
+2026-12-30T10:58:28.2646330Z macOS
+2026-12-30T10:58:28.2646770Z 26.7.3
+2026-12-30T10:58:28.2647300Z 25G342
+2026-12-30T10:58:28.2647710Z ##[endgroup]
+2026-12-30T10:58:28.2648540Z ##[group]Runner Image
+2026-12-30T10:58:28.2649030Z Image: macos-26-arm64
+2026-12-30T10:58:28.2649480Z Version: 20261215.0569.1
+2026-12-30T10:58:28.2650530Z Included Software: https://github.com/actions/runner-images/blob/macos-26-arm64/20261215.0569/images/macos/macos-26-arm64-Readme.md
+2026-12-30T10:58:28.2651740Z Image Release: https://github.com/actions/runner-images/releases/tag/macos-26-arm64%2F20261215.0569
+2026-12-30T10:58:28.2652570Z ##[endgroup]
+2026-12-30T10:58:28.2653610Z ##[group]GITHUB_TOKEN Permissions
+2026-12-30T10:58:28.2655550Z Contents: read
+2026-12-30T10:58:28.2656020Z Metadata: read
+2026-12-30T10:58:28.2656430Z ##[endgroup]
+2026-12-30T10:58:28.2658130Z Secret source: Actions
+2026-12-30T10:58:28.2658830Z Cache mode: write
+2026-12-30T10:58:28.2659450Z Prepare workflow directory
+2026-12-30T10:58:28.3091100Z Prepare all required actions
+2026-12-30T10:58:28.3149770Z Getting action download info
+2026-12-30T10:58:28.7402040Z Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-30T10:58:29.0849770Z Download action repository 'actions/setup-node@v7' (SHA:8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce)
+2026-12-30T10:58:29.5353060Z Download action repository 'actions/setup-java@v6' (SHA:d1374f8ac74474200d16ef8ecee22c7ae7a51880)
+2026-12-30T10:58:30.1995320Z Download action repository 'actions/download-artifact@v8' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2026-12-30T10:58:30.5900820Z Download action repository 'actions/upload-artifact@v7' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-30T10:58:30.7916040Z Complete job name: mobile preview (ios)
+2026-12-30T10:58:30.8627360Z ##[group]Run actions/checkout@v7
+2026-12-30T10:58:30.8628560Z with:
+2026-12-30T10:58:30.8629010Z   repository: acme/player
+2026-12-30T10:58:30.8632060Z   token: ***
+2026-12-30T10:58:30.8632380Z   ssh-strict: true
+2026-12-30T10:58:30.8632720Z   ssh-user: git
+2026-12-30T10:58:30.8633050Z   persist-credentials: true
+2026-12-30T10:58:30.8633400Z   clean: true
+2026-12-30T10:58:30.8633800Z   sparse-checkout-cone-mode: true
+2026-12-30T10:58:30.8634210Z   fetch-depth: 1
+2026-12-30T10:58:30.8634580Z   fetch-tags: false
+2026-12-30T10:58:30.8634980Z   show-progress: true
+2026-12-30T10:58:30.8635320Z   lfs: false
+2026-12-30T10:58:30.8635840Z   submodules: false
+2026-12-30T10:58:30.8636170Z   set-safe-directory: true
+2026-12-30T10:58:30.8636550Z   allow-unsafe-pr-checkout: false
+2026-12-30T10:58:30.8637260Z env:
+2026-12-30T10:58:30.8637690Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:30.8638250Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:30.8638730Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:30.8639130Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:30.8639570Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:30.8640090Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:30.8640660Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:30.8641070Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:30.8641530Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:30.8641950Z ##[endgroup]
+2026-12-30T10:58:31.2457190Z Syncing repository: acme/player
+2026-12-30T10:58:31.2458800Z ##[group]Getting Git version info
+2026-12-30T10:58:31.2460700Z Working directory is '/Users/runner/work/player/player'
+2026-12-30T10:58:31.2461450Z [command]/opt/homebrew/bin/git version
+2026-12-30T10:58:31.2721700Z git version 2.56.1
+2026-12-30T10:58:31.2732940Z ##[endgroup]
+2026-12-30T10:58:31.2738400Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/ca52eeaf-f2db-4d70-9734-047c9853512e/.gitconfig'
+2026-12-30T10:58:31.2745700Z Temporarily overriding HOME='/Users/runner/work/_temp/ca52eeaf-f2db-4d70-9734-047c9853512e' before making global git config changes
+2026-12-30T10:58:31.2746910Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T10:58:31.2748290Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/player/player
+2026-12-30T10:58:31.2865940Z Deleting the contents of '/Users/runner/work/player/player'
+2026-12-30T10:58:31.2869180Z ##[group]Determining repository object format
+2026-12-30T10:58:31.2887680Z ##[endgroup]
+2026-12-30T10:58:31.2888380Z ##[group]Initializing the repository
+2026-12-30T10:58:31.2889130Z [command]/opt/homebrew/bin/git init /Users/runner/work/player/player
+2026-12-30T10:58:31.3102470Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-30T10:58:31.3103350Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-30T10:58:31.3104080Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-30T10:58:31.3105240Z hint: call:
+2026-12-30T10:58:31.3105620Z hint:
+2026-12-30T10:58:31.3106070Z hint: 	git config --global init.defaultBranch <name>
+2026-12-30T10:58:31.3106600Z hint:
+2026-12-30T10:58:31.3107150Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-30T10:58:31.3107860Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-30T10:58:31.3108460Z hint:
+2026-12-30T10:58:31.3108780Z hint: 	git branch -m <name>
+2026-12-30T10:58:31.3109130Z hint:
+2026-12-30T10:58:31.3109580Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-30T10:58:31.3111290Z Initialized empty Git repository in /Users/runner/work/player/player/.git/
+2026-12-30T10:58:31.3122130Z [command]/opt/homebrew/bin/git remote add origin https://github.com/acme/player
+2026-12-30T10:58:31.3201920Z ##[endgroup]
+2026-12-30T10:58:31.3203400Z ##[group]Disabling automatic garbage collection
+2026-12-30T10:58:31.3206190Z [command]/opt/homebrew/bin/git config --local gc.auto 0
+2026-12-30T10:58:31.3340010Z ##[endgroup]
+2026-12-30T10:58:31.3340720Z ##[group]Setting up auth
+2026-12-30T10:58:31.3341190Z Removing SSH command configuration
+2026-12-30T10:58:31.3344730Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T10:58:31.3419900Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T10:58:31.5893050Z Removing HTTP extra header
+2026-12-30T10:58:31.5895110Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T10:58:31.5969490Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T10:58:31.7456160Z Removing includeIf entries pointing to credentials config files
+2026-12-30T10:58:31.7457380Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T10:58:31.7482210Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T10:58:31.8699920Z [command]/opt/homebrew/bin/git config --file /Users/runner/work/_temp/git-credentials-x.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-30T10:58:31.8805440Z [command]/opt/homebrew/bin/git config --local includeIf.gitdir:/Users/runner/work/player/player/.git.path /Users/runner/work/_temp/git-credentials-x.config
+2026-12-30T10:58:31.8912600Z [command]/opt/homebrew/bin/git config --local includeIf.gitdir:/Users/runner/work/player/player/.git/worktrees/*.path /Users/runner/work/_temp/git-credentials-x.config
+2026-12-30T10:58:31.9057750Z [command]/opt/homebrew/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-x.config
+2026-12-30T10:58:31.9195330Z [command]/opt/homebrew/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-x.config
+2026-12-30T10:58:31.9394200Z ##[endgroup]
+2026-12-30T10:58:31.9396450Z ##[group]Fetching the repository
+2026-12-30T10:58:31.9399140Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +6283232e672c49ea511bf6852bcfc96c0accbe97:refs/remotes/pull/102/merge
+2026-12-30T10:58:33.0563320Z From https://github.com/acme/player
+2026-12-30T10:58:33.0564670Z  * [new ref]         6283232e672c49ea511bf6852bcfc96c0accbe97 -> pull/102/merge
+2026-12-30T10:58:33.0567040Z ##[endgroup]
+2026-12-30T10:58:33.0567770Z ##[group]Determining the checkout info
+2026-12-30T10:58:33.0568590Z ##[endgroup]
+2026-12-30T10:58:33.0570390Z [command]/opt/homebrew/bin/git sparse-checkout disable
+2026-12-30T10:58:33.0666700Z [command]/opt/homebrew/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-30T10:58:33.0748510Z ##[group]Checking out the ref
+2026-12-30T10:58:33.0753160Z [command]/opt/homebrew/bin/git checkout --progress --force refs/remotes/pull/102/merge
+2026-12-30T10:58:33.1740080Z HEAD is now at 6283232 Merge 197ad7dd4eb027b7272a4734a13305d6624f11d2 into ead049c93c89d26bfac7b14073413cfb32099553
+2026-12-30T10:58:33.1925430Z ##[endgroup]
+2026-12-30T10:58:33.2038100Z [command]/opt/homebrew/bin/git log -1 --format=%H
+2026-12-30T10:58:33.2039170Z 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:33.2412130Z ##[group]Run actions/setup-node@v7
+2026-12-30T10:58:33.2412920Z with:
+2026-12-30T10:58:33.2413510Z   node-version: 22
+2026-12-30T10:58:33.2414090Z   check-latest: false
+2026-12-30T10:58:33.2414740Z   allow-alpha: false
+2026-12-30T10:58:33.2422420Z   token: ***
+2026-12-30T10:58:33.2423170Z   package-manager-cache: true
+2026-12-30T10:58:33.2423960Z env:
+2026-12-30T10:58:33.2424770Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:33.2425790Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:33.2426500Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:33.2427140Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:33.2427850Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:33.2429000Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:33.2430250Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:33.2431020Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:33.2431990Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:33.2432790Z ##[endgroup]
+2026-12-30T10:58:33.4148060Z Found in cache @ /Users/runner/hostedtoolcache/node/22.24.0/arm64
+2026-12-30T10:58:33.5523950Z ##[group]Environment details
+2026-12-30T10:58:34.1109510Z node: v22.24.0
+2026-12-30T10:58:34.1109790Z npm: 10.9.9
+2026-12-30T10:58:34.1110040Z yarn: 1.22.22
+2026-12-30T10:58:34.1110580Z ##[endgroup]
+2026-12-30T10:58:34.1243400Z ##[group]Run node scripts/render-product.mjs mobile "$RUNNER_TEMP/product"
+2026-12-30T10:58:34.1244010Z [36;1mnode scripts/render-product.mjs mobile "$RUNNER_TEMP/product"[0m
+2026-12-30T10:58:34.1244530Z [36;1mfind . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +[0m
+2026-12-30T10:58:34.1244900Z [36;1mcp -R "$RUNNER_TEMP/product/." .[0m
+2026-12-30T10:58:34.1313700Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-30T10:58:34.1314540Z env:
+2026-12-30T10:58:34.1314790Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:34.1315130Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:34.1315380Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:34.1315620Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:34.1315820Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:34.1316510Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:34.1316880Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:34.1317160Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:34.1317440Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:34.1317640Z ##[endgroup]
+2026-12-30T10:58:34.3148800Z ##[group]Run actions/setup-node@v7
+2026-12-30T10:58:34.3149060Z with:
+2026-12-30T10:58:34.3149220Z   node-version: 22
+2026-12-30T10:58:34.3149410Z   check-latest: false
+2026-12-30T10:58:34.3149590Z   allow-alpha: false
+2026-12-30T10:58:34.3151680Z   token: ***
+2026-12-30T10:58:34.3151890Z   package-manager-cache: true
+2026-12-30T10:58:34.3152080Z env:
+2026-12-30T10:58:34.3152310Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:34.3152620Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:34.3152830Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:34.3153020Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:34.3153230Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:34.3153560Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:34.3153920Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:34.3154160Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:34.3154510Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:34.3154770Z ##[endgroup]
+2026-12-30T10:58:34.4718520Z Found in cache @ /Users/runner/hostedtoolcache/node/22.24.0/arm64
+2026-12-30T10:58:34.5071520Z ##[group]Environment details
+2026-12-30T10:58:34.6786700Z node: v22.24.0
+2026-12-30T10:58:34.6793280Z npm: 10.9.9
+2026-12-30T10:58:34.6793690Z yarn: 1.22.22
+2026-12-30T10:58:34.6794320Z ##[endgroup]
+2026-12-30T10:58:34.6992940Z ##[group]Run actions/setup-java@v6
+2026-12-30T10:58:34.6993200Z with:
+2026-12-30T10:58:34.6993370Z   distribution: temurin
+2026-12-30T10:58:34.6993590Z   java-version: 17
+2026-12-30T10:58:34.6993780Z   java-package: jdk
+2026-12-30T10:58:34.6993980Z   check-latest: false
+2026-12-30T10:58:34.6994190Z   force-download: false
+2026-12-30T10:58:34.6994410Z   set-default: true
+2026-12-30T10:58:34.6994570Z   server-id: github
+2026-12-30T10:58:34.6994740Z   mvn-repositories-include-central: true
+2026-12-30T10:58:34.6995000Z   mvn-repositories-prioritize-central: true
+2026-12-30T10:58:34.6995350Z   overwrite-settings: true
+2026-12-30T10:58:34.6995550Z   cache-read-only: false
+2026-12-30T10:58:34.6995740Z   job-status: success
+2026-12-30T10:58:34.6997860Z   token: ***
+2026-12-30T10:58:34.6998070Z   show-download-progress: false
+2026-12-30T10:58:34.6998300Z   problem-matcher: false
+2026-12-30T10:58:34.6998490Z env:
+2026-12-30T10:58:34.6998750Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:34.6999050Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:34.6999250Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:34.6999500Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:34.6999690Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:34.7000080Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:34.7000440Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:34.7000650Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:34.7000910Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:34.7001130Z ##[endgroup]
+2026-12-30T10:58:34.8216290Z ##[group]Installed distributions
+2026-12-30T10:58:34.8296330Z Trying to resolve the latest version from remote
+2026-12-30T10:58:35.1706030Z Resolved latest version as 17.0.21+100000002
+2026-12-30T10:58:35.1707080Z Trying to download...
+2026-12-30T10:58:35.1710230Z Downloading Java 17.0.21+100000002 (Temurin-Hotspot) from https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_aarch64_mac_hotspot_17.0.21.1_2.tar.gz ...
+2026-12-30T10:58:36.9220830Z Verifying Java package signature...
+2026-12-30T10:58:38.5839510Z Extracting Java archive...
+2026-12-30T10:58:38.5960590Z [command]/usr/bin/tar xz -C /Users/runner/work/_temp/11d6bbd3-69ab-47e2-8253-393656b95452 -f /Users/runner/work/_temp/f360f513-7ac8-4e1a-9038-f97f7a2a9fdc
+2026-12-30T10:58:39.6231150Z Java 17.0.21+100000002 was downloaded
+2026-12-30T10:58:39.6231850Z Setting Java 17.0.21+100000002 as the default
+2026-12-30T10:58:39.6240620Z 
+2026-12-30T10:58:39.6241060Z Java configuration:
+2026-12-30T10:58:39.6241640Z   Distribution: temurin
+2026-12-30T10:58:39.6242370Z   Version: 17.0.21+100000002
+2026-12-30T10:58:39.6263870Z   Path: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:39.6264480Z 
+2026-12-30T10:58:39.6265450Z ##[endgroup]
+2026-12-30T10:58:39.6306480Z Creating settings.xml with server-id: github
+2026-12-30T10:58:39.6307210Z Creating toolchains.xml for JDK version 17 from temurin
+2026-12-30T10:58:39.6309330Z Writing to /Users/runner/.m2/toolchains.xml
+2026-12-30T10:58:39.6313090Z Writing to /Users/runner/.m2/settings.xml
+2026-12-30T10:58:39.6332790Z Configured MAVEN_ARGS to include -ntp to suppress Maven transfer progress logs. Set 'show-download-progress: true' to keep the download progress output.
+2026-12-30T10:58:39.6539460Z ##[group]Run curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+2026-12-30T10:58:39.6541370Z [36;1mcurl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \[0m
+2026-12-30T10:58:39.6542030Z [36;1m  "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"[0m
+2026-12-30T10:58:39.6542760Z [36;1mecho "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -[0m
+2026-12-30T10:58:39.6543350Z [36;1munzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"[0m
+2026-12-30T10:58:39.6543830Z [36;1mecho "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"[0m
+2026-12-30T10:58:39.6594560Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-30T10:58:39.6594970Z env:
+2026-12-30T10:58:39.6595330Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:39.6595810Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:39.6596070Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:39.6596320Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:39.6596700Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:39.6597090Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:39.6597540Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:39.6597930Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:39.6598190Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:39.6598660Z   JAVA_HOME: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:39.6599330Z   JAVA_HOME_17_AARCH64: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:39.6599960Z   MAVEN_ARGS: -ntp
+2026-12-30T10:58:39.6600170Z ##[endgroup]
+2026-12-30T10:58:43.7814320Z /Users/runner/work/_temp/maestro.zip: OK
+2026-12-30T10:58:47.0792820Z ##[group]Run actions/download-artifact@v8
+2026-12-30T10:58:47.0794210Z with:
+2026-12-30T10:58:47.0814640Z   name: app-ios
+2026-12-30T10:58:47.0814960Z   path: /Users/runner/work/_temp/app
+2026-12-30T10:58:47.0815220Z   merge-multiple: false
+2026-12-30T10:58:47.0815430Z   repository: acme/player
+2026-12-30T10:58:47.0815690Z   run-id: 52734154386
+2026-12-30T10:58:47.0816000Z   skip-decompress: false
+2026-12-30T10:58:47.0816240Z   digest-mismatch: error
+2026-12-30T10:58:47.0816560Z env:
+2026-12-30T10:58:47.0816900Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:47.0817340Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:47.0817670Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:47.0818770Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:47.0819060Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:47.0819570Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:47.0820180Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:47.0820530Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:47.0820920Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:47.0821450Z   JAVA_HOME: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:47.0822150Z   JAVA_HOME_17_AARCH64: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:47.0822800Z   MAVEN_ARGS: -ntp
+2026-12-30T10:58:47.0823030Z ##[endgroup]
+2026-12-30T10:58:47.3250590Z Downloading single artifact
+2026-12-30T10:58:47.5530200Z Preparing to download the following artifacts:
+2026-12-30T10:58:47.5531100Z - app-ios (ID: 18234034400, Size: 13266043, Expected Digest: sha256:c97c4eb88eb72e3f9bc4e9671c4b0bf9bcb7cb604c9bb26fe3663f0314ba9cef)
+2026-12-30T10:58:47.9080000Z Redirecting to blob download url: https://productionresultssa1.blob.core.windows.net/actions-results/2fd9ec63-c2de-8742-8975-47ad730f8132/workflow-job-run-dec3e067-b604-5647-bf9e-d14975b19af3/artifacts/a4e32cc31da588a33971e1d20e782a33499038e8a75b11dc102540dd7f749d63.zip
+2026-12-30T10:58:47.9081420Z Starting download of artifact to: /Users/runner/work/_temp/app
+2026-12-30T10:58:48.0838380Z (node:1334) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-30T10:58:48.0840700Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T10:58:48.9867630Z SHA256 digest of downloaded artifact is c97c4eb88eb72e3f9bc4e9671c4b0bf9bcb7cb604c9bb26fe3663f0314ba9cef
+2026-12-30T10:58:48.9969530Z Artifact download completed successfully.
+2026-12-30T10:58:48.9976700Z Total of 1 artifact(s) downloaded
+2026-12-30T10:58:48.9977880Z Download artifact has finished successfully
+2026-12-30T10:58:49.0256350Z ##[group]Run tar -xf "$RUNNER_TEMP/app/app.tar" -C "$RUNNER_TEMP/app"
+2026-12-30T10:58:49.0256930Z [36;1mtar -xf "$RUNNER_TEMP/app/app.tar" -C "$RUNNER_TEMP/app"[0m
+2026-12-30T10:58:49.0259440Z [36;1mphone=$(xcrun simctl list devices available -j | jq -r \[0m
+2026-12-30T10:58:49.0260910Z [36;1m  '[.devices[][] | select(.name | startswith("iPhone"))] | last | .udid')[0m
+2026-12-30T10:58:49.0262060Z [36;1mxcrun simctl bootstatus "$phone" -b[0m
+2026-12-30T10:58:49.0266620Z [36;1mxcrun simctl install "$phone" "$RUNNER_TEMP"/app/*.app[0m
+2026-12-30T10:58:49.0267010Z [36;1mnode scripts/preview-report.mjs ios com.example.player[0m
+2026-12-30T10:58:49.0348550Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-30T10:58:49.0350030Z env:
+2026-12-30T10:58:49.0350590Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T10:58:49.0351140Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T10:58:49.0351530Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T10:58:49.0351930Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T10:58:49.0352260Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T10:58:49.0352720Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T10:58:49.0353260Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T10:58:49.0353660Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T10:58:49.0353980Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T10:58:49.0354440Z   JAVA_HOME: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:49.0355240Z   JAVA_HOME_17_AARCH64: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T10:58:49.0355770Z   MAVEN_ARGS: -ntp
+2026-12-30T10:58:49.0356180Z ##[endgroup]
+2026-12-30T10:58:55.1904410Z Monitoring boot status for iPhone 16e (00000000-0000-0000-0000-000000000000).
+2026-12-30T10:58:55.1924770Z Booting device...
+2026-12-30T10:58:55.1939950Z [2026-12-30 10:58:55 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+2026-12-30T10:58:55.1940600Z 	Booting
+2026-12-30T10:58:55.1940850Z 
+2026-12-30T10:59:01.4346250Z [2026-12-30 10:59:00 +0000] Status=1, isTerminal=NO, Elapsed=00:05.
+2026-12-30T10:59:01.9233740Z 	Waiting on BackBoard
+2026-12-30T10:59:02.0935400Z 
+2026-12-30T10:59:03.0940510Z [2026-12-30 10:59:03 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+2026-12-30T10:59:03.1803600Z 	Waiting on Data Migration
+2026-12-30T10:59:03.3059730Z 		Reason:(null)
+2026-12-30T10:59:03.3914650Z 		Migration Elapsed:00:01 seconds
+2026-12-30T10:59:03.5060910Z 
+2026-12-30T10:59:05.4240190Z [2026-12-30 10:59:05 +0000] Status=2, isTerminal=NO, Elapsed=00:10.
+2026-12-30T10:59:05.5062070Z 	Waiting on Data Migration
+2026-12-30T10:59:05.5064020Z 		Reason:Gathering plugins
+2026-12-30T10:59:05.5874850Z 		Migration Elapsed:00:03 seconds
+2026-12-30T10:59:05.6690150Z 
+2026-12-30T10:59:06.9735610Z [2026-12-30 10:59:06 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+2026-12-30T10:59:07.3004840Z 	Waiting on Data Migration
+2026-12-30T10:59:07.4622470Z 		Reason:Running plugin com.apple.MobileContainerManager.ContainerMigrator (ContainerMigrator.migrator, user-agnostic)
+2026-12-30T10:59:07.5518550Z 		Migration Elapsed:00:04 seconds
+2026-12-30T10:59:07.6350490Z 
+2026-12-30T10:59:07.6351160Z [2026-12-30 10:59:06 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+2026-12-30T10:59:07.6351710Z 	Waiting on Data Migration
+2026-12-30T10:59:07.6352530Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:07.6353310Z 		Migration Elapsed:00:05 seconds
+2026-12-30T10:59:07.6353460Z 
+2026-12-30T10:59:07.6353840Z [2026-12-30 10:59:07 +0000] Status=2, isTerminal=NO, Elapsed=00:12.
+2026-12-30T10:59:07.6354720Z 	Waiting on Data Migration
+2026-12-30T10:59:07.6355770Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:07.6356570Z 		Migration Elapsed:00:06 seconds
+2026-12-30T10:59:07.9639290Z 
+2026-12-30T10:59:08.6167050Z [2026-12-30 10:59:08 +0000] Status=2, isTerminal=NO, Elapsed=00:13.
+2026-12-30T10:59:08.6191910Z 	Waiting on Data Migration
+2026-12-30T10:59:08.6984090Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:08.8617740Z 		Migration Elapsed:00:07 seconds
+2026-12-30T10:59:08.8618650Z 
+2026-12-30T10:59:09.9233530Z [2026-12-30 10:59:09 +0000] Status=2, isTerminal=NO, Elapsed=00:14.
+2026-12-30T10:59:10.0063790Z 	Waiting on Data Migration
+2026-12-30T10:59:10.2532090Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:10.3343440Z 		Migration Elapsed:00:08 seconds
+2026-12-30T10:59:10.6015590Z 
+2026-12-30T10:59:11.0996750Z [2026-12-30 10:59:11 +0000] Status=2, isTerminal=NO, Elapsed=00:15.
+2026-12-30T10:59:11.1815300Z 	Waiting on Data Migration
+2026-12-30T10:59:11.2645790Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:11.5276700Z 		Migration Elapsed:00:09 seconds
+2026-12-30T10:59:11.6085500Z 
+2026-12-30T10:59:12.8484490Z [2026-12-30 10:59:12 +0000] Status=2, isTerminal=NO, Elapsed=00:17.
+2026-12-30T10:59:12.9296690Z 	Waiting on Data Migration
+2026-12-30T10:59:13.0126940Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:13.0127910Z 		Migration Elapsed:00:10 seconds
+2026-12-30T10:59:13.0128130Z 
+2026-12-30T10:59:13.4227610Z [2026-12-30 10:59:13 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+2026-12-30T10:59:13.4229200Z 	Waiting on Data Migration
+2026-12-30T10:59:13.5041800Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:13.7538470Z 		Migration Elapsed:00:11 seconds
+2026-12-30T10:59:13.8365500Z 
+2026-12-30T10:59:13.9186810Z [2026-12-30 10:59:13 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+2026-12-30T10:59:14.0014180Z 	Waiting on Data Migration
+2026-12-30T10:59:14.0843140Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:14.1668520Z 		Migration Elapsed:00:12 seconds
+2026-12-30T10:59:14.2565310Z 
+2026-12-30T10:59:14.6721350Z [2026-12-30 10:59:14 +0000] Status=2, isTerminal=NO, Elapsed=00:19.
+2026-12-30T10:59:14.6721850Z 	Waiting on Data Migration
+2026-12-30T10:59:14.7541540Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:14.8368450Z 		Migration Elapsed:00:13 seconds
+2026-12-30T10:59:14.9196370Z 
+2026-12-30T10:59:15.8171640Z [2026-12-30 10:59:15 +0000] Status=2, isTerminal=NO, Elapsed=00:20.
+2026-12-30T10:59:15.8983550Z 	Waiting on Data Migration
+2026-12-30T10:59:15.9821670Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:16.1484730Z 		Migration Elapsed:00:14 seconds
+2026-12-30T10:59:16.2291730Z 
+2026-12-30T10:59:17.0436390Z [2026-12-30 10:59:16 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+2026-12-30T10:59:17.1245070Z 	Waiting on Data Migration
+2026-12-30T10:59:17.1252530Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:17.2883020Z 		Migration Elapsed:00:15 seconds
+2026-12-30T10:59:17.2884390Z 
+2026-12-30T10:59:17.9428960Z [2026-12-30 10:59:17 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+2026-12-30T10:59:17.9429520Z 	Waiting on Data Migration
+2026-12-30T10:59:18.0258910Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:18.2778420Z 		Migration Elapsed:00:16 seconds
+2026-12-30T10:59:18.3558630Z 
+2026-12-30T10:59:20.6053340Z [2026-12-30 10:59:20 +0000] Status=2, isTerminal=NO, Elapsed=00:25.
+2026-12-30T10:59:20.6054370Z 	Waiting on Data Migration
+2026-12-30T10:59:21.1889000Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:21.1890320Z 		Migration Elapsed:00:17 seconds
+2026-12-30T10:59:21.1896270Z 
+2026-12-30T10:59:21.2694680Z [2026-12-30 10:59:21 +0000] Status=2, isTerminal=NO, Elapsed=00:25.
+2026-12-30T10:59:21.2695320Z 	Waiting on Data Migration
+2026-12-30T10:59:21.4342500Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:21.4346490Z 		Migration Elapsed:00:19 seconds
+2026-12-30T10:59:21.5145220Z 
+2026-12-30T10:59:21.8415130Z [2026-12-30 10:59:21 +0000] Status=2, isTerminal=NO, Elapsed=00:26.
+2026-12-30T10:59:22.0070840Z 	Waiting on Data Migration
+2026-12-30T10:59:22.0877900Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:22.0884690Z 		Migration Elapsed:00:20 seconds
+2026-12-30T10:59:22.1682550Z 
+2026-12-30T10:59:22.9006110Z [2026-12-30 10:59:22 +0000] Status=2, isTerminal=NO, Elapsed=00:27.
+2026-12-30T10:59:22.9834430Z 	Waiting on Data Migration
+2026-12-30T10:59:22.9836280Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:23.0656880Z 		Migration Elapsed:00:21 seconds
+2026-12-30T10:59:23.1466830Z 
+2026-12-30T10:59:24.3701110Z [2026-12-30 10:59:24 +0000] Status=2, isTerminal=NO, Elapsed=00:29.
+2026-12-30T10:59:24.3707730Z 	Waiting on Data Migration
+2026-12-30T10:59:24.4547110Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:24.5339700Z 		Migration Elapsed:00:22 seconds
+2026-12-30T10:59:24.6160880Z 
+2026-12-30T10:59:24.9425000Z [2026-12-30 10:59:24 +0000] Status=2, isTerminal=NO, Elapsed=00:29.
+2026-12-30T10:59:25.0232660Z 	Waiting on Data Migration
+2026-12-30T10:59:25.0233740Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:25.1861070Z 		Migration Elapsed:00:23 seconds
+2026-12-30T10:59:25.1861270Z 
+2026-12-30T10:59:25.6751630Z [2026-12-30 10:59:25 +0000] Status=2, isTerminal=NO, Elapsed=00:30.
+2026-12-30T10:59:25.7572050Z 	Waiting on Data Migration
+2026-12-30T10:59:25.8378780Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:25.8380450Z 		Migration Elapsed:00:24 seconds
+2026-12-30T10:59:25.9205290Z 
+2026-12-30T10:59:26.5725730Z [2026-12-30 10:59:26 +0000] Status=2, isTerminal=NO, Elapsed=00:31.
+2026-12-30T10:59:26.6548400Z 	Waiting on Data Migration
+2026-12-30T10:59:26.7359380Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:26.8182230Z 		Migration Elapsed:00:25 seconds
+2026-12-30T10:59:26.8994660Z 
+2026-12-30T10:59:27.6334740Z [2026-12-30 10:59:27 +0000] Status=2, isTerminal=NO, Elapsed=00:32.
+2026-12-30T10:59:27.6335910Z 	Waiting on Data Migration
+2026-12-30T10:59:27.7147220Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:27.7963800Z 		Migration Elapsed:00:26 seconds
+2026-12-30T10:59:27.8785430Z 
+2026-12-30T10:59:29.1485620Z [2026-12-30 10:59:28 +0000] Status=2, isTerminal=NO, Elapsed=00:33.
+2026-12-30T10:59:29.2111280Z 	Waiting on Data Migration
+2026-12-30T10:59:29.5345850Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:29.5724220Z 		Migration Elapsed:00:27 seconds
+2026-12-30T10:59:29.6093640Z 
+2026-12-30T10:59:29.7183050Z [2026-12-30 10:59:29 +0000] Status=2, isTerminal=NO, Elapsed=00:34.
+2026-12-30T10:59:29.8169370Z 	Waiting on Data Migration
+2026-12-30T10:59:29.8238010Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:29.8806020Z 		Migration Elapsed:00:28 seconds
+2026-12-30T10:59:29.9250490Z 
+2026-12-30T10:59:30.6260080Z [2026-12-30 10:59:30 +0000] Status=2, isTerminal=NO, Elapsed=00:35.
+2026-12-30T10:59:30.7161820Z 	Waiting on Data Migration
+2026-12-30T10:59:30.7163060Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:30.7163750Z 		Migration Elapsed:00:29 seconds
+2026-12-30T10:59:30.7164040Z 
+2026-12-30T10:59:31.5212780Z [2026-12-30 10:59:31 +0000] Status=2, isTerminal=NO, Elapsed=00:36.
+2026-12-30T10:59:31.5401490Z 	Waiting on Data Migration
+2026-12-30T10:59:31.5750210Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:31.6043660Z 		Migration Elapsed:00:30 seconds
+2026-12-30T10:59:31.6524880Z 
+2026-12-30T10:59:33.1625670Z [2026-12-30 10:59:32 +0000] Status=2, isTerminal=NO, Elapsed=00:37.
+2026-12-30T10:59:33.3476480Z 	Waiting on Data Migration
+2026-12-30T10:59:33.4140430Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:33.5205130Z 		Migration Elapsed:00:31 seconds
+2026-12-30T10:59:33.5690080Z 
+2026-12-30T10:59:33.6108080Z [2026-12-30 10:59:33 +0000] Status=2, isTerminal=NO, Elapsed=00:38.
+2026-12-30T10:59:33.6841630Z 	Waiting on Data Migration
+2026-12-30T10:59:33.7994990Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:33.8150590Z 		Migration Elapsed:00:32 seconds
+2026-12-30T10:59:33.8270900Z 
+2026-12-30T10:59:34.5184380Z [2026-12-30 10:59:34 +0000] Status=2, isTerminal=NO, Elapsed=00:39.
+2026-12-30T10:59:34.5316930Z 	Waiting on Data Migration
+2026-12-30T10:59:34.5484070Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:34.5981750Z 		Migration Elapsed:00:33 seconds
+2026-12-30T10:59:34.6118380Z 
+2026-12-30T10:59:35.5243350Z [2026-12-30 10:59:35 +0000] Status=2, isTerminal=NO, Elapsed=00:40.
+2026-12-30T10:59:35.5451340Z 	Waiting on Data Migration
+2026-12-30T10:59:35.5554240Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:35.5661300Z 		Migration Elapsed:00:34 seconds
+2026-12-30T10:59:35.5767600Z 
+2026-12-30T10:59:36.4976010Z [2026-12-30 10:59:36 +0000] Status=2, isTerminal=NO, Elapsed=00:41.
+2026-12-30T10:59:36.5079990Z 	Waiting on Data Migration
+2026-12-30T10:59:36.5215690Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:36.5323670Z 		Migration Elapsed:00:35 seconds
+2026-12-30T10:59:36.5461980Z 
+2026-12-30T10:59:37.4977450Z [2026-12-30 10:59:37 +0000] Status=2, isTerminal=NO, Elapsed=00:42.
+2026-12-30T10:59:37.4978440Z 	Waiting on Data Migration
+2026-12-30T10:59:37.5083170Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:37.5188120Z 		Migration Elapsed:00:36 seconds
+2026-12-30T10:59:37.5289840Z 
+2026-12-30T10:59:38.5909390Z [2026-12-30 10:59:38 +0000] Status=2, isTerminal=NO, Elapsed=00:43.
+2026-12-30T10:59:38.6074180Z 	Waiting on Data Migration
+2026-12-30T10:59:38.6854560Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:38.7679790Z 		Migration Elapsed:00:37 seconds
+2026-12-30T10:59:38.8497060Z 
+2026-12-30T10:59:39.5311040Z [2026-12-30 10:59:39 +0000] Status=2, isTerminal=NO, Elapsed=00:44.
+2026-12-30T10:59:39.5423550Z 	Waiting on Data Migration
+2026-12-30T10:59:39.5552870Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:39.5725080Z 		Migration Elapsed:00:38 seconds
+2026-12-30T10:59:39.6195960Z 
+2026-12-30T10:59:40.6122380Z [2026-12-30 10:59:40 +0000] Status=2, isTerminal=NO, Elapsed=00:45.
+2026-12-30T10:59:40.6917580Z 	Waiting on Data Migration
+2026-12-30T10:59:40.7097650Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:40.7889590Z 		Migration Elapsed:00:39 seconds
+2026-12-30T10:59:41.1816680Z 
+2026-12-30T10:59:41.5042560Z [2026-12-30 10:59:41 +0000] Status=2, isTerminal=NO, Elapsed=00:46.
+2026-12-30T10:59:41.5144510Z 	Waiting on Data Migration
+2026-12-30T10:59:41.5248400Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:41.5250940Z 		Migration Elapsed:00:40 seconds
+2026-12-30T10:59:41.5368180Z 
+2026-12-30T10:59:42.5047610Z [2026-12-30 10:59:42 +0000] Status=2, isTerminal=NO, Elapsed=00:47.
+2026-12-30T10:59:42.5149870Z 	Waiting on Data Migration
+2026-12-30T10:59:42.5251550Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:42.5353420Z 		Migration Elapsed:00:41 seconds
+2026-12-30T10:59:42.5456800Z 
+2026-12-30T10:59:43.4783990Z [2026-12-30 10:59:43 +0000] Status=2, isTerminal=NO, Elapsed=00:48.
+2026-12-30T10:59:43.4883660Z 	Waiting on Data Migration
+2026-12-30T10:59:43.4984980Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:43.5092050Z 		Migration Elapsed:00:42 seconds
+2026-12-30T10:59:43.5194390Z 
+2026-12-30T10:59:44.5075290Z [2026-12-30 10:59:44 +0000] Status=2, isTerminal=NO, Elapsed=00:49.
+2026-12-30T10:59:44.5192170Z 	Waiting on Data Migration
+2026-12-30T10:59:44.5333570Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:44.5439380Z 		Migration Elapsed:00:43 seconds
+2026-12-30T10:59:44.5542250Z 
+2026-12-30T10:59:45.5004980Z [2026-12-30 10:59:45 +0000] Status=2, isTerminal=NO, Elapsed=00:50.
+2026-12-30T10:59:45.5012650Z 	Waiting on Data Migration
+2026-12-30T10:59:45.5014370Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:45.5016580Z 		Migration Elapsed:00:44 seconds
+2026-12-30T10:59:45.5016970Z 
+2026-12-30T10:59:46.4853330Z [2026-12-30 10:59:46 +0000] Status=2, isTerminal=NO, Elapsed=00:51.
+2026-12-30T10:59:46.4954780Z 	Waiting on Data Migration
+2026-12-30T10:59:46.4957620Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:46.5057330Z 		Migration Elapsed:00:45 seconds
+2026-12-30T10:59:46.5158760Z 
+2026-12-30T10:59:47.4867300Z [2026-12-30 10:59:47 +0000] Status=2, isTerminal=NO, Elapsed=00:52.
+2026-12-30T10:59:47.4872210Z 	Waiting on Data Migration
+2026-12-30T10:59:47.4974830Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:47.5079860Z 		Migration Elapsed:00:46 seconds
+2026-12-30T10:59:47.5181680Z 
+2026-12-30T10:59:48.4942860Z [2026-12-30 10:59:48 +0000] Status=2, isTerminal=NO, Elapsed=00:53.
+2026-12-30T10:59:48.4979220Z 	Waiting on Data Migration
+2026-12-30T10:59:48.5048330Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:48.5059260Z 		Migration Elapsed:00:47 seconds
+2026-12-30T10:59:48.5130910Z 
+2026-12-30T10:59:49.4889170Z [2026-12-30 10:59:49 +0000] Status=2, isTerminal=NO, Elapsed=00:54.
+2026-12-30T10:59:49.4990040Z 	Waiting on Data Migration
+2026-12-30T10:59:49.4992140Z 		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+2026-12-30T10:59:49.4994570Z 		Migration Elapsed:00:48 seconds
+2026-12-30T10:59:49.4995640Z 
+2026-12-30T10:59:52.8023000Z [2026-12-30 10:59:52 +0000] Status=2, isTerminal=NO, Elapsed=00:57.
+2026-12-30T10:59:52.8827860Z 	Waiting on Data Migration
+2026-12-30T10:59:52.8829430Z 		Reason:Running plugin com.apple.securityd.KeychainMigrator (KeychainMigrator.migrator, user-agnostic)
+2026-12-30T10:59:52.9629680Z 		Migration Elapsed:00:49 seconds
+2026-12-30T10:59:53.0447550Z 
+2026-12-30T10:59:54.1859580Z [2026-12-30 10:59:54 +0000] Status=2, isTerminal=NO, Elapsed=00:58.
+2026-12-30T10:59:54.1862540Z 	Waiting on Data Migration
+2026-12-30T10:59:54.1864820Z 		Reason:Running plugin com.apple.addressbook.migrator (AddressBookLegacy.migrator)
+2026-12-30T10:59:54.1865300Z 		Migration Elapsed:00:51 seconds
+2026-12-30T10:59:54.2721150Z 
+2026-12-30T10:59:55.0929170Z [2026-12-30 10:59:54 +0000] Status=2, isTerminal=NO, Elapsed=00:59.
+2026-12-30T10:59:55.2229600Z 	Waiting on Data Migration
+2026-12-30T10:59:55.3182900Z 		Reason:Running plugin com.apple.addressbook.migrator (AddressBookLegacy.migrator)
+2026-12-30T10:59:55.4020180Z 		Migration Elapsed:00:52 seconds
+2026-12-30T10:59:55.4886480Z 
+2026-12-30T10:59:56.8709450Z [2026-12-30 10:59:56 +0000] Status=2, isTerminal=NO, Elapsed=01:01.
+2026-12-30T10:59:56.8713320Z 	Waiting on Data Migration
+2026-12-30T10:59:56.9569700Z 		Reason:Running plugin com.apple.WebBookmarks.migrator (WebBookmarks.migrator)
+2026-12-30T10:59:56.9642170Z 		Migration Elapsed:00:53 seconds
+2026-12-30T10:59:56.9642640Z 
+2026-12-30T11:00:00.0880910Z [2026-12-30 11:00:00 +0000] Status=2, isTerminal=NO, Elapsed=01:04.
+2026-12-30T11:00:00.1682470Z 	Waiting on Data Migration
+2026-12-30T11:00:00.2498190Z 		Reason:Running plugin com.apple.dataaccess.migrator (DAAccount.migrator)
+2026-12-30T11:00:00.3307160Z 		Migration Elapsed:00:55 seconds
+2026-12-30T11:00:00.3307570Z 
+2026-12-30T11:00:01.7213020Z [2026-12-30 11:00:01 +0000] Status=4, isTerminal=NO, Elapsed=01:06.
+2026-12-30T11:00:01.8039080Z 	Waiting on System App
+2026-12-30T11:00:01.8868890Z 
+2026-12-30T11:00:02.7034160Z [2026-12-30 11:00:02 +0000] Status=4, isTerminal=NO, Elapsed=01:07.
+2026-12-30T11:00:02.7035040Z 	Waiting on System App
+2026-12-30T11:00:02.7845590Z 
+2026-12-30T11:00:03.5184420Z [2026-12-30 11:00:03 +0000] Status=4, isTerminal=NO, Elapsed=01:08.
+2026-12-30T11:00:03.5997510Z 	Waiting on System App
+2026-12-30T11:00:03.6817450Z 
+2026-12-30T11:00:04.4136660Z [2026-12-30 11:00:04 +0000] Status=4, isTerminal=NO, Elapsed=01:09.
+2026-12-30T11:00:04.4963940Z 	Waiting on System App
+2026-12-30T11:00:04.4964320Z 
+2026-12-30T11:00:05.6470280Z [2026-12-30 11:00:05 +0000] Status=4, isTerminal=NO, Elapsed=01:10.
+2026-12-30T11:00:05.6484980Z 	Waiting on System App
+2026-12-30T11:00:05.7278390Z 
+2026-12-30T11:00:06.2823810Z [2026-12-30 11:00:06 +0000] Status=4, isTerminal=NO, Elapsed=01:10.
+2026-12-30T11:00:06.3811890Z 	Waiting on System App
+2026-12-30T11:00:06.4637280Z 
+2026-12-30T11:00:06.9607350Z [2026-12-30 11:00:06 +0000] Status=4, isTerminal=NO, Elapsed=01:11.
+2026-12-30T11:00:07.0431000Z 	Waiting on System App
+2026-12-30T11:00:07.0431430Z 
+2026-12-30T11:00:07.6954450Z [2026-12-30 11:00:07 +0000] Status=4, isTerminal=NO, Elapsed=01:12.
+2026-12-30T11:00:07.7765520Z 	Waiting on System App
+2026-12-30T11:00:07.7765990Z 
+2026-12-30T11:00:14.3209130Z [2026-12-30 11:00:14 +0000] Status=4294967295, isTerminal=YES, Elapsed=01:19.
+2026-12-30T11:00:14.4004760Z 	Finished
+2026-12-30T11:00:14.4005220Z 
+2026-12-30T11:01:16.8146700Z Flow home
+2026-12-30T11:03:19.5834610Z Running on iPhone 16e - iOS 26.2 - 00000000-0000-0000-0000-000000000000
+2026-12-30T11:03:19.5870910Z  > Flow home
+2026-12-30T11:05:34.3001810Z Launch app "com.example.player" with clear state... COMPLETED
+2026-12-30T11:05:49.4328710Z Assert that id: home is visible... COMPLETED
+2026-12-30T11:05:49.9063930Z Assert that id: home is visible... COMPLETED
+2026-12-30T11:05:50.1989520Z Take screenshot home... COMPLETED
+2026-12-30T11:06:26.7691240Z getpwuid_r did not find a match for uid 501
+2026-12-30T11:06:28.4429480Z getpwuid_r did not find a match for uid 501
+2026-12-30T11:06:29.0522270Z factory:preview {"platform":"ios","sha":"6283232e672c49ea511bf6852bcfc96c0accbe97","flows":[{"platform":"ios","name":"home","ok":true,"screens":["home"],"errors":0}]}
+2026-12-30T11:06:29.1963600Z ##[group]Run actions/upload-artifact@v7
+2026-12-30T11:06:29.1969180Z with:
+2026-12-30T11:06:29.1969640Z   name: preview-ios
+2026-12-30T11:06:29.1969990Z   path: apps/mobile/preview
+2026-12-30T11:06:29.1970260Z   if-no-files-found: ignore
+2026-12-30T11:06:29.2130060Z   compression-level: 6
+2026-12-30T11:06:29.2130810Z   overwrite: false
+2026-12-30T11:06:29.2133490Z   include-hidden-files: false
+2026-12-30T11:06:29.2134480Z   archive: true
+2026-12-30T11:06:29.2134900Z env:
+2026-12-30T11:06:29.2135200Z   EXPO_PUBLIC_FACTORY_SHA: 6283232e672c49ea511bf6852bcfc96c0accbe97
+2026-12-30T11:06:29.2135780Z   EXPO_PUBLIC_ENVIRONMENT: preview
+2026-12-30T11:06:29.2136370Z   EXPO_NO_TELEMETRY: 1
+2026-12-30T11:06:29.2136740Z   SENTRY_DISABLE_AUTO_UPLOAD: true
+2026-12-30T11:06:29.2137100Z   MAESTRO_VERSION: 2.14.0
+2026-12-30T11:06:29.2137580Z   MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+2026-12-30T11:06:29.2138240Z   MAESTRO_CLI_NO_ANALYTICS: 1
+2026-12-30T11:06:29.2139040Z   MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: true
+2026-12-30T11:06:29.2139370Z   MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+2026-12-30T11:06:29.2140120Z   JAVA_HOME: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T11:06:29.2140940Z   JAVA_HOME_17_AARCH64: /Users/runner/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-100000002/aarch64/Contents/Home
+2026-12-30T11:06:29.2142300Z   MAVEN_ARGS: -ntp
+2026-12-30T11:06:29.2142620Z ##[endgroup]
+2026-12-30T11:06:30.6048160Z With the provided path, there will be 7 files uploaded
+2026-12-30T11:06:30.6050930Z Artifact name is valid!
+2026-12-30T11:06:30.6051830Z Root directory input is valid!
+2026-12-30T11:06:30.8930440Z Uploading artifact: preview-ios.zip
+2026-12-30T11:06:30.8968160Z Beginning upload of artifact content to blob storage
+2026-12-30T11:06:32.4682980Z Uploaded bytes 5302628
+2026-12-30T11:06:32.5166230Z Finished uploading artifact content to blob storage!
+2026-12-30T11:06:32.5269690Z SHA256 digest of uploaded artifact is a25ab9fd4cb9ad399ab71c3812ec1ff3042a19ffb704052da6c96dbd6fe8d947
+2026-12-30T11:06:32.5395130Z Finalizing artifact upload
+2026-12-30T11:06:32.9816630Z Artifact preview-ios successfully finalized. Artifact ID 18233504347
+2026-12-30T11:06:32.9818740Z Artifact preview-ios has been successfully uploaded! Final size is 5302628 bytes. Artifact ID is 18233504347
+2026-12-30T11:06:33.0066490Z Artifact download URL: https://github.com/acme/player/actions/runs/52734154386/artifacts/18233504347
+2026-12-30T11:06:33.1188330Z Post job cleanup.
+2026-12-30T11:06:33.3386490Z Post job cleanup.
+2026-12-30T11:06:33.5386430Z Post job cleanup.
+2026-12-30T11:06:33.7117900Z Post job cleanup.
+2026-12-30T11:06:33.8534170Z [command]/opt/homebrew/bin/git version
+2026-12-30T11:06:33.8863690Z git version 2.56.1
+2026-12-30T11:06:33.8913720Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/691ace06-39f0-403d-9a3a-032122522f0a/.gitconfig'
+2026-12-30T11:06:33.8925830Z Temporarily overriding HOME='/Users/runner/work/_temp/691ace06-39f0-403d-9a3a-032122522f0a' before making global git config changes
+2026-12-30T11:06:33.8951770Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T11:06:33.8957580Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/player/player
+2026-12-30T11:06:33.9213920Z Removing SSH command configuration
+2026-12-30T11:06:33.9225210Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T11:06:33.9350840Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T11:06:34.0853460Z Removing HTTP extra header
+2026-12-30T11:06:34.0860710Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T11:06:34.1142930Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T11:06:34.2745080Z Removing includeIf entries pointing to credentials config files
+2026-12-30T11:06:34.2847970Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T11:06:34.2962910Z includeif.gitdir:/Users/runner/work/player/player/.git.path
+2026-12-30T11:06:34.3078800Z includeif.gitdir:/Users/runner/work/player/player/.git/worktrees/*.path
+2026-12-30T11:06:34.3180600Z includeif.gitdir:/github/workspace/.git.path
+2026-12-30T11:06:34.3282070Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-30T11:06:34.3610150Z [command]/opt/homebrew/bin/git config --local --get-all includeif.gitdir:/Users/runner/work/player/player/.git.path
+2026-12-30T11:06:34.3761600Z /Users/runner/work/_temp/git-credentials-x.config
+2026-12-30T11:06:34.4404770Z [command]/opt/homebrew/bin/git config --local --unset includeif.gitdir:/Users/runner/work/player/player/.git.path \/Users\/runner\/work\/_temp\/git\-credentials\-50427da5\-0fe0\-4b68\-820c\-573c956075a9\.config
+2026-12-30T11:06:34.4636370Z [command]/opt/homebrew/bin/git config --local --get-all includeif.gitdir:/Users/runner/work/player/player/.git/worktrees/*.path
+2026-12-30T11:06:34.4646590Z /Users/runner/work/_temp/git-credentials-x.config
+2026-12-30T11:06:34.4649600Z [command]/opt/homebrew/bin/git config --local --unset includeif.gitdir:/Users/runner/work/player/player/.git/worktrees/*.path \/Users\/runner\/work\/_temp\/git\-credentials\-50427da5\-0fe0\-4b68\-820c\-573c956075a9\.config
+2026-12-30T11:06:34.4651140Z [command]/opt/homebrew/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-30T11:06:34.4652830Z /github/runner_temp/git-credentials-x.config
+2026-12-30T11:06:34.4654340Z [command]/opt/homebrew/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-50427da5\-0fe0\-4b68\-820c\-573c956075a9\.config
+2026-12-30T11:06:34.4662860Z [command]/opt/homebrew/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-30T11:06:34.4663720Z /github/runner_temp/git-credentials-x.config
+2026-12-30T11:06:34.4706080Z [command]/opt/homebrew/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-50427da5\-0fe0\-4b68\-820c\-573c956075a9\.config
+2026-12-30T11:06:34.4753000Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T11:06:34.6402930Z Removing credentials config '/Users/runner/work/_temp/git-credentials-x.config'
+2026-12-30T11:06:34.6583160Z Cleaning up orphan processes
+2026-12-30T11:06:41.0579700Z Terminate orphan process: pid (6387) (DTServiceHub)
+2026-12-30T11:06:41.8638770Z Terminate orphan process: pid (4436) (adb)
