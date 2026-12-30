@@ -91,9 +91,12 @@ describe("a web product, against 0.11.3's", () => {
     const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])]
       .filter((f) => before[f] !== now[f])
       .sort();
-    assert.deepEqual(changed, ['.gitignore']);
+    assert.deepEqual(changed, ['.gitignore', 'labels.json']);
     const ignored = String(plan.get('.gitignore')).split('\n');
     assert.ok(ignored.includes('!.factory/product.json'));
+    const labels = JSON.parse(String(plan.get('labels.json')));
+    const added = labels.filter((/** @type {{ name: string }} */ l) => l.name === 'area:mobile');
+    assert.equal(added.length, 1);
   });
 });
 

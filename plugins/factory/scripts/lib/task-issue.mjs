@@ -26,7 +26,7 @@ const MARKER =
  * @property {string[]} dependsOn
  * @property {'low' | 'medium' | 'high'} risk
  * @property {string} riskReason
- * @property {('web' | 'api' | 'shared')[]} areas
+ * @property {('web' | 'api' | 'mobile' | 'shared')[]} areas
  */
 
 /**

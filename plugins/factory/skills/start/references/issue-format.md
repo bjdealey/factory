@@ -40,7 +40,7 @@ described in `schemas/task-issue.md`.
 - **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
   an anchor.
 - **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.
-- **areas:** `web`, `api` and/or `shared`, from the likely files' folders.
+- **areas:** `web`, `api`, `mobile` and/or `shared`, from the likely files' folders.
 
 ## Order
 
