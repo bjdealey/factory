@@ -60,6 +60,15 @@ describe('checkPlan', () => {
       'pnpm test -- src/a.test.ts',
       'pnpm exec vitest run apps/web/src/a.test.ts',
       'pnpm --filter ./apps/mobile exec jest src/a.test.ts',
+      'pnpm --filter ./apps/mobile exec jest',
+      'pnpm --filter ./apps/mobile test -- --passWithNoTests=false src/a.test.ts',
+      'pnpm test -- --passWithNoTests=false src/a.test.ts',
+      'pnpm -C apps/mobile test a.test.ts',
+      'cd apps/mobile && pnpm test',
+      'pnpm -s test src/a.test.ts',
+      'npm test -- src/a.test.ts',
+      'pnpm exec vitest run --passWithNoTests=false a && pnpm --filter ./apps/mobile test b',
+      'pnpm exec vitest run --passWithNoTests=false -t zzz src',
     ]) {
       const result = check(verify);
       assert.ok(!result.ok, verify);
@@ -71,6 +80,10 @@ describe('checkPlan', () => {
     for (const verify of [
       'pnpm test',
       'pnpm test && pnpm build',
+      'pnpm test\npnpm build',
+      'pnpm test 2>&1',
+      'pnpm test -- --coverage',
+      'pnpm exec vitest run',
       'pnpm e2e -- export.spec.ts',
       'pnpm factory:check',
       'pnpm exec vitest run --passWithNoTests=false apps/web/src/a.test.ts',

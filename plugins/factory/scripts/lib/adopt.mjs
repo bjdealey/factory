@@ -21,7 +21,7 @@ import { originRepo } from './gh-rest.mjs';
 import { GUARD_DIR } from './hooks.mjs';
 import { pluginVersion } from './plugin.mjs';
 import { pnpmInstall } from './pnpm.mjs';
-import { FACTORY_FILES, FACTORY_FOLDERS, PRODUCT_FILE, platformProblem } from './product.mjs';
+import { PRODUCT_FILE, factoryPlaces, platformProblem } from './product.mjs';
 import { TEMPLATES_DIR, planRender } from './templates.mjs';
 
 export const ADOPT_BRANCH = 'factory/adopt';
@@ -388,11 +388,10 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
       'rename them on main, then try again',
     );
 
-  if (existing.length && !tree.has('CLAUDE.md'))
-    files.set(
-      'CLAUDE.md',
-      `${template('CLAUDE.md').trimEnd()}\n\n${ownersCode(renamed.includes('test'))}`,
-    );
+  const places = factoryPlaces(platforms.includes('mobile'));
+  const owners = ownersCode(places.folders, existing.length > 0, renamed.includes('test'));
+  if (owners && !tree.has('CLAUDE.md'))
+    files.set('CLAUDE.md', `${template('CLAUDE.md').trimEnd()}\n\n${owners}`);
 
   const jekyll = keptOffSite(repo, files);
   if (jekyll.kind === 'added')
@@ -448,24 +447,29 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
       `.gitattributes would give the factory's files other line endings, another encoding or a filter such as Git LFS: ${some(endings)}`,
       'limit that line to your own folders on main, then try again',
     );
-  // The owner's code is whatever is outside the factory's places. That comes first: the last match wins, and what
-  // the other lines skip inside those places stays skipped.
-  const places = existing.length
-    ? `# Only the factory's own places are checked\n/*\n${[...FACTORY_FOLDERS.map((f) => `${f}/`), ...FACTORY_FILES].map((f) => `!/${f}\n`).join('')}\n`
+  // The owner's code is whatever is outside the factory's places. This comes after the owner's lines, so that none
+  // of them brings it back, and before the template's, so that what those skip stays skipped.
+  const only = existing.length
+    ? [
+        "# Only the factory's own places are checked",
+        ...['/*', ...places.folders.map((f) => `!/${f}/`), ...places.files.map((f) => `!/${f}`)],
+        ...MIXED.flatMap((f) => [`/${f}/**`, `!/${f}/**/`]),
+        ...ownIn(files, MIXED).map((f) => `!/${f}`),
+      ].join('\n') + '\n\n'
     : '';
   const own = alone.length
     ? `# From before the factory\n${alone.map((p) => `/${escapeIgnore(p)}\n`).join('')}`
     : '';
   if (tree.has('.prettierignore')) {
     const lines = template('.prettierignore') + own;
-    files.set('.prettierignore', places + joined(read('.prettierignore'), lines));
-    merged['.prettierignore'] = added(places + lines);
-  } else files.set('.prettierignore', places + template('.prettierignore') + own);
+    files.set('.prettierignore', joined(read('.prettierignore'), only + lines));
+    merged['.prettierignore'] = added(only + lines);
+  } else files.set('.prettierignore', only + template('.prettierignore') + own);
 
   // An .editorconfig of the owner's says nothing about the factory's files once these are set.
   const style = { ...JSON.parse(template('.prettierrc.json')), useTabs: false, tabWidth: 2 };
   files.set('.prettierrc.json', `${JSON.stringify({ ...style, endOfLine: 'lf' }, null, 2)}\n`);
-  leaveAlone({ files, alone, existing, paths });
+  leaveAlone({ files, alone, existing, paths, places });
   files.set(PRODUCT_FILE, `${JSON.stringify({ ...settings, existing }, null, 2)}\n`);
   /** @type {Live[]} */
   const live = [
@@ -911,16 +915,33 @@ export function existingPaths(paths, files) {
   return [...new Set(own)].sort();
 }
 
-/** What a session must know about the owner's code, for CLAUDE.md. @param {boolean} tests whether they had `npm test` */
-const ownersCode = (tests) => `## The code from before the factory
+/**
+ * What a session must know about the owner's code, for CLAUDE.md, or ''.
+ * @param {string[]} folders the factory's @param {boolean} code whether they had any
+ * @param {boolean} tests whether they had `npm test`
+ */
+function ownersCode(folders, code, tests) {
+  const script =
+    "- `npm test` runs the factory's tests now. `npm run original:test` runs the owner's, as `npm test` did before.\n";
+  if (!code) return tests ? `## From before the factory\n\n${script}` : '';
+  const names = folders.filter((f) => !MIXED.includes(f)).map((f) => `\`${f}/\``);
+  return `## The code from before the factory
 
 This repo had code of its own when the factory was added. It's the owner's, and it isn't part of the product above.
 
-- It's whatever is outside the factory's folders (${FACTORY_FOLDERS.filter((f) => !f.startsWith('.')).join(', ')}) and settings files, and what
-  \`existing\` in \`.factory/product.json\` lists inside them.
+- It's whatever is outside the factory's folders (${names.join(', ')}) and
+  its settings files at the root, in \`.github/\` and in \`.claude/\`, and what \`existing\` in \`.factory/product.json\`
+  lists inside those folders.
 - Never move, rewrite or delete it, and never put the product's code beside it: \`pnpm factory:check\`, \`ci\` and the
   release skip everything there.
-${tests ? "- `npm test` runs the factory's tests now. `npm run original:test` runs the owner's, as `npm test` did before.\n" : ''}`;
+${tests ? script : ''}`;
+}
+
+/** Folders that hold the factory's files and the owner's, so that each of the factory's is named. */
+const MIXED = ['.github', '.claude'];
+/** @param {Map<string, unknown>} files the factory's @param {string[]} folders */
+const ownIn = (files, folders) =>
+  [...files.keys()].filter((f) => folders.includes(f.split('/')[0])).sort();
 
 /** @param {string} path */
 const escapeIgnore = (path) => path.replace(/[?[\]]/g, '\\$&');
@@ -930,9 +951,9 @@ const escapeFilter = (path) => path.replace(/[?+[\]!]/g, '\\$&');
 /**
  * Has what the factory runs leave the owner's files alone: a change to them alone starts no release,
  * and their settings aren't type-checked. (ESLint reads the list from the settings itself.)
- * @param {{ files: Map<string, Buffer | string>, alone: string[], existing: string[], paths: string[] }} input
+ * @param {{ files: Map<string, Buffer | string>, alone: string[], existing: string[], paths: string[], places: ReturnType<typeof factoryPlaces> }} input
  */
-function leaveAlone({ files, alone, existing, paths }) {
+function leaveAlone({ files, alone, existing, paths, places }) {
   if (!alone.length) return;
   const file = '.github/workflows/release.yml';
   const text = files.get(file);
@@ -945,10 +966,11 @@ function leaveAlone({ files, alone, existing, paths }) {
     // With code of the owner's, new files of theirs mustn't start a release either. GitHub takes no exception
     // from paths-ignore, so this says what does start one. The last match wins.
     const starts = [
-      ...FACTORY_FOLDERS.map((folder) => `${folder}/**`),
-      ...FACTORY_FILES.filter((name) => !MERGED.includes(name) || name === 'package.json'),
+      ...places.folders.filter((f) => !MIXED.includes(f)).map((folder) => `${folder}/**`),
+      ...ownIn(files, MIXED),
+      ...places.files.filter((name) => !MERGED.includes(name) || name === 'package.json'),
     ].filter((item) => !skipped.includes(item));
-    const inside = skipped.filter((item) => FACTORY_FOLDERS.includes(item.split('/')[0]));
+    const inside = skipped.filter((item) => places.folders.includes(item.split('/')[0]));
     const [key, items] = existing.length
       ? ['paths', [...starts, ...inside.filter((i) => !IDLE.includes(i)).map((i) => `!${i}`)]]
       : ['paths-ignore', skipped];
@@ -958,10 +980,13 @@ function leaveAlone({ files, alone, existing, paths }) {
       String(text).replace(line[0], () => [`${line[1]}${key}:`, ...list].join('\n')),
     );
   }
-  const configs = paths.filter((p) => /^[^/]+\.config\.ts$/.test(p));
-  if (configs.length) {
+  if (existing.length && files.has('tsconfig.json')) {
     const tsconfig = JSON.parse(String(files.get('tsconfig.json')));
-    tsconfig.exclude = [...(tsconfig.exclude ?? []), ...configs];
+    // The factory's own settings files, and none that the owner has or adds.
+    const configs = places.files.filter((f) => f.endsWith('.config.ts') && !paths.includes(f));
+    tsconfig.include = tsconfig.include.flatMap((/** @type {string} */ item) =>
+      item === '*.config.ts' ? configs : [item],
+    );
     files.set('tsconfig.json', `${JSON.stringify(tsconfig, null, 2)}\n`);
   }
 }

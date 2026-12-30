@@ -132,12 +132,12 @@ export function sectionItems(body, heading) {
 }
 
 /**
- * The files of an adopted repo that a release changes: its own, and those it shares with the factory.
+ * The files of an adopted repo that an app's release changes: the owner's own, and those it shares with the factory.
  * @param {string[]} files
  * @param {string[]} existing
  */
 export const existingFiles = (files, existing) =>
-  files.filter((file) => SHARED.includes(file) || isOwners(file, existing));
+  files.filter((file) => SHARED.includes(file) || isOwners(file, existing, true));
 
 /**
  * What each store still needs from the owner, as far as it can be told from here.
@@ -191,14 +191,14 @@ function mobileText(d, mobile) {
       ? []
       : changed.length
         ? [
-            `- ⚠ It changes ${count(changed.length, 'file')} that ${changed.length === 1 ? 'was' : 'were'} here before the factory or that you share with it. ${published}`,
+            `- ⚠ It changes ${count(changed.length, 'file')} of your own, or that you share with the factory. ${published}`,
             '',
             ...folded(
               'Those files',
               changed.map((f) => `\`${f}\``),
             ),
           ]
-        : ['- It changes none of the files that were here before the factory.'],
+        : ['- It changes none of your own files.'],
     wrong: [
       `- If a build or an upload fails, nothing is published, and an issue says what each store has. ${d.previousTag ? `Testers keep ${d.previousTag}.` : 'Testers have no earlier version.'}`,
       "- A store can't take a build back. To stop a bad one (you do this):",

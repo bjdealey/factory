@@ -61,7 +61,7 @@ const code = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``
  * @param {string[]} builds  the packages that run an install script
  * @param {import('./adopt.mjs').Pages | null} source  how GitHub builds the site
  */
-export function adoptionBody({ added, merged, renamed, live, jekyll }, builds, source) {
+export function adoptionBody({ added, merged, existing, renamed, live, jekyll }, builds, source) {
   const { from, branch, folder } = source ?? { from: 'branch', branch: 'main', folder: '' };
   const guess =
     from === 'unknown' && jekyll.kind !== 'workflow'
@@ -80,6 +80,9 @@ export function adoptionBody({ added, merged, renamed, live, jekyll }, builds, s
     'all-served': `It has a \`.nojekyll\`, so GitHub serves every file in ${folder ? code(folder) : 'the repo'}, and will serve the new ones there too. There are no secrets in them.`,
     none: '',
   }[jekyll.kind];
+  const later = existing.length
+    ? ' The same goes for files you add beside it later: the factory checks only its own folders, such as `apps/`, `packages/` and `scripts/`, and its own files.'
+    : '';
   const ownTests = renamed.includes('test')
     ? " **`npm test` now runs the factory's tests, and `npm run original:test` runs yours**, so correct any README that says otherwise."
     : '';
@@ -125,7 +128,7 @@ ${bullets([
 
 ## What is different afterwards
 
-- **Your existing code isn't checked by the factory**, and your existing tests aren't part of \`ci\`. Run them yourself, or keep the workflow that does. The same goes for files you add beside it later: the factory checks only its own folders, such as \`apps/\`, \`packages/\` and \`scripts/\`.${ownTests}
+- **Your existing code isn't checked by the factory**, and your existing tests aren't part of \`ci\`. Run them yourself, or keep the workflow that does.${later}${ownTests}
 - Once \`main\` is protected, which is a setup step of yours, every change to it needs a PR with a green \`ci\`, also a change to your existing files.
 
 ## Next

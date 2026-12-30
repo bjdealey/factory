@@ -301,6 +301,13 @@ describe('build-plan assess', () => {
   it("names what isn't protected, and in a cloud session how to put it right in a browser", () => {
     const wrong = ['ruleset factory-main — missing', 'secret scanning and push protection — off'];
     const steps = browserSteps(wrong, 'o/r');
+    assert.match(steps, /Here only factory-main is needed/);
+    const changed = browserSteps(['ruleset factory-develop — enforcement is disabled'], 'o/r');
+    assert.match(
+      changed,
+      /\(1\) On .*o\/r\/settings\/rules, delete factory-develop:.*\(2\) Import/,
+    );
+    assert.match(changed, /Here only factory-develop is needed/);
     assert.match(steps, /\(1\) Import the two rulesets\..*github\.com\/o\/r\/settings\/rules/);
     assert.match(steps, /\(2\) On https:\/\/github\.com\/o\/r\/settings\/security_analysis/);
     assert.doesNotMatch(steps, /\{\{|environments|protect-repo\.mjs/);

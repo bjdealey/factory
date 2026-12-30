@@ -68,8 +68,8 @@ planning:
   the owner's setup and the plugin change those. An issue that adds or changes a key screen also adds or changes its
   flow in `apps/mobile/.maestro/`.
 - When `.factory/product.json` has `existing`, those are the owner's files from before the factory. Never plan to remove
-  or rewrite them: Build may not delete their tests, so removing them is the owner's own PR. Plan new code beside
-  them, copying what it needs, and say under "Assumptions" which of them it replaces.
+  or rewrite them: Build may not delete their tests, so removing them is the owner's own PR. Plan new code in
+  the factory's folders (`apps/`, `packages/`, `scripts/`), never beside theirs, which no check covers. It copies what it needs, and say under "Assumptions" which of them it replaces.
 
 ## Output
 

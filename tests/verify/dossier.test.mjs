@@ -260,14 +260,14 @@ describe('renderDossier for an app', () => {
     const text = app({ existing: ['js/', 'index.html', 'sw.js'] }, { changedFiles });
     assert.match(
       text,
-      /⚠ It changes 4 files that were here before .*to whatever site `main` serves/,
+      /⚠ It changes 4 files of your own, or that you share .*to whatever site `main` serves/,
     );
     assert.ok(text.includes('\n- `js/app.js`\n- `js2/x.js`\n- `index.html`\n- `package.json`\n'));
     assert.match(
       app({ existing: [] }, { changedFiles: ['apps/mobile/src/a.ts'] }),
-      /changes none of the files that were here before/,
+      /changes none of your own files/,
     );
-    assert.doesNotMatch(app({}, { changedFiles }), /here before/);
+    assert.doesNotMatch(app({}, { changedFiles }), /your own/);
   });
 });
 
@@ -439,7 +439,7 @@ describe('dossier.mjs', () => {
       /^\*\*Merging this PR is Gate 2\.\*\* It sends v\S+ to testers on Google Play\./,
     );
     assert.ok(good.json.body.includes(`- Preview: [the run that ran the app](${url})`));
-    assert.match(good.json.body, /It changes 1 file that was here before[^]*- `index\.html`/);
+    assert.match(good.json.body, /It changes 1 file of your own[^]*- `index\.html`/);
     const without = from(settings);
     assert.equal(without.status, 1);
     assert.match(without.json.problems[0], /has no mobile settings/);

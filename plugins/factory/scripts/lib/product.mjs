@@ -29,30 +29,36 @@ export const PRODUCT_FILE = '.factory/product.json';
 const STORES = ['ios', 'android'];
 /**
  * Where the factory's files are. In an adopted repo with code of its own, everything else is the owner's, also
- * what they add later: the factory's checks skip it, and it starts no release. eslint.config.mjs has
- * the same list, but in an app without what only a site has.
+ * what they add later: the factory's checks skip it, and it starts no release. An app has no use for what only a
+ * site has, so that's the owner's too. Each template's eslint.config.mjs has the same folders.
+ * @param {boolean} mobile
  */
-export const FACTORY_FOLDERS = [
-  ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],
-  ...['.github', '.claude', '.factory', '.railway'],
-];
-/** The files at the root that are the factory's, or that it shares with the owner. */
-export const FACTORY_FILES = [
-  ...['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'CHANGELOG.md', 'CLAUDE.md'],
-  ...['CONSTRAINTS.md', '_config.yml', '.mcp.json', '.gitattributes', '.gitignore'],
-  ...['.prettierignore', '.prettierrc.json', 'eslint.config.mjs', 'labels.json', 'tsconfig.json'],
-  ...['tsconfig.base.json', 'vitest.config.ts', 'playwright.config.ts', 'sentry.config.json'],
-];
+export const factoryPlaces = (mobile) => ({
+  folders: [
+    ...['apps', 'packages', 'scripts', ...(mobile ? [] : ['e2e']), 'spec', 'docs', 'tasks'],
+    ...['.github', '.claude', '.factory', ...(mobile ? [] : ['.railway'])],
+  ],
+  // At the root, with those that it shares with the owner.
+  files: [
+    ...['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'CHANGELOG.md', 'CLAUDE.md'],
+    ...['CONSTRAINTS.md', '_config.yml', '.mcp.json', '.gitattributes', '.gitignore'],
+    ...['.prettierignore', '.prettierrc.json', 'eslint.config.mjs', 'labels.json', 'tsconfig.json'],
+    ...['tsconfig.base.json', 'vitest.config.ts', 'sentry.config.json'],
+    ...(mobile ? [] : ['playwright.config.ts']),
+  ],
+});
 
 /**
  * Whether a file of an adopted repo is the owner's: listed in the settings, or outside the factory's places.
- * @param {string} file @param {string[]} existing
+ * @param {string} file @param {string[]} existing @param {boolean} mobile
  */
-export const isOwners = (file, existing) =>
-  existing.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)) ||
-  (existing.length > 0 &&
-    !FACTORY_FILES.includes(file) &&
-    !(file.includes('/') && FACTORY_FOLDERS.includes(file.split('/')[0])));
+export function isOwners(file, existing, mobile) {
+  if (existing.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path)))
+    return true;
+  const { folders, files } = factoryPlaces(mobile);
+  const inside = file.includes('/') && folders.includes(file.split('/')[0]);
+  return existing.length > 0 && !files.includes(file) && !inside;
+}
 /** What both stores take: no capitals, hyphens or underscores. */
 const APP_ID = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/;
 

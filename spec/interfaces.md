@@ -134,7 +134,7 @@ them by merging. Later changes come as a PR that the owner merges, since `merge-
 
 `existing` is there only for an adopted repo: paths from the root, a folder (with `/`) only when the factory adds nothing inside it.
 `eslint.config.mjs` reads it, and the same paths are in `.prettierignore` and `release.yml`. From 0.12.1, when the list isn't empty, whatever is outside the
-factory's own folders and root files (`FACTORY_FOLDERS` and `FACTORY_FILES` in `lib/product.mjs`) is the owner's too, so what they add later is left alone:
+factory's own folders and root files (`factoryPlaces` in `lib/product.mjs`) is the owner's too, and in `.github/` and `.claude/` whatever the factory didn't add, so what they add later is left alone:
 `release.yml` then has `paths`, with what does start a release, instead of `paths-ignore`.
 An existing README and licence aren't in the list, since they aren't code, but Prettier and `release.yml` skip them too.
 
@@ -158,8 +158,7 @@ ignore through `.git/info/exclude`. `merged` names each merged file and what was
 
 - `package.json`: the factory's fields and scripts win, a displaced script becomes `original:<name>`, and dependencies are joined. A dependency
   that both name with different versions is a problem.
-- `.gitignore`, `.prettierignore`: the factory's lines come after the existing ones. In `.prettierignore`, those that name the factory's own places come first,
-  so that they bring back nothing that another line skips.
+- `.gitignore`, `.prettierignore`: the factory's lines come after the existing ones.
 - `.gitattributes`: the factory's line comes **before** the existing ones, because there the last match wins.
 
 `live` lists what may serve the repo: GitHub Pages, and each existing workflow. With Pages on, and no `.nojekyll` or `_config.yml`, it adds a

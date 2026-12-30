@@ -102,7 +102,7 @@ describe('adopt-repo', () => {
     assert.match(text('.gitattributes'), /\n\*\.svg binary\n$/);
     assert.match(
       text('.prettierignore'),
-      /\n\/\*\n!\/apps\/\n[\s\S]*\nsounds\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/,
+      /^sounds\n[\s\S]*\n\/\*\n!\/apps\/\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/,
     );
     const pkg = JSON.parse(text('package.json'));
     assert.equal(pkg.scripts.start, 'python3 serve.py');
@@ -163,7 +163,7 @@ describe('adopt-repo', () => {
   it("tells later sessions which code is the owner's, and which command runs its tests", () => {
     const text = readFileSync(join(clone, 'CLAUDE.md'), 'utf8');
     assert.match(text, /## The code from before the factory/);
-    assert.match(text, /outside the factory's folders \(apps, packages, scripts,/);
+    assert.match(text, /outside the factory's folders \(`apps\/`, `packages\/`,/);
     assert.match(text, /`npm run original:test` runs the owner's/);
   });
 
@@ -226,6 +226,8 @@ describe('adopt-repo', () => {
       for (const file of ['pnpm-lock.yaml', '.factory/product.json', '.factory/operate/TRIAGE.md'])
         assert.ok((await getFileInfo(join(clone, file), { ignorePath })).ignored, file);
       for (const file of [
+        ...['.github/dependabot.yml', '.github/workflows/mine2.yml', '.claude/commands/x.md'],
+        ...['e2e/site.js', 'playwright.config.ts', 'tailwind.config.ts'],
         'src/deep/new.js',
         'new.mjs',
         'photo 1 copy.js',
@@ -240,7 +242,7 @@ describe('adopt-repo', () => {
       }
       for (const file of [
         ...['scripts/new.mjs', 'apps/mobile/src/new.ts', 'apps/mobile/new.js'],
-        ...['packages/shared/src/new.js', 'eslint.config.mjs'],
+        ...['packages/shared/src/new.js', 'eslint.config.mjs', '.github/workflows/ci.yml'],
       ]) {
         assert.ok(!skipped(file), `release.yml: ${file}`);
         const { ignored } = await getFileInfo(join(clone, file), { ignorePath });

@@ -515,6 +515,20 @@ export function browserSteps(wrong, repo) {
   ])
     .filter(([pattern]) => wrong.some((line) => pattern.test(line)))
     .map(([, id]) => setup.find((step) => step.id === id)?.browser ?? '');
+  const again = wrong
+    .filter((line) => line.startsWith('ruleset ') && !line.endsWith(' missing'))
+    .map((line) => line.split(' ')[1]);
+  const missing = wrong
+    .filter((line) => line.startsWith('ruleset ') && line.endsWith(' missing'))
+    .map((line) => line.split(' ')[1]);
+  const which = [...again, ...missing];
+  if (again.length)
+    steps.unshift(
+      `On https://github.com/{{repo}}/settings/rules, delete ${again.join(' and ')}: it isn't as it should be, and the next step makes it again.`,
+    );
+  if (which.length === 1)
+    steps[again.length ? 1 : 0] +=
+      ` Here only ${which[0]} is needed: leave the other one as it is.`;
   return `These are the user's to do, in a browser, since Claude doesn't change branch protection. ${steps.map((step, i) => `(${i + 1}) ${step}`).join(' ')}`
     .replaceAll('{{repo}}', repo)
     .trim();

@@ -8,8 +8,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  FACTORY_FILES,
-  FACTORY_FOLDERS,
+  factoryPlaces,
   ProductError,
   isOwners,
   mobileSettings,
@@ -129,12 +128,19 @@ describe("the factory's places in an adopted repo", () => {
   const templates = fileURLToPath(new URL('../../plugins/factory/templates/', import.meta.url));
 
   it('has every folder and file that the templates put at the root', () => {
-    for (const template of ['common', 'web', 'mobile', 'operate'])
-      for (const entry of readdirSync(join(templates, template), { withFileTypes: true })) {
+    for (const mobile of [false, true]) {
+      const places = factoryPlaces(mobile);
+      const sources = [mobile ? 'mobile' : 'web', 'common', 'operate'].map((name) =>
+        join(templates, name),
+      );
+      const omit = mobile ? readFileSync(join(templates, 'mobile', '_omit'), 'utf8') : '';
+      const gone = omit.split('\n').map((line) => line.replace(/\/$/, ''));
+      for (const entry of sources.flatMap((dir) => readdirSync(dir, { withFileTypes: true }))) {
         const name = entry.name.replace(/^_gitignore$/, '.gitignore').replace(/\.tmpl$/, '');
-        if (name === 'README.md' || name === '_omit') continue;
-        assert.ok((entry.isDirectory() ? FACTORY_FOLDERS : FACTORY_FILES).includes(name), name);
+        if (['README.md', '_omit', ...gone].includes(name)) continue;
+        assert.ok((entry.isDirectory() ? places.folders : places.files).includes(name), name);
       }
+    }
   });
 
   it("is the list that eslint.config.mjs has, and says what is the owner's", () => {
@@ -142,16 +148,16 @@ describe("the factory's places in an adopted repo", () => {
       const text = readFileSync(join(templates, template, 'eslint.config.mjs'), 'utf8');
       const list = /const checked = \[(.*?)\];/s.exec(text)?.[1] ?? '';
       const names = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-      const configs = ['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts'];
-      const web = template === 'common' ? [] : ['.railway', 'playwright.config.ts'];
-      const all = [...FACTORY_FOLDERS, ...configs].filter((name) => !web.includes(name));
-      assert.deepEqual(names, all);
+      const { folders, files } = factoryPlaces(template === 'mobile');
+      const configs = files.filter((name) => /^(?!sentry).*\.config\.m?[jt]s$/.test(name));
+      assert.deepEqual(names.sort(), [...folders, ...configs].sort());
     }
     const existing = ['index.html', 'scripts/mine.js'];
-    for (const file of ['index.html', 'scripts/mine.js', 'model8.js', 'lib/a.js'])
-      assert.ok(isOwners(file, existing), file);
+    for (const file of ['index.html', 'scripts/mine.js', 'model8.js', 'lib/a.js', 'e2e/site.js'])
+      assert.ok(isOwners(file, existing, true), file);
+    assert.ok(!isOwners('e2e/site.js', existing, false), 'a site has end-to-end tests');
     for (const file of ['apps/mobile/a.ts', 'scripts/x.mjs', 'package.json'])
-      assert.ok(!isOwners(file, existing), file);
-    assert.ok(!isOwners('model8.js', []), 'a repo with only a README');
+      assert.ok(!isOwners(file, existing, true), file);
+    assert.ok(!isOwners('model8.js', [], true), 'a repo with only a README');
   });
 });

@@ -11,7 +11,7 @@ const settings = new URL('.factory/product.json', import.meta.url);
 const existing =
   (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];
 const checked = [
-  ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],
+  ...['apps', 'packages', 'scripts', 'spec', 'docs', 'tasks'],
   ...['.github', '.claude', '.factory'],
   ...['eslint.config.mjs', 'vitest.config.ts'],
 ];
