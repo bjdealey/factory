@@ -8,7 +8,7 @@ safe to run again.
 | --- | --- |
 | 1 Interview | `spec/INTENT.md` is on `factory/spec`, or `./<name>.intent.md` exists next to the repo folder |
 | 3 Repo | `.factory/ledger.json` exists and `spec/INTENT.md` is on `factory/spec` |
-| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ or ⏳ (protection included) |
+| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` reports every required step ✅ or ⏳ (protection included). In a cloud session it can't run: step 3 says what to do instead, and this row counts as done |
 | 4 Spec | `spec/SPEC.md` is committed |
 | 5 Constraints | `git diff --name-only main...factory/spec` lists `CONSTRAINTS.md` |
 | 6 Interfaces | `spec/interfaces.md` is committed |
@@ -16,7 +16,7 @@ safe to run again.
 | 8 Doubt review | `.factory/doubt.json` exists |
 | 9 Plan | `.factory/plan.json` passes `create-issues.mjs --check` |
 | 10 Budget and issues | `tasks/plan.md` names issue numbers (`#12`), not keys |
-| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `gh pr view factory/spec` finds an open PR |
+| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/bin/gh.mjs" pr view factory/spec --json state` finds an open PR |
 | 12 Gate 1 | the ledger's stage is `gate1`: start the wait |
 
 The interview can't be resumed half-way: if there's no intent file, ask from the beginning,

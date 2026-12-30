@@ -5,8 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, it } from 'node:test';
+import { after, afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cloud, recorded, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
+
+after(removeClouds);
 
 const WAIT = fileURLToPath(new URL('../../plugins/factory/bin/wait-pr.mjs', import.meta.url));
 const STUB = fileURLToPath(new URL('gh-stub.mjs', import.meta.url));
@@ -94,6 +97,65 @@ describe('wait-pr.mjs', () => {
       [['comment', 'c2', 'tester', 'Please drop the export feature from V1.']],
     );
     assert.equal(r.out.since, '2026-12-16T13:00:00Z');
+  });
+
+  it("--unanswered: reports what came after Claude's last reply, or everything", () => {
+    const first = comment('c1', 'Drop the export.', '2026-12-16T11:00:00Z');
+    const none = wait([pr('OPEN', { comments: [first] })], ['--unanswered']);
+    assert.deepEqual(
+      none.out.comments.map((/** @type {any} */ c) => c.id),
+      ['c1'],
+    );
+
+    const marker = '<!-- factory:reply -->';
+    const reply = comment('r1', `Done. ${marker}`, '2026-12-16T12:00:00Z');
+    const next = comment('c2', 'And the import.', '2026-12-16T13:00:00Z');
+    // Someone without write access can't hide it behind a reply of their own.
+    const fake = comment('x1', marker, '2026-12-16T14:00:00Z', 'NONE');
+    const some = wait([pr('OPEN', { comments: [first, reply, next, fake] })], ['--unanswered']);
+    assert.deepEqual(
+      some.out.comments.map((/** @type {any} */ c) => c.id),
+      ['c2'],
+    );
+
+    const both = wait([pr('OPEN')], ['--unanswered', '--since', '2026-12-16T12:00:00Z']);
+    assert.equal(both.status, 2);
+  });
+
+  it('in a cloud session, reports a collaborator and only counts an outsider', () => {
+    const at = '2026-12-16T13:00:00Z';
+    const who = (/** @type {string} */ login, /** @type {string} */ association) => ({
+      ...{ user: { login }, author_association: association },
+    });
+    const said = (/** @type {number} */ id, /** @type {object} */ by) => ({
+      ...{ id, node_id: `n${id}`, body: `note ${id}`, created_at: at, updated_at: at, ...by },
+      html_url: `https://github.com/octo/todo-app/pull/62#${id}`,
+    });
+    const review = (/** @type {number} */ id, /** @type {object} */ by) => ({
+      ...{ ...said(id, by), state: 'CHANGES_REQUESTED', submitted_at: at },
+    });
+    const outsider = who('stranger', 'NONE');
+    const run = (/** @type {object[]} */ comments, /** @type {object[]} */ reviews) => {
+      const { env } = cloud({
+        '/pulls/62': { ...recorded['/pulls/62'], state: 'open', merged: false, merged_at: null },
+        '/issues/62/comments': comments,
+        '/pulls/62/reviews': reviews,
+      });
+      const args = ['62', '--repo', 'octo/todo-app', '--since', '2026-12-16T12:00:00Z'];
+      const more = ['--poll', '--interval', '0', '--timeout', '0'];
+      const out = spawnSync(process.execPath, [WAIT, ...args, ...more], { env, encoding: 'utf8' });
+      return { status: out.status, ...JSON.parse(out.stdout) };
+    };
+    const quiet = run([said(1, outsider)], [review(2, outsider)]);
+    assert.deepEqual([quiet.status, quiet.event, quiet.comments], [8, 'timeout', []]);
+    assert.equal(quiet.ignored, 2);
+
+    const heard = run([said(1, outsider), said(3, who('friend', 'COLLABORATOR'))], []);
+    assert.deepEqual([heard.status, heard.event, heard.ignored], [0, 'comment', 1]);
+    assert.deepEqual(
+      heard.comments.map((/** @type {any} */ c) => c.author),
+      ['friend'],
+    );
   });
 
   it('open → closed: wakes on the close', () => {

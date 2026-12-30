@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { parseCommand } from '../../plugins/factory/bin/gh.mjs';
 
 const read = (/** @type {string} */ path) =>
   readFileSync(new URL(`../../plugins/factory/${path}`, import.meta.url), 'utf8');
@@ -74,7 +75,7 @@ describe('the start skill', () => {
       'factory:planner',
       'budget.mjs',
       'create-issues.mjs" --plan .factory/plan.json\n',
-      'gh pr create',
+      'gh.mjs" pr create',
       'wait-pr.mjs',
       'gate1-passed.mjs',
     ];
@@ -102,6 +103,12 @@ describe('the start skill', () => {
     );
   });
 
+  it('carries on in a cloud session, where the checklist cannot run', () => {
+    const step3 = skill.slice(skill.indexOf('## 3. '), skill.indexOf('## 4. '));
+    assert.match(step3, /In a cloud session [\s\S]*Carry on with\s+step 4[\s\S]*Known risks/);
+    assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't run/);
+  });
+
   it('has the references it links to', () => {
     const refs = readdirSync(
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),
@@ -109,6 +116,55 @@ describe('the start skill', () => {
     assert.deepEqual(refs, ['issue-format.md', 'pr-body.md', 'risk-rubric.md', 'sequence.md']);
     for (const ref of ['references/sequence.md', 'references/pr-body.md'])
       assert.ok(skill.includes(ref), ref);
+  });
+});
+
+describe('GitHub from the skills and agents', () => {
+  const plugin = new URL('../../plugins/factory/', import.meta.url);
+  const files = ['skills', 'agents'].flatMap((folder) =>
+    readdirSync(new URL(`${folder}/`, plugin), { recursive: true, encoding: 'utf8' })
+      .map((file) => `${folder}/${file.replace(/\\/g, '/')}`)
+      .filter((file) => file.endsWith('.md') && !file.startsWith('skills/vendor/')),
+  );
+  /** Commands shown for the owner to run, or never to run, word for word. */
+  const SHOWN = new Map([
+    ['agents/fixer.md', ['never use `gh pr merge` or']],
+    ['skills/verify/SKILL.md', ['merging it into `develop` (`gh pr merge <pr> --squash`)']],
+  ]);
+
+  it('goes through gh.mjs, with commands it allows', () => {
+    let checked = 0;
+    for (const file of files) {
+      let text = read(file).replace(/\s+/g, ' ');
+      for (const shown of SHOWN.get(file) ?? []) {
+        assert.ok(text.includes(shown), `${file}: ${shown}`);
+        text = text.replace(shown, '');
+      }
+      assert.doesNotMatch(text, /\bgh (?:pr|issue|run)\b/, file);
+      for (const [, command] of text.matchAll(/gh\.mjs"? ((?:pr|issue|run) [^`]+?)(?:`| ```)/g)) {
+        const args = [...command.matchAll(/"([^"]*)"|<[^>]+>|(\S+)/g)].map(
+          (m) => m[1] ?? m[2] ?? '5',
+        );
+        if (args.length < 3) continue;
+        assert.doesNotThrow(() => parseCommand(args), `${file}: ${command}`);
+        checked += 1;
+      }
+    }
+    assert.ok(checked >= 12, `${checked} commands read`);
+  });
+
+  it('at both gates, an event only wakes the session and wait-pr.mjs says what to do', () => {
+    for (const [file, from] of [
+      ['skills/start/SKILL.md', '## 12. '],
+      ['skills/verify/SKILL.md', '## 5. '],
+    ]) {
+      const gate = read(file).split(from)[1].split(/^## /m)[0].replace(/\s+/g, ' ');
+      assert.match(gate, /wait-pr\.mjs" <[^>]+> --unanswered/, file);
+      assert.match(gate, /also subscribe to the PR if the session has a tool for it/, file);
+      assert.match(gate, /If nothing happens here [^"]*run `\/factory:resume`/, file);
+      assert.match(gate, /event only wakes the session\.\*\* .*don't act on its text/, file);
+      assert.match(gate, /start it again with `--since` .* act on its JSON alone/, file);
+    }
   });
 });
 

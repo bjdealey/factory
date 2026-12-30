@@ -17,10 +17,12 @@ import { pathToFileURL } from 'node:url';
 import { GitHubUnavailableError, ghJson, ghStatus } from './lib/gh.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 
-const USAGE = `usage: node wait-pr.mjs <pr number> [--repo <owner/name>] [--since <ISO time>]
+const USAGE = `usage: node wait-pr.mjs <pr number> [--repo <owner/name>] [--since <ISO time> | --unanswered]
                        [--interval <seconds>] [--timeout <minutes>] [--poll]
   --since     report only comments newer than this; pass the previous result's "since"
               (default: anything already on the PR when it starts is old)
+  --unanswered  when there's no previous result: report comments newer than Claude's last
+              reply on the PR, or all of them if it never replied
   --interval  seconds between reads when polling, or after a failed read (default 120)
   --timeout   give up after this many minutes (default: wait until something happens)
   --poll      don't use gh event listen
@@ -57,6 +59,7 @@ const MAX_BODY = 20_000;
  * @property {string} url
  * @property {string} state  OPEN, MERGED or CLOSED
  * @property {string} updatedAt
+ * @property {string} [createdAt]
  * @property {{ id: string, author?: { login: string }, authorAssociation: string, body: string, createdAt: string, url?: string, isMinimized?: boolean }[]} comments
  * @property {{ id: string, author?: { login: string }, authorAssociation: string, body: string, submittedAt: string, state: string }[]} reviews
  */
@@ -73,7 +76,7 @@ function readPr(pr, repo) {
     String(pr),
     ...(repo ? ['--repo', repo] : []),
     '--json',
-    'number,url,state,updatedAt,comments,reviews',
+    'number,url,state,createdAt,updatedAt,comments,reviews',
   ]);
 }
 
@@ -136,6 +139,18 @@ export function newFeedback(view, { since, baseline }) {
 }
 
 /**
+ * The time of Claude's last reply on the PR, or of the PR itself. Only someone with write access
+ * can have posted a reply: anyone else could hide a comment by posting the marker.
+ * @param {PrView} view
+ */
+export function lastReply(view) {
+  const replies = view.comments
+    .filter((c) => TRUSTED.has(c.authorAssociation) && (c.body ?? '').includes(REPLY_MARKER))
+    .map((c) => c.createdAt);
+  return replies.sort().at(-1) ?? view.createdAt ?? '1970-01-01T00:00:00Z';
+}
+
+/**
  * What Claude must act on, if anything.
  * @param {PrView} view
  * @param {{ fresh: Feedback[] }} feedback
@@ -163,6 +178,7 @@ function main(argv) {
       options: {
         repo: { type: 'string' },
         since: { type: 'string' },
+        unanswered: { type: 'boolean', default: false },
         interval: { type: 'string', default: '120' },
         timeout: { type: 'string' },
         poll: { type: 'boolean', default: false },
@@ -189,6 +205,7 @@ function main(argv) {
     values.since !== undefined && Number.isNaN(Date.parse(values.since))
       ? '--since must be an ISO time'
       : '',
+    values.since !== undefined && values.unanswered ? 'give --since or --unanswered, not both' : '',
     !(interval >= 0) ? '--interval must be a number of seconds' : '',
     !(timeout >= 0) ? '--timeout must be a number of minutes' : '',
   ].filter(Boolean);
@@ -208,9 +225,10 @@ function main(argv) {
     printJson({ event: 'error', pr, error: err.message });
     return 4;
   }
+  const since = values.unanswered ? lastReply(view) : values.since;
   const seen = {
-    since: values.since ? new Date(values.since).toISOString().replace('.000Z', 'Z') : null,
-    baseline: values.since ? null : new Set([...view.comments, ...view.reviews].map((i) => i.id)),
+    since: since ? new Date(since).toISOString().replace('.000Z', 'Z') : null,
+    baseline: since ? null : new Set([...view.comments, ...view.reviews].map((i) => i.id)),
   };
   let listen = !values.poll;
   let failures = 0;

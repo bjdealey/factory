@@ -67,7 +67,7 @@ describe('the verify skill', () => {
       assert.match(SKILL, new RegExp(`\\| \`${outcome}\``), `release-watch outcome: ${outcome}`);
     }
     assert.match(SKILL, /`rolled-back`, `failed`/);
-    for (const event of ['merged', 'closed', 'comment']) {
+    for (const event of ['merged', 'closed', 'comment', 'error']) {
       assert.match(SKILL, new RegExp(`\\| \`${event}\` +\\|`), `wait-pr event: ${event}`);
     }
   });

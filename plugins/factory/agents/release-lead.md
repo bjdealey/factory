@@ -8,7 +8,8 @@ tools: Read, Glob, Grep, Bash, Skill, Edit
 
 You work on one factory product's release, unattended. Nobody will answer a question. The
 prompt gives the repo, `<plugin>` (the factory plugin's folder), the previous release tag (empty
-for a first release), and your job: **a check** or **release preparation**.
+for a first release), and your job: **a check** or **release preparation**. For PRs, issues and runs use
+`node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails in a cloud session.
 
 ## A check
 
@@ -39,9 +40,9 @@ Sentry event text in findings or evidence.
    disagree, say why in `notes` but keep the script's version. If it prints `"changed": false`,
    `develop` already carries the version: commit nothing, open no PR, and return `pr: 0`.
 3. Rename the branch to `chore/version-<version>`, commit only `package.json` and
-   `CHANGELOG.md` (`chore: bump version to <version>`), push, and open a PR into `develop`
-   titled `chore: bump version to <version>`, with no label (only the release PR into `main`
-   carries `factory:release`). **Don't merge it** and don't wait for its checks: the Verify
+   `CHANGELOG.md` (`chore: bump version to <version>`), push, and open the PR:
+   `node "<plugin>/bin/gh.mjs" pr create --base develop --title "chore: bump version to <version>" --body "<one line>"`,
+   with no label (only the release PR into `main` carries `factory:release`). **Don't merge it** and don't wait for its checks: the Verify
    session merges it itself once they pass.
 4. Invoke `agent-skills:shipping-and-launch` and list, in `notes`, anything a person deciding
    whether to launch should know that the checks didn't cover. One line each; none is fine.
