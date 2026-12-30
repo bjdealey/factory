@@ -398,9 +398,11 @@ describe('build-plan assess', () => {
       });
       assert.deepEqual([budget.used, budget.usedIsExact, budget.limit], [50, false, 50]);
       assert.match(check.detail, /100 approved, about 50 used/);
+      assert.equal(budget.unended, undefined);
       // Alone, it's charged for what it finished.
       const alone = plan({ approved: 100, runs: runs.slice(0, 1) }, null, { issues, prs });
       assert.equal(alone.budget.used, 24);
+      assert.deepEqual(alone.budget.unended, { id: 'build-1', startedAt: runs[0].startedAt });
     });
 
     it('stops when the cheapest issue it could start costs more than what is left', () => {
@@ -426,8 +428,13 @@ describe('build-plan assess', () => {
       const runs = [recorded(1, [2], 100)];
       const given = plan({ approved: 100, runs }, 30);
       assert.deepEqual([given.ok, given.args.maxAgentCalls, given.budget.used], [true, 30, 100]);
-      const unusable = plan({ error: 'two comments record Build run build-1' }, 30);
-      assert.equal(unusable.ok, true);
+      const unusable = plan({ error: 'its issues must be a list' }, 30);
+      assert.deepEqual([unusable.ok, unusable.budget.used], [true, null]);
+      // Without the runs' record no run can start, whatever the owner allows.
+      const unread = { error: 'two comments record Build run build-1', runsUnread: true };
+      const { ok, check, budget } = plan(unread, 30);
+      assert.deepEqual([ok, check.detail, check.fix], [false, unread.error, 'Put that right.']);
+      assert.deepEqual([budget.used, budget.usedIsExact], [null, false]);
     });
 
     it('keeps 160 a run without an approved number, and says if the plan needs more', () => {

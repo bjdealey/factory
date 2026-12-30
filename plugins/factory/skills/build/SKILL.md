@@ -62,14 +62,16 @@ It records the run on the spec PR, so what Build spends survives a lost session,
 id. If it fails, no run started: tell the user its message and that `/factory:resume` tries again, and
 stop. Never launch the workflow without a run id. Then call the **Workflow** tool with `name: "factory:build-workflow"` and
 `args` set to step 1's `args` object with `runId` added. Pass it as a JSON **object**, never as
-a string. Tell the user in three lines:
+a string. Tell the user in a few lines:
 
 - how many issues in how many waves, and that `/workflows` shows progress;
 - from `budget`: that Build expects to use about `expected` agent calls and may use at most `limit`
   (of `approved`, with `used` spent before; "about" when `usedIsExact` is false; when `approved` is
-  `null`, that the spec PR approved no number, so it's 160 a run);
+  `null`, that the spec PR approved no number, so it's 160 a run; with an `error`, that instead);
 - whether that should finish (`enough`). If not, that what's left is reported, with the command that
-  allows more.
+  allows more;
+- only if `budget.unended` is there: that run never recorded an end, so it was cut off, or it's still
+  going in another session, which should then be stopped, because the two would spend side by side.
 
  Then end your turn: the workflow runs in the background
 and you're woken when it finishes. Don't poll it.

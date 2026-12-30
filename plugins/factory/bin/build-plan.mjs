@@ -54,9 +54,9 @@ const WORKTREE_NAME = 40;
  * @property {Probe} skills
  * @property {GhIssue[]} issues every factory:task issue
  * @property {GhPr[]} prs PRs into develop
- * @property {{ approved: number | null, runs: import('./lib/build-runs.mjs').RecordedRun[], error?: string }} [spending]
+ * @property {{ approved: number | null, runs: import('./lib/build-runs.mjs').RecordedRun[], error?: string, runsUnread?: boolean }} [spending]
  *   the agent calls the spec PR approved, and this cycle's Build runs. `error` when either is
- *   there but can't be used
+ *   there but can't be used; `runsUnread` when it's the runs, without which no run can start
  *
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
  */
@@ -223,21 +223,21 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
   // The first wave: nothing later can start without it.
   const first = buildable.filter((i) => plan.waves[0]?.includes(i.number)).map(leastCalls);
   const least = first.length ? Math.min(...first) : 0;
-  const error = facts.spending?.error;
+  const { error, runsUnread = false } = facts.spending ?? {};
   const { approved, used, usedIsExact, expected, limit } = budget;
   const about = usedIsExact ? '' : 'about ';
   const more = `run /factory:build --max-agent-calls ${Math.max(expected, least)}`;
   check(
     'budget',
-    maxAgentCalls !== null || (!error && limit >= least),
-    error ??
+    !runsUnread && (maxAgentCalls !== null || (!error && limit >= least)),
+    (maxAgentCalls === null || runsUnread ? error : undefined) ??
       (maxAgentCalls !== null
         ? `you gave this run at most ${limit} agent calls`
         : approved === null
           ? `at most ${limit} agent calls a run, as the spec PR approved no number`
           : `Build may use ${limit} more agent calls: ${approved} approved, ${about}${used} used${limit >= least ? '' : `. The cheapest issue it could start needs at least ${least}`}`),
     error
-      ? `Put that right. Or, to allow one run without it, ${more} yourself.`
+      ? `Put that right${runsUnread ? '' : `. Or, to allow one run without it, ${more} yourself`}.`
       : `To allow more for one run, ${more} yourself: Claude never raises it.`,
   );
 
@@ -288,7 +288,7 @@ function budgetFor(facts, { given, left, done, prsByIssue }) {
   const { perIssue } = ESTIMATES;
   const estimate = (/** @type {string} */ risk) =>
     perIssue[/** @type {keyof typeof perIssue} */ (risk)];
-  const { approved = null, runs = [] } = facts.spending ?? {};
+  const { approved = null, runs = [], error } = facts.spending ?? {};
   const known = new Map(
     facts.issues.map((issue) => {
       const opened = (prsByIssue.get(issue.number) ?? [])
@@ -305,7 +305,18 @@ function budgetFor(facts, { given, left, done, prsByIssue }) {
   const expected = Math.ceil(left.reduce((sum, i) => sum + estimate(i.risk), 0) * 1.5);
   const rest = approved === null ? ESTIMATES.maxAgentCalls : Math.max(0, approved - used);
   const limit = given ?? rest;
-  return { approved, used, usedIsExact: exact, expected, limit, enough: limit >= expected };
+  const last = runs.at(-1);
+  return {
+    approved,
+    used: error ? null : used,
+    usedIsExact: exact && !error,
+    expected,
+    limit,
+    enough: limit >= expected,
+    // Cut off, or still going in another session: GitHub can't tell.
+    ...(last?.used === null ? { unended: { id: last.id, startedAt: last.startedAt } } : {}),
+    ...(error ? { error } : {}),
+  };
 }
 
 /**
@@ -314,11 +325,18 @@ function budgetFor(facts, { given, left, done, prsByIssue }) {
  * @returns {Required<Facts>['spending']}
  */
 function readSpending(repo, pr) {
+  let runs;
   try {
-    return { approved: readApproval(pr, repo)?.buildBudget ?? null, runs: readRuns(repo, pr) };
+    runs = readRuns(repo, pr);
   } catch (err) {
-    if (!(err instanceof ApprovalError) && !(err instanceof UsageError)) throw err;
-    return { approved: null, runs: [], error: err.message };
+    if (!(err instanceof UsageError)) throw err;
+    return { approved: null, runs: [], error: err.message, runsUnread: true };
+  }
+  try {
+    return { approved: readApproval(pr, repo)?.buildBudget ?? null, runs };
+  } catch (err) {
+    if (!(err instanceof ApprovalError)) throw err;
+    return { approved: null, runs, error: err.message };
   }
 }
 

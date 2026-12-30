@@ -692,13 +692,17 @@ const input = args && typeof args === 'object' ? args : {};
 if (
   typeof input.repo !== 'string' ||
   typeof input.plugin !== 'string' ||
-  !Array.isArray(input.issues)
+  !Array.isArray(input.issues) ||
+  // The owner approved a number, so there's no default for it.
+  positive(input.maxAgentCalls, 0) === 0
 ) {
-  throw new Error('factory:build needs args {repo, plugin, issues}: start it with /factory:build');
+  throw new Error(
+    'factory:build needs args {repo, plugin, issues, maxAgentCalls}: start it with /factory:build',
+  );
 }
 const repo = input.repo;
 const plugin = input.plugin.replace(/[\\/]+$/, '');
-const maxAgentCalls = positive(input.maxAgentCalls, 160);
+const { maxAgentCalls } = input;
 const maxParallel = positive(input.maxParallel, 6);
 const reviewRounds = positive(input.reviewRounds, 3);
 const fixRounds = positive(input.fixRounds, 2);
@@ -716,7 +720,6 @@ const issues = input.issues.map((i) => ({
 const byNumber = new Map(issues.map((i) => [i.number, i]));
 let calls = 0;
 let reserved = 0;
-let budgetHit = false;
 const outcomes = new Map();
 const newIssues = [];
 
@@ -754,20 +757,18 @@ for (const [index, wave] of plan.waves.entries()) {
   log(`Wave ${index + 1} of ${plan.waves.length}: ${ready.map((n) => `#${n}`).join(', ')}`);
   await pool(ready, maxParallel, async (n) => {
     const issue = byNumber.get(n);
-    const ticket = budgetHit ? null : admit(issue);
-    if (!ticket) {
-      budgetHit = true;
-      outcomes.set(n, {
-        number: n,
-        state: 'not-started',
-        pr: issue.pr,
-        reason: 'the run reached maxAgentCalls',
-      });
-      return;
-    }
+    const ticket = admit(issue);
     let outcome;
     try {
-      outcome = await buildIssue(issue, ticket);
+      // One that's too dear leaves the calls for a cheaper one.
+      outcome = ticket
+        ? await buildIssue(issue, ticket)
+        : {
+            number: n,
+            state: 'not-started',
+            pr: issue.pr,
+            reason: 'the run reached maxAgentCalls',
+          };
     } catch (err) {
       release(ticket);
       outcome = {

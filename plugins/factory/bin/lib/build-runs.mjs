@@ -121,7 +121,10 @@ export function recordStart(repo, pr, run, cwd) {
     }
   } catch (err) {
     withdraw();
-    throw err;
+    if (!(err instanceof UsageError)) throw err;
+    throw new UsageError(
+      `this run didn't start, and its comment was taken back, so another try may work. ${err.message}`,
+    );
   }
   return withdraw;
 }

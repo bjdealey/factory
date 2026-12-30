@@ -108,6 +108,7 @@ async function run(args, respond = () => undefined, { delay = 0 } = {}) {
     {
       repo: 'o/r',
       plugin: '/plugins/factory/',
+      maxAgentCalls: 160,
       ...args,
     },
     { total: null },
@@ -141,7 +142,11 @@ describe('build.js, the script itself', () => {
   });
 
   it('refuses to start without repo, plugin and issues', async () => {
-    await assert.rejects(run({ repo: undefined }), /needs args \{repo, plugin, issues\}/);
+    const issues = [issue(1)];
+    const needs = /needs args \{repo, plugin, issues, maxAgentCalls\}/;
+    await assert.rejects(run({ issues, repo: undefined }), needs);
+    for (const maxAgentCalls of [undefined, 0, '40', 1.5])
+      await assert.rejects(run({ issues, maxAgentCalls }), needs, `${maxAgentCalls}`);
   });
 });
 
@@ -704,6 +709,21 @@ describe('build.js, limits', () => {
     assert.deepEqual(
       result.unfinished.map((/** @type {any} */ u) => u.reason),
       ['the run reached maxAgentCalls', 'the run reached maxAgentCalls'],
+    );
+  });
+
+  it('leaves an issue it cannot afford, and builds a cheaper one after it', async () => {
+    const issues = [
+      issue(1, { risk: 'high', areas: ['web'] }),
+      issue(2, { risk: 'low' }),
+      issue(3, { risk: 'low', dependsOn: [1] }),
+    ];
+    const { result, calls } = await run({ issues, maxAgentCalls: 5 });
+    assert.deepEqual([result.done[0]?.number, result.status], [2, 'interrupted']);
+    assert.equal(count(calls, { n: 3 }), 0, 'it waits for #1');
+    assert.deepEqual(
+      result.unfinished.map((/** @type {any} */ u) => u.number),
+      [1, 3],
     );
   });
 
