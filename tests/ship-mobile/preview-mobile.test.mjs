@@ -51,6 +51,7 @@ function ask(over = {}, args = [], env = {}) {
   const file = join(dir, `${count++}.json`);
   const state = {
     ...{ runs: [[RUN]], jobs: jobs(), settings: settings(['ios', 'android']), calls: [] },
+    develop: SHA,
     logs: { 2: LOGS.ios, 4: LOGS.android },
     ...over,
   };
@@ -236,7 +237,79 @@ describe('preview-mobile', { concurrency: 4 }, () => {
       assert.deepEqual([status, json], [4, null], what);
       assert.match(stderr, /HTTP 502/);
     }
-    assert.equal((await ask({ logs: {} })).status, 4);
+    // The run is there and its log isn't: that's an answer, with the run's address.
+    const { status, json } = await ask({ logs: {} });
+    assert.deepEqual([status, json.url], [1, URL_]);
+    assert.match(json.detail, /doesn't have the run's log/);
+  });
+
+  describe('a job that GitHub never started', () => {
+    const NOTE = 'The job was not acquired by Runner of type hosted even after multiple attempts';
+    const stopped = { ...RUN, conclusion: 'cancelled' };
+    const none = jobs({ 'build-ios': 'cancelled', ios: 'skipped' }).map((j) =>
+      j.name === 'build-ios' ? { ...j, steps: [] } : j,
+    );
+    const reruns = (/** @type {string[]} */ calls) =>
+      calls.filter((c) => c === 'api -X POST repos/octo/demo/actions/runs/7/rerun-failed-jobs');
+
+    it('is started again until there is a machine', async () => {
+      const runs = [[stopped], [stopped], [RUN]];
+      const { status, json, calls } = await ask({
+        runs,
+        attempts: [none, none, jobs()],
+        notes: [NOTE],
+      });
+      assert.equal(status, 0, JSON.stringify(json));
+      assert.equal(reruns(calls).length, 2);
+    });
+
+    it('gives up after three more tries, and says that GitHub had no machine', async () => {
+      const { json, calls } = await ask({ runs: [[stopped]], attempts: [none], notes: [NOTE] });
+      assert.equal(json.cause, 'machine');
+      assert.match(
+        json.detail,
+        /^ios: its job never started: GitHub had no machine free \(after 3 more tries\)$/,
+      );
+      assert.equal(reruns(calls).length, 3);
+    });
+
+    it("isn't started again for another reason, which it gives, or when GitHub refuses", async () => {
+      const why = 'The job was not started because your spending limit needs to be increased.';
+      const paid = await ask({ runs: [[stopped]], jobs: none, notes: [why] });
+      assert.equal(paid.json.detail, `ios: its job never started: ${why}`);
+      assert.equal(paid.json.cause, undefined);
+      assert.equal(reruns(paid.calls).length, 0);
+      const byHand = await ask({ runs: [[stopped]], jobs: none });
+      assert.equal(byHand.json.detail, 'ios: the build ended as cancelled');
+      assert.equal(reruns(byHand.calls).length, 0);
+      const refused = await ask({ runs: [[stopped]], jobs: none, notes: [NOTE], refuse: true });
+      assert.deepEqual([refused.status, refused.json.cause], [1, 'machine']);
+    });
+
+    it('says that develop moved on instead, for a commit that nobody needs any more', async () => {
+      const over = { runs: [[stopped]], jobs: none, notes: [NOTE], develop: 'b'.repeat(40) };
+      const { json, calls } = await ask(over);
+      assert.deepEqual([json.cause, json.detail], ['moved', 'develop has a newer commit']);
+      assert.equal(reruns(calls).length, 0);
+    });
+  });
+
+  it("says when only the app's flows failed, also when it crashed at the start", async () => {
+    const failing = { ...RUN, conclusion: 'failure' };
+    const flows = [{ ...FLOWS[0], ok: false }];
+    const with_ = (/** @type {string | null} */ sha, /** @type {string} */ second = 'success') =>
+      ask({
+        runs: [[failing]],
+        jobs: jobs({ ios: 'failure', android: second }),
+        logs: {
+          2: edit(LOGS.ios, result({ platform: 'ios', sha: sha ?? '', flows })),
+          4: LOGS.android,
+        },
+      });
+    assert.equal((await with_(SHA)).json.cause, 'flows');
+    assert.equal((await with_(null)).json.cause, 'flows');
+    assert.equal((await with_('c'.repeat(40))).json.cause, undefined);
+    assert.equal((await with_(SHA, 'cancelled')).json.cause, undefined);
   });
 
   it('refuses a short or missing sha and bad options', async () => {

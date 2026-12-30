@@ -6,6 +6,9 @@
 //
 // It reads only the run, its jobs and their logs, through GitHub's API, so it works in a cloud
 // session. Whatever isn't clearly a pass isn't ready.
+//
+// GitHub sometimes finds no machine for a job, mostly a Mac, and cancels it before it starts. That says
+// nothing about the app, so this runs those jobs again itself. It re-runs nothing else.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -17,6 +20,10 @@ const WORKFLOW = 'mobile-preview.yml';
 const NO_RUN_SECONDS = 600;
 /** Reads that may fail in a row: a wait this long outlasts a short outage. */
 const RETRIES = 5;
+/** How often one wait has GitHub try again for a machine. GitHub looks for 15 minutes each time. */
+const MACHINE_RETRIES = 3;
+/** What GitHub notes on a job that it found no machine for. */
+const NO_MACHINE = /not acquired by Runner/i;
 
 const USAGE = `usage: node preview-mobile.mjs --sha <sha> [--repo <owner/name>] [--timeout <seconds>]
                                 [--interval <seconds>]
@@ -24,7 +31,9 @@ const USAGE = `usage: node preview-mobile.mjs --sha <sha> [--repo <owner/name>] 
   --repo      the product's repo (default: this folder's)
   --timeout   how long to wait, in seconds (default 5400, 90 minutes). A commit that has
               no run at all after 10 minutes isn't ready then
-Prints {"kind":"run","url":…,"sha":…,"ready":true|false,"detail":…,"flows":[…]}
+Prints {"kind":"run","url":…,"sha":…,"ready":true|false,"detail":…,"flows":[…]}, and when it isn't
+ready, perhaps "cause": flows (only the app's flows failed), machine (GitHub had none, also after
+running the jobs again), moved (develop has a newer commit)
 exit codes: 0 ready, 1 not ready, 2 bad usage, 4 GitHub can't be read`;
 
 /**
@@ -43,7 +52,9 @@ exit codes: 0 ready, 1 not ready, 2 bad usage, 4 GitHub can't be read`;
  * @property {boolean} ready
  * @property {string} detail
  * @property {Flow[]} flows
+ * @property {Cause} [cause]
  */
+/** @typedef {'flows' | 'machine' | 'moved'} Cause why it isn't ready, where that decides what's next */
 
 /** @param {any} f @param {string} platform @returns {f is Flow} */
 const isFlow = (f, platform) =>
@@ -63,7 +74,7 @@ const isFlow = (f, platform) =>
  * @param {string} log
  * @param {string} platform
  * @param {string} sha
- * @returns {{ flows: Flow[], problems: string[] }}
+ * @returns {{ flows: Flow[], problems: string[], onlyFlows?: boolean }} onlyFlows: a flow failed, and nothing else is wrong
  */
 export function readJobLog(log, platform, sha) {
   // Each line of a job's log starts with its time.
@@ -88,6 +99,7 @@ export function readJobLog(log, platform, sha) {
   /** @type {Flow[]} */
   const flows = report.flows;
   const problems = flows.filter((f) => !f.ok).map((f) => `${platform}: the flow ${f.name} failed`);
+  const failed = problems.length;
   if (!flows.length) problems.push(`${platform}: no flow ran`);
   if (report.sha !== sha)
     problems.push(
@@ -95,7 +107,9 @@ export function readJobLog(log, platform, sha) {
         ? `${platform}: the app that ran was ${String(report.sha).slice(0, 7)}, not this commit`
         : `${platform}: the app didn't say which commit it is`,
     );
-  return { flows, problems };
+  // An app that crashes as it starts can't say which commit it is. That's the app's fault too.
+  const onlyFlows = failed > 0 && (!report.sha || report.sha === sha);
+  return { flows, problems, ...(onlyFlows && { onlyFlows }) };
 }
 
 /**
@@ -121,9 +135,36 @@ function newestRun(repo, sha) {
 }
 
 /**
+ * Why GitHub never started a job, in its own words. Null for one that did start, or passed.
+ * @param {string} repo @param {any} job
+ */
+function neverStarted(repo, job) {
+  if (['success', 'skipped'].includes(job.conclusion)) return null;
+  if (!Array.isArray(job.steps) || job.steps.length) return null;
+  const notes = ghJson(['api', `repos/${repo}/check-runs/${job.id}/annotations`]);
+  const said = (Array.isArray(notes) ? notes : [])
+    .map((/** @type {any} */ note) => String(note?.message ?? '').trim())
+    .filter(Boolean);
+  const machine = said.some((message) => NO_MACHINE.test(message));
+  const why = machine ? 'GitHub had no machine free' : (said[0] ?? '').slice(0, 300);
+  return { machine, why };
+}
+
+/** Whether develop has a commit after this one, as far as GitHub says. @param {string} repo @param {string} sha */
+function moved(repo, sha) {
+  try {
+    const head = ghJson(['api', `repos/${repo}/git/ref/heads/develop`]).object?.sha;
+    return typeof head === 'string' && head !== sha;
+  } catch (err) {
+    if (err instanceof GitHubUnavailableError) return false;
+    throw err;
+  }
+}
+
+/**
  * What a finished run shows.
  * @param {string} repo @param {string} sha @param {any} run
- * @returns {{ ready: boolean, detail: string, flows: Flow[] }}
+ * @returns {{ ready: boolean, detail: string, flows: Flow[], cause?: Cause }}
  */
 function judge(repo, sha, run) {
   const stores = storesAt(repo, sha);
@@ -136,10 +177,19 @@ function judge(repo, sha, run) {
   const flows = [];
   /** @type {string[]} */
   const problems = [];
+  let machine = 0;
+  let onlyFlows = 0;
   for (const store of stores) {
     // The job that runs the app has its platform's name.
     const mine = jobs.filter((j) => j.name === store);
     const build = jobs.find((j) => j.name === `build-${store}`);
+    const stopped =
+      (build && neverStarted(repo, build)) ?? (mine.length === 1 && neverStarted(repo, mine[0]));
+    if (stopped && (stopped.machine || stopped.why)) {
+      problems.push(`${store}: its job never started: ${stopped.why}`);
+      if (stopped.machine) machine += 1;
+      continue;
+    }
     if (build && !['success', 'skipped'].includes(build.conclusion)) {
       problems.push(`${store}: the build ended as ${build.conclusion}`);
       continue;
@@ -160,12 +210,22 @@ function judge(repo, sha, run) {
     );
     flows.push(...said.flows);
     problems.push(...said.problems);
+    if (said.onlyFlows) onlyFlows += said.problems.length;
     if (job.conclusion !== 'success' && !said.problems.length)
       problems.push(`${store}: its job ended as ${job.conclusion}`);
   }
   if (run.conclusion !== 'success' && !problems.length)
     problems.push(`the run ended as ${run.conclusion}`);
+  /** @type {Cause | undefined} */
+  const cause = !problems.length
+    ? undefined
+    : machine
+      ? 'machine'
+      : onlyFlows === problems.length
+        ? 'flows'
+        : undefined;
   return {
+    ...(cause && { cause }),
     ready: !problems.length,
     detail: problems.length
       ? problems.join('; ')
@@ -184,24 +244,56 @@ export async function preview({ repo, sha, timeout, interval }) {
   const waited = () => (Date.now() - started) / 1000;
   let url = '';
   let failures = 0;
-  /** @param {{ ready: boolean, detail: string, flows?: Flow[] }} answer @returns {Preview} */
-  const answer = ({ ready, detail, flows = [] }) => ({
+  /** The attempts of the run that this had GitHub start again. @type {Set<string>} */
+  const again = new Set();
+  /** @param {{ ready: boolean, detail: string, flows?: Flow[], cause?: Cause }} answer @returns {Preview} */
+  const answer = ({ ready, detail, flows = [], cause }) => ({
     kind: 'run',
     url,
     sha,
     ready,
     detail,
     flows,
+    ...(cause && { cause }),
   });
+  /**
+   * The answer for a finished run, or null when its jobs were started again.
+   * @param {any} run
+   */
+  const settle = (run) => {
+    const attempt = `${run.id}/${run.run_attempt ?? 1}`;
+    // GitHub takes a moment to show that the jobs were started again.
+    if (again.has(attempt)) return null;
+    const found = judge(repo, sha, run);
+    if (found.ready || found.cause === 'flows') return answer(found);
+    if (moved(repo, sha))
+      return answer({ ...found, cause: 'moved', detail: 'develop has a newer commit' });
+    if (found.cause !== 'machine' || waited() >= timeout) return answer(found);
+    if (again.size >= MACHINE_RETRIES) {
+      const detail = `${found.detail} (after ${again.size} more tries)`;
+      return answer({ ...found, detail });
+    }
+    try {
+      ghRun(['api', '-X', 'POST', `repos/${repo}/actions/runs/${run.id}/rerun-failed-jobs`]);
+    } catch (err) {
+      if (err instanceof GitHubUnavailableError) return answer(found);
+      throw err;
+    }
+    again.add(attempt);
+    process.stderr.write(`preview-mobile: ${found.detail}: started its failed jobs again\n`);
+    return null;
+  };
   for (;;) {
     let state;
     try {
       const run = newestRun(repo, sha);
       if (run) {
         url = run.html_url;
-        if (run.status === 'completed') return answer(judge(repo, sha, run));
+        const settled = run.status === 'completed' ? settle(run) : null;
+        if (settled) return settled;
       }
-      state = run ? `the run is ${String(run.status).replaceAll('_', ' ')}` : 'no run yet';
+      const status = run?.status === 'completed' ? 'queued' : String(run?.status);
+      state = run ? `the run is ${status.replaceAll('_', ' ')}` : 'no run yet';
       failures = 0;
       if (!run && waited() >= Math.min(timeout, NO_RUN_SECONDS))
         return answer({
@@ -212,6 +304,9 @@ export async function preview({ repo, sha, timeout, interval }) {
       if (err instanceof ProductError) return answer({ ready: false, detail: err.message });
       const lasting =
         !(err instanceof GitHubUnavailableError) || err instanceof NotReadableHereError;
+      // A job whose machine was lost can have no log at all, and GitHub drops old ones.
+      if (/HTTP 404/.test(String(err)) && url && failures + 1 >= RETRIES)
+        return answer({ ready: false, detail: "GitHub doesn't have the run's log" });
       if (lasting || ++failures >= RETRIES || waited() >= timeout) throw err;
       state = err.message;
     }

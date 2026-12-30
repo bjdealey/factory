@@ -34,7 +34,7 @@ if (command === 'auth status') process.stdout.write('ok');
 else if (command === 'variable list') print(names(state.variables));
 else if (command === 'secret list') print(names(state.secrets));
 else if (command === 'release list') print(state.releases ?? []);
-else if (command === 'pr list') print([]);
+else if (command === 'pr list') print(state.prs ?? []);
 else if (command === 'issue list') {
   print(flag('--label') === 'factory:found-in-verify' ? (state.issues ?? []) : []);
 } else if (command === 'run list' && flag('--workflow') === 'ci.yml') {
