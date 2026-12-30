@@ -156,8 +156,8 @@ function stagingProblem(facts) {
   const [again] = rerun;
   if (again) {
     return {
-      detail: `staging still isn't running ${sha}: ${again.workflowName} failed on it before passing on a re-run, and Railway doesn't deploy a commit again after its checks are re-run`,
-      fix: `In Railway, ${REDEPLOY}, then run /factory:verify again.`,
+      detail: `staging still isn't running ${sha}: ${again.workflowName} failed on it before passing on a re-run, and Railway doesn't deploy a commit again after its checks are re-run (staging: ${detail})`,
+      fix: `In Railway, ${REDEPLOY}, then run /factory:verify again.${problem === 'address' && facts.cloud ? ' If staging already runs it, STAGING_URL is wrong for this product.' : ''}`,
     };
   }
   if (problem === 'address' && facts.cloud) return wrongAddress;

@@ -12,9 +12,15 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
 
 1. Wait for the checks:
    `node "<plugin>/bin/gh.mjs" pr checks <pr> --watch --fail-fast --interval 30` (Bash timeout 10 minutes; if it times
-   out, run it again). Exit 1 means a check failed. Exit 4 means GitHub couldn't be read, which
+   out, run it again). Exit 1 means a check failed, unless it says "no checks reported": then none
+   have started, which isn't a failure. Read
+   `node "<plugin>/bin/gh.mjs" pr view <pr> --json mergeable,headRefOid`: if `mergeable` is
+   `CONFLICTING`, go to step 2, as GitHub runs no checks on a conflict. Otherwise wait a minute and try
+   again, up to five times, then return `error`. Exit 4 means GitHub couldn't be read, which
    says nothing about the checks: try again twice, a minute apart, then return `error`.
-2. **If a check failed, or the PR conflicts with `develop`:** work in this worktree on the PR's
+2. **If a check failed, the PR conflicts with `develop`, or the previous attempt says the merge was
+   refused for a check or the constraint check** (that sticks to the commit, so it takes a new one,
+   even if every check is green now): work in this worktree on the PR's
    branch (`git fetch origin && git switch <branch>`). For a conflict, merge
    `origin/develop` into the branch and resolve it (no rebase, so no force-push). For a red
    check, read its log (`node "<plugin>/bin/gh.mjs" run view <run> --log-failed`), invoke
@@ -22,7 +28,8 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
    issue's Verify command and `pnpm factory:check`, commit, push, and check the push landed:
    `git rev-parse HEAD` must equal the SHA `git ls-remote origin refs/heads/<branch>` prints. If
    a commit or push fails (no git author, a refused push), return `error` with its message. Then
-   wait for the checks again.
+   wait for the checks again as in step 1, once `headRefOid` is the commit you pushed: until then
+   you'd read the old commit's checks.
    One fix per call: if they fail again, return `red`.
 3. **When every check is green**, and only then, merge:
    1. `node "<plugin>/bin/merge-pr.mjs" <pr> --repo <repo> --subject "<the merge subject the prompt gives>"`
@@ -41,6 +48,9 @@ use `node "<plugin>/bin/gh.mjs"`, which takes `gh`'s arguments: plain `gh` fails
       `node "<plugin>/bin/gh.mjs" issue edit <n> --remove-label factory:in-progress`, then
       `node "<plugin>/bin/gh.mjs" issue close <n> --reason completed --comment "Merged into develop in #<pr>; it ships with the next release."`
    3. `node "<plugin>/bin/ledger.mjs" issue <n> done --pr <pr>`.
+
+   Once it's merged, return `merged`, even if closing the issue or the ledger failed: say which in
+   `detail`.
 
 Never weaken the quality bar to get green: no suppressions, skipped or deleted tests, removed
 assertions or lowered thresholds; fix the code. Never touch `spec/`, `CONSTRAINTS.md`,

@@ -470,6 +470,18 @@ describe('build.js, a run', () => {
     );
   });
 
+  it("doesn't blame the checks when the fixer couldn't merge for another reason", async () => {
+    const { result } = await run({ issues: [issue(1)] }, (c) =>
+      c.kind === 'merge' ? { state: 'error', detail: 'GitHub answered HTTP 502' } : undefined,
+    );
+    assert.equal(
+      result.blocked[0].reason,
+      "PR #101 couldn't be merged after 3 attempt(s), and its checks aren't the reason: GitHub answered HTTP 502",
+    );
+    assert.doesNotMatch(result.blocked[0].action, /failing check/);
+    assert.match(result.blocked[0].action, /label #1 factory:ready again/);
+  });
+
   it('counts an agent that dies as a failed attempt', async () => {
     const { result, calls } = await run({ issues: [issue(1)] }, (c) =>
       c.kind === 'implement' ? null : undefined,

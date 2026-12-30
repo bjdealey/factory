@@ -203,7 +203,9 @@ describe('preview-web.mjs', () => {
       for (const NO_PROXY of ['*', 'a.com,.railway.app', '*.up.railway.app']) {
         assert.equal(await networkBlocks(APP, { HTTPS_PROXY, NO_PROXY }), false, NO_PROXY);
       }
-      assert.equal(await networkBlocks(APP, { HTTPS_PROXY, NO_PROXY: 'way.app' }), true);
+      for (const NO_PROXY of ['railway.app', 'way.app']) {
+        assert.equal(await networkBlocks(APP, { HTTPS_PROXY, NO_PROXY }), true, NO_PROXY);
+      }
       assert.equal(await networkBlocks(APP, {}), false);
     } finally {
       proxy.close();

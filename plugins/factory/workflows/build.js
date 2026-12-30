@@ -583,6 +583,7 @@ async function buildIssue(issue, ticket) {
 
   // CI and merge: the fixer waits for the checks, fixes a red one, and merges once green.
   let last = '';
+  let state = '';
   let answered = 0;
   const failures = [];
   for (let attempt = 1; attempt <= fixAttempts; attempt += 1) {
@@ -606,10 +607,23 @@ async function buildIssue(issue, ticket) {
     }
     if (result) answered += 1;
     last = result ? result.detail : 'the fixer stopped without a result';
+    if (result) state = result.state;
   }
   if (!answered) {
     const failed = crashed('CI-and-merge', fixAttempts, failures, `PR #${pr}`);
     return block(issue, ticket, 'ci', pr, failed.reason, found, failed.action);
+  }
+  // Something other than the PR's checks, such as GitHub not answering or a refused push.
+  if (state === 'error') {
+    return block(
+      issue,
+      ticket,
+      'ci',
+      pr,
+      `PR #${pr} couldn't be merged after ${fixAttempts} attempt(s), and its checks aren't the reason: ${last}`,
+      found,
+      `Settle that first: PR #${pr} itself may need no change. Then label #${issue.number} factory:ready again.`,
+    );
   }
   return block(
     issue,

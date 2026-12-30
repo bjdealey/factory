@@ -70,8 +70,9 @@ export async function networkBlocks(address, env) {
   if (protocol !== 'https:' || !URL.canParse(proxy) || !proxy.startsWith('http://')) return false;
   const direct = (env.NO_PROXY || env.no_proxy || '').split(/[\s,]+/).filter(Boolean);
   const skips = (/** @type {string} */ entry) => {
-    const name = entry.replace(/^\*?\./, '');
-    return entry === '*' || hostname === name || hostname.endsWith(`.${name}`);
+    // As Node's fetch reads it: a bare name is that host alone.
+    const suffix = /^\*?(\..+)$/.exec(entry)?.[1];
+    return entry === '*' || hostname === entry || (suffix ? hostname.endsWith(suffix) : false);
   };
   if (direct.some(skips)) return false;
   const via = new URL(proxy);

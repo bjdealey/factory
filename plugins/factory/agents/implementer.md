@@ -18,8 +18,8 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
 1. Read the issue: `node "<plugin>/bin/gh.mjs" issue view <n> --json title,body,labels`. Its Goal, Acceptance criteria,
    Verify, Likely files, Spec and Risk sections are the whole job. `$STAGING_URL` in it is
    staging's address: `export STAGING_URL=$(node "<plugin>/bin/preview-web.mjs" --print-url)`. If
-   that fails, leave out what needs staging and say so in the PR body. The repo is public, so
-   never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
+   the variable is empty after that, leave out what needs staging and say so in the PR body. The
+   repo is public, so never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
 2. Start from the latest `develop` in this worktree:
    `git fetch origin && git switch -c feat/<n>-<short-slug> origin/develop`, then
    `pnpm install --frozen-lockfile`. On a retry, the prompt names the branch to use instead and
@@ -42,7 +42,9 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
 6. Invoke `agent-skills:git-workflow-and-versioning`, push, and open the PR into `develop`:
    `node "<plugin>/bin/gh.mjs" pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area> --body-file -`
    with, on stdin, a body that starts `Closes #<n>`, then lists what changed, the Verify command's output
-   (last lines) and any assumptions. Keep the title exactly: its `feat:` or `fix:` becomes the
+   (last lines) and any assumptions. If it fails but names a PR it opened,
+   that's your PR: don't open another, and add its labels with
+   `node "<plugin>/bin/gh.mjs" pr edit <pr> --add-label <label>`. Keep the title exactly: its `feat:` or `fix:` becomes the
    squash commit's type, which picks the next version.
 7. `node "<plugin>/bin/ledger.mjs" issue <n> in-progress --pr <pr>`.
 
