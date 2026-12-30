@@ -34,6 +34,35 @@ const hasReleased = (repo) =>
     (/** @type {{ isDraft: boolean }} */ release) => !release.isDraft,
   );
 
+/**
+ * Approved issues that Build won't take, because someone changed them since the plan.
+ * @param {number[]} approved @param {string[]} repoArgs
+ */
+function leftOut(approved, repoArgs) {
+  /** @type {{ number: number, state: string, labels: { name: string }[] }[]} */
+  const issues = ghJson([
+    'issue',
+    'list',
+    ...repoArgs,
+    '--state',
+    'all',
+    '--label',
+    'factory:task',
+    '--limit',
+    '1000',
+    '--json',
+    'number,state,labels',
+  ]);
+  const taken = ['factory:ready', 'factory:in-progress', 'factory:blocked'];
+  return approved.flatMap((number) => {
+    const issue = issues.find((i) => i.number === number);
+    if (!issue) return [{ number, why: 'no factory:task issue has this number' }];
+    if (issue.state.toUpperCase() === 'CLOSED') return [];
+    if (issue.labels.some((l) => taken.includes(l.name))) return [];
+    return [{ number, why: 'it was neither factory:planned nor factory:ready' }];
+  });
+}
+
 /** @param {unknown} value */
 const printJson = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 
@@ -127,7 +156,8 @@ function main(argv) {
       ledger(['issue', String(number), 'ready']);
     }
     ledger(['gate', 'gate1', 'passed', '--pr', String(pr)]);
-    printJson({ ok: true, pr, ready });
+    const notReady = approval ? leftOut(approval.issues, repoArgs) : [];
+    printJson({ ok: true, pr, ready, ...(notReady.length ? { notReady } : {}) });
     return 0;
   } catch (err) {
     printJson({ ok: false, pr, error: /** @type {Error} */ (err).message });

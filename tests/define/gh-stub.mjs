@@ -44,7 +44,9 @@ if (is('api')) {
     (i) => (!label || i.labels.includes(label)) && (state === 'all' || i.state === state),
   );
   process.stdout.write(
-    JSON.stringify(shown.map(({ number, url, body }) => ({ number, url, body }))),
+    JSON.stringify(
+      shown.map(({ labels, ...rest }) => ({ ...rest, labels: labels.map((name) => ({ name })) })),
+    ),
   );
 } else if (is('issue', 'create')) {
   const count = load('create-count.json', 0) + 1;

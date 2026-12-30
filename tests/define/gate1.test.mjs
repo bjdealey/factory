@@ -149,6 +149,17 @@ describe('gate1-passed.mjs', () => {
     }
   });
 
+  it('names the approved issues Build will not take', () => {
+    // 8 is closed, 7 is ready already, 9 isn't a task and 99 doesn't exist.
+    const approval = { cycle: 'due-dates', issues: [5, 7, 8, 9, 99], buildBudget: 40 };
+    const { ready, notReady } = JSON.parse(setup('MERGED', { approval }).run().stdout);
+    assert.deepEqual(ready, [5]);
+    assert.deepEqual(
+      notReady.map((/** @type {any} */ i) => i.number),
+      [9, 99],
+    );
+  });
+
   it('changes nothing when a released product’s spec PR has no approval file', () => {
     const t = setup('MERGED', { released: true });
     const before = t.labels();
@@ -175,6 +186,13 @@ describe('gate1-passed.mjs', () => {
       [{ approval: { ...good, buildBudget: undefined } }, 1, /whole number/],
       [{ approval: good, files: [file('v1'), file('due-dates')] }, 1, /only one counts/],
       [{ files: [file('due-dates')] }, 4, /404/],
+      [{ files: [{ ...file('v1'), status: 'removed' }] }, 1, /adds no approval file/],
+      [{ files: [file('v1/x')] }, 1, /adds no approval file/],
+      // The product has cycles, and this PR isn't one of them.
+      [
+        { api: { [`repos/octo/demo/contents/spec/cycles?ref=${SHA}`]: [{ name: 'v1' }] } },
+        ...[1, /adds no approval file/],
+      ],
     ])) {
       const t = setup('MERGED', /** @type {any} */ (options));
       const before = t.labels();
