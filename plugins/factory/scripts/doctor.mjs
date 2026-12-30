@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // @ts-check
 // /factory:doctor (SPEC-foundation): can this machine run the factory? Checks Node, gh sign-in
-// and the plugin version, and finds every skill pipeline.md names. Read-only.
+// and the plugin version, and finds every skill pipeline.md names. In a cloud session it also checks
+// that the network lets it reach the product's staging, which Verify needs. Read-only.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { operateStatus } from './add-operate.mjs';
 import { checkSkills, claudeConfigDir, parsePipelineSkills } from './lib/doctor-core.mjs';
-import { ghSucceeds } from './lib/gh.mjs';
+import { ghJson, ghSucceeds } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
 import { hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
+import { networkBlocks, stagingUrl } from './lib/staging-url.mjs';
 
 const USAGE = `usage: node doctor.mjs [--json]
 exit codes: 0 everything needed is there, 1 something is missing or failed, 2 bad usage`;
@@ -22,10 +24,27 @@ const hasOrigin = (dir) =>
   spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, stdio: 'ignore' }).status === 0;
 
 /**
- * @param {string[]} argv
- * @returns {number}
+ * Whether this cloud session may reach the product's staging: the host it may not, or why that
+ * isn't known.
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {Promise<{ blocked?: string, unknown?: string }>}
  */
-function main(argv) {
+async function stagingAccess(cwd, env) {
+  try {
+    const { nameWithOwner } = ghJson(['repo', 'view', '--json', 'nameWithOwner'], { cwd, env });
+    const url = stagingUrl(nameWithOwner, env);
+    return (await networkBlocks(url, env)) ? { blocked: new URL(url).host } : {};
+  } catch (err) {
+    return { unknown: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * @param {string[]} argv
+ * @returns {Promise<number>}
+ */
+async function main(argv) {
   let values;
   try {
     ({ values } = parseArgs({ args: argv, options: { json: { type: 'boolean' } } }));
@@ -79,7 +98,10 @@ function main(argv) {
   });
   // A product repo's own copy of the guard (.factory/hooks): say if it's out of date.
   const hooks = hooksStatus(projectDir);
-  const updateHooks = `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'update-hooks.mjs')}" "${projectDir}"`;
+  // Nobody can type a shell command into a cloud session, so there Claude opens the PR when asked.
+  const updateHooks = cloud
+    ? 'tell Claude here: "open the PR that updates the guard hooks". Then merge that PR into develop yourself'
+    : `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'update-hooks.mjs')}" "${projectDir}"`;
   if (hooks.state === 'behind') {
     warnings.push(`this repo's guard hooks are ${hooks.have}; the plugin has ${hooks.want}`);
     fixes.push(updateHooks);
@@ -106,8 +128,25 @@ function main(argv) {
       `this repo's Operate files differ from the plugin's: ${operate.behind.join(', ')}`,
     );
     fixes.push(
-      `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
+      cloud
+        ? 'tell Claude here: "update the Operate files and open a PR into develop"'
+        : `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
     );
+  }
+  if (cloud && inRepo && repo.ok && hooks.state !== 'none') {
+    const staging = await stagingAccess(projectDir, env);
+    if (staging.blocked) {
+      warnings.push(
+        `this session's network doesn't allow staging (${staging.blocked}), so Verify would stop there`,
+      );
+      fixes.push(
+        `in this cloud environment's settings, under Network access, allow ${staging.blocked}, or tell Claude here to ask you for it`,
+      );
+    } else if (staging.unknown) {
+      notes.push(`staging wasn't checked: ${staging.unknown}`);
+    } else {
+      checks.push({ name: 'staging', ok: true, detail: "this session's network allows staging" });
+    }
   }
   const missing = results.filter((r) => r.status === 'missing' && r.needed === 'required');
   const healthy = checks.every((check) => check.ok) && missing.length === 0;
@@ -141,4 +180,4 @@ function main(argv) {
   return healthy ? 0 : 1;
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));

@@ -281,6 +281,41 @@ describe('hooks', () => {
     assert.equal(updateHooks(['--force'], repo).status, 2);
   });
 
+  it('propose-hooks opens the same PR for the owner, without touching the checkout', () => {
+    const { repo, remote, git } = productWithRemote('proposed', '0.1.0');
+    const want = String(readVersion(GUARD_DIR));
+    // Work in progress, and a file that only the old hooks had.
+    writeFileSync(join(repo, 'notes.txt'), 'x');
+    git(['add', 'notes.txt']);
+    const before = git(['status', '--porcelain']);
+    const propose = () =>
+      spawnSync(process.execPath, [join(BIN, 'propose-hooks.mjs')], {
+        cwd: repo,
+        encoding: 'utf8',
+        env: { ...process.env, FACTORY_GH_BIN: stub('gh-stub.mjs'), GH_STUB_DIR: root },
+      });
+    const r = propose();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /0\.1\.0 → .*https:\/\/github\.com\/.*\nThe owner merges it/);
+    assert.equal(git(['status', '--porcelain']), before);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']), 'main');
+    assert.equal(
+      readVersion(join(repo, '.factory', 'hooks')),
+      '0.1.0',
+      'this checkout keeps its guard',
+    );
+
+    const branch = `chore/factory-hooks-v${want}`;
+    assert.equal(git(['diff', '--name-only', 'develop', branch], remote), '.factory/hooks/VERSION');
+    git(['fetch', '-q', 'origin', branch]);
+    git(['stash', '-q']);
+    git(['switch', '-q', '--detach', 'FETCH_HEAD']);
+    assert.equal(hooksStatus(repo).state, 'current');
+
+    git(['push', '-q', 'origin', 'HEAD:develop']);
+    assert.match(propose().stdout, /develop already has guard hooks/);
+  });
+
   it('doctor warns when a repo is behind', () => {
     const repo = join(root, 'old');
     mkdirSync(repo);

@@ -55,6 +55,25 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, (c) => `\\${c
 /** @param {string} text @param {string} url */
 const link = (text, url) => (url ? `[${text}](${url})` : text);
 
+/**
+ * A list folded away until it's opened: the PR is often read on a phone.
+ * @param {string} summary
+ * @param {string[]} items
+ */
+const folded = (summary, items) => [
+  '<details>',
+  `<summary>${summary}</summary>`,
+  '',
+  // A finding that names these tags must not end the fold.
+  ...items.map((item) => `- ${item.replace(/<(?=\/?(?:details|summary)\b)/gi, '&lt;')}`),
+  '',
+  '</details>',
+  '',
+];
+
+/** @param {number} n @param {string} one */
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
 /** @param {number} share */
 const percent = (share) => `${Math.round(share * 1000) / 10}%`;
 
@@ -114,8 +133,20 @@ export function renderDossier(d) {
         "- This is the first release, so there's no earlier version to roll back to. If the production smoke check fails, the release run fails, no tag is made and an issue is opened.",
         '- Manual: fix forward through a hotfix PR into `main`.',
       ];
+  // What the owner should read first; each is spelled out in its own section.
+  const look = [
+    ...(high.length ? [`high-risk ${high.map((s) => `#${s.number}`).join(', ')}`] : []),
+    ...(d.gate1Risks.length ? [count(d.gate1Risks.length, 'known risk')] : []),
+    ...(d.notes.length ? [count(d.notes.length, 'launch note')] : []),
+    ...(d.migrations.files.length ? [count(d.migrations.files.length, 'migration')] : []),
+    ...(factory.length ? [`⚠ ${count(factory.length, 'factory file')} changed`] : []),
+  ];
   const lines = [
     `**Merging this PR is Gate 2.** It deploys v${d.version} to production. Nothing else is needed from you.`,
+    '',
+    `- **Ships:** ${d.ships.length ? count(d.ships.length, 'change') : 'maintenance only'}, listed below.`,
+    '- **Checks:** none found anything that blocks the release.',
+    `- **Read before merging:** ${look.length ? look.join(', ') : 'nothing in particular'}.`,
     '',
     '## What ships',
     ...(d.ships.length
@@ -125,14 +156,22 @@ export function renderDossier(d) {
         )
       : ['- No factory issues: maintenance changes only.']),
     '## Evidence',
-    `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}${evidence.length ? ` · ${evidence.join(' · ')}` : ''}`,
+    `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}`,
     `- Staging: the repo's \`STAGING_URL\` (sha ${d.sha.slice(0, 7)})`,
+    '',
+    ...(evidence.length ? folded(`What the checks saw (${evidence.length})`, evidence) : []),
     "## Risks and how they're handled",
     `- High-risk changes: ${high.length ? `${high.map((s) => `#${s.number}`).join(', ')} (each had the full review panel: lead, security, performance and accessibility)` : 'none'}`,
     `- Doubt-review risks from Gate 1 still open: ${d.gate1Risks.length ? '' : 'none'}`.trimEnd(),
     ...d.gate1Risks.map((r) => `  - ${r}`),
     ...d.notes.map((n) => `- Launch note: ${n}`),
-    ...d.warnings.map((w) => `- Warning (doesn't block): ${w}`),
+    '',
+    ...(d.warnings.length
+      ? folded(
+          `${count(d.warnings.length, 'warning')} that ${d.warnings.length === 1 ? "doesn't" : "don't"} block`,
+          d.warnings,
+        )
+      : []),
     '## Migrations',
     d.migrations.files.length
       ? `- ${d.migrations.files.map((f) => `\`${f}\``).join(', ')}: expand/contract${d.migrations.reviewed ? ', reviewed by the release lead (rollback-safe ✓)' : ''}`

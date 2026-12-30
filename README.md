@@ -134,6 +134,11 @@ If a spec PR was opened with an older version on a product that's already releas
 
 The plugin's scripts moved from `bin/` to `scripts/`, because claude.ai refuses a plugin with a `bin/` folder. If you have a command with `<plugin>/bin/` written down, use `<plugin>/scripts/`. A product's own copy of the hooks still looks in `bin/`: everything it blocks, it still blocks, but it can't record a failed quality gate in the ledger until you run `node <plugin>/scripts/update-hooks.mjs <repo folder>` and merge the PR it opens into `develop`.
 
+### Updating a product to 0.11.2
+
+- **Guard hooks:** they're now 1.3.1. Run `node <plugin>/scripts/update-hooks.mjs <repo folder>` on your computer. In a cloud session, ask Claude to open the PR that updates the guard hooks. Either way, you merge that PR into `develop`.
+- **End-to-end tests:** a new product's `playwright.config.ts` uses a cloud session's proxy. Verify works around an older one, or you can copy the `proxy` lines from `plugins/factory/templates/common/playwright.config.ts`.
+
 ## Repository layout
 
 ```text

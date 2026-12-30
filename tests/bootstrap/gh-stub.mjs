@@ -29,6 +29,8 @@ if (is('api', 'user')) {
   writeFileSync(created, '');
 } else if (is('pr', 'create')) {
   process.stdout.write('https://github.com/tester/demo-app/pull/1\n');
+} else if (is('pr', 'list')) {
+  process.stdout.write('[]\n');
 } else if (is('label', 'create')) {
   // recorded in calls.log
 } else {

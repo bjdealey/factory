@@ -2,8 +2,9 @@
 // T11: /factory:doctor and pipeline.md. Every skill pipeline.md names is reported as found,
 // missing or planned, with where it comes from.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, test } from 'node:test';
@@ -12,6 +13,7 @@ import {
   checkSkills,
   parsePipelineSkills,
 } from '../../plugins/factory/scripts/lib/doctor-core.mjs';
+import { installHooks } from '../../plugins/factory/scripts/lib/hooks.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
 import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
 import { COMMANDS } from '../../plugins/factory/scripts/lib/summary.mjs';
@@ -382,6 +384,60 @@ describe('doctor: the command', () => {
       /FAILED +GitHub can't be read from this cloud session .*Connect GitHub/,
     );
     assert.doesNotMatch(down.stdout, /gh auth login/);
+  });
+
+  test("in a cloud session, a product: whether staging is allowed, and fixes that don't need a terminal", async () => {
+    const account = {
+      a: { name: 'agent-skills', skills: AGENT_SKILLS },
+      f: { name: 'factory' },
+    };
+    const where = machine({ account });
+    spawnSync('git', ['init', '-q'], { cwd: where.projectDir });
+    const origin = 'https://github.com/octo/todo-app.git';
+    spawnSync('git', ['remote', 'add', 'origin', origin], { cwd: where.projectDir });
+    installHooks(where.projectDir);
+    writeFileSync(join(where.projectDir, '.factory', 'hooks', 'VERSION'), '0.1.0\n');
+
+    let allowed = false;
+    const proxy = createServer();
+    proxy.on('connect', (_req, socket) =>
+      socket.end(`HTTP/1.1 ${allowed ? '200 OK' : '403 Forbidden'}\r\n\r\n`),
+    );
+    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (proxy.address());
+    const { env } = cloud({ '/user': { login: 'octo' } });
+    // Not spawnSync: the proxy has to answer from this process.
+    const run = async () => {
+      const child = spawn(process.execPath, [DOCTOR], {
+        cwd: where.projectDir,
+        env: {
+          ...env,
+          CLAUDE_CONFIG_DIR: where.configDir,
+          CLAUDE_PROJECT_DIR: where.projectDir,
+          STAGING_URL: 'https://staging.example.test',
+          HTTPS_PROXY: `http://127.0.0.1:${port}`,
+          NO_PROXY: '',
+          no_proxy: '',
+        },
+      });
+      let out = '';
+      child.stdout.on('data', (chunk) => (out += chunk));
+      child.stderr.on('data', (chunk) => (out += chunk));
+      const code = await new Promise((resolve) => child.on('close', resolve));
+      return { code, out };
+    };
+    try {
+      const refused = await run();
+      assert.equal(refused.code, 0, refused.out);
+      assert.match(refused.out, /network doesn't allow staging \(staging\.example\.test\)/);
+      assert.match(refused.out, /under Network access, allow staging\.example\.test/);
+      assert.match(refused.out, /tell Claude here: "open the PR that updates the guard hooks"/);
+      assert.doesNotMatch(refused.out, /in your own terminal/);
+      allowed = true;
+      assert.match((await run()).out, /ok +this session's network allows staging/);
+    } finally {
+      proxy.close();
+    }
   });
 
   test("a product whose Operate files are behind the plugin's: a warning and the update command", () => {

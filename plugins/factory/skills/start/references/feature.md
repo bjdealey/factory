@@ -27,6 +27,21 @@ its message, and that `/factory:resume` carries on with it. Then stop: ask nothi
 The ledger is now at stage `gate1`. Never set it to `define`: in that stage the guard lets Claude edit
 the product's Claude settings.
 
+In a cloud session (`CLAUDE_CODE_REMOTE` is `true`), check now that Verify will be able to reach staging, so
+that it doesn't stop later while the user is away:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/preview-web.mjs" --timeout 0
+```
+
+Only two answers matter here. Go on with the interview whatever the user decides:
+
+- `"problem":"network"`: this environment doesn't allow staging's host. If you have a tool that updates the
+  cloud environment, propose that host with it, and the user is asked to approve. Otherwise ask them to allow
+  it under Network access in the environment's settings.
+- Exit 3: staging's address isn't known. Ask them to set `STAGING_URL` in the environment's settings before
+  they merge the spec PR.
+
 ## Step 1: the interview
 
 First look for issues left blocked from before:

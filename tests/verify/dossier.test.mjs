@@ -76,11 +76,28 @@ describe('renderDossier', () => {
     assert.match(text, /High-risk changes: #9 \(each had the full review panel/);
     assert.match(text, /still open:\n {2}- No rate limit on exports/);
     assert.match(text, /Launch note: Tell early users/);
-    assert.match(text, /Warning \(doesn't block\): docs: the README/);
+    assert.match(
+      text,
+      /<summary>1 warning that doesn't block<\/summary>\n\n- docs: the README screenshot is out of date\n\n<\/details>\n/,
+    );
+    assert.match(text, /<summary>What the checks saw \(2\)<\/summary>\n\n- E2E: /);
     assert.match(text, /`apps\/api\/migrations\/0002_add_owner\.sql`: expand\/contract, reviewed/);
     assert.match(text, /redeploys v0\.1\.0 within 15 minutes/);
     assert.match(text, /`gh workflow run release\.yml -f ref=v0\.1\.0` \(you run this\)/);
     assert.match(text, /issues: #31/);
+  });
+
+  it('starts with what to read before merging, and keeps the long lists folded', () => {
+    const text = renderDossier(INPUT);
+    const top = text.slice(0, text.indexOf('\n## '));
+    assert.match(top, /\*\*Ships:\*\* 2 changes, listed below\./);
+    assert.match(
+      top,
+      /Read before merging:\*\* high-risk #9, 1 known risk, 1 launch note, 1 migration, ⚠ 1 factory file changed\./,
+    );
+    const many = renderDossier({ ...INPUT, warnings: ['a </details> tag', 'b'] });
+    assert.match(many, /2 warnings that don't block/);
+    assert.equal(many.match(/<\/details>/g)?.length, 2);
   });
 
   it('warns when the release changes factory files, and says None otherwise', () => {
@@ -132,6 +149,8 @@ describe('renderDossier', () => {
     assert.match(text, /## Migrations\n- None\n/);
     assert.match(text, /still open: none\n/);
     assert.match(text, /Nothing deferred/);
+    assert.match(text, /Read before merging:\*\* nothing in particular\./);
+    assert.ok(!text.includes('<details>'));
   });
 
   it('budget line matches the ledger runs since the previous release', () => {
@@ -400,10 +419,7 @@ describe('dossier.mjs', () => {
       const { lines, body } = whatShips({ ...approval, issues: [] });
       assert.equal(lines.length, 4, 'as many as with one');
       assert.ok(!body.includes('in the spec PR'));
-      assert.match(
-        body,
-        /- Warning \(doesn't block\): the approved issues can't be marked: .*approval\.json is wrong/,
-      );
+      assert.match(body, /- the approved issues can't be marked: .*approval\.json is wrong/);
     });
   });
 
