@@ -65,8 +65,8 @@ describe('a mobile release that fails', () => {
     assert.ok(body.includes("It was built, but not sent, because another store's build failed."));
     assert.doesNotMatch(body, /If testers have a bad build/);
     assert.deepEqual(releases, []);
-    const never = await failing({ expo: { fail: { 'build android': 'Error: no keystore' } } });
-    assert.match(never.body, /the build failed: `Error: no keystore`/);
+    const never = await failing({ expo: { fail: { 'build android': 'Build quota exceeded.' } } });
+    assert.match(never.body, /the build failed: `Build quota exceeded\.`/);
   });
 
   it('says how to stop a bad build once a store has one, and that nothing was undone', async () => {

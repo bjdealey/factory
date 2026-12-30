@@ -430,15 +430,21 @@ jobs:
             });
           }
 
-          /** The CLI's reason, on one line. It ends with a line that says only which command failed. */
+          /**
+           * The CLI's reason, on one line. A failure ends with it, then perhaps the request's id, then a line
+           * that says only which command failed. Anything above may be a warning about something else.
+           */
           function lastError(text) {
             const lines = text
               .replace(/\x1b\[[0-9;]*m/g, '')
               .split('\n')
               .map((line) => line.trim())
               .filter(Boolean);
-            const said = lines.filter((line) => !/^Error: (\S+ command|GraphQL request) failed\.$/.test(line));
-            const at = said.findLast((line) => /error|fail|couldn't|must|not /i.test(line));
+            const closing = /^Error: (\S+ command|GraphQL request) failed\.$/;
+            const said = lines.filter((line) => !closing.test(line) && !/^Request ID: /.test(line));
+            const at = lines.some((line) => closing.test(line))
+              ? said.at(-1)
+              : said.findLast((line) => /error|fail|couldn't|must|not /i.test(line));
             return (at ?? said.at(-1) ?? lines.at(-1) ?? 'the EAS CLI gave no reason').slice(0, 300);
           }
 

@@ -41,9 +41,12 @@ function end(out, code = 0) {
 }
 /** @param {string} text */
 function fail(text) {
-  // The reason, and then the line that every failure ends with.
+  // A warning about something else, the reason, the request's id, and the line every failure ends with.
   const last = command === 'project:info' ? 'GraphQL request' : `${command} command`;
-  console.error(`\u001b[31m${text}\u001b[39m\n    Error: ${last} failed.`);
+  console.error(
+    'Your app uses Expo Go, which is not recommended. This must change, or it may fail.',
+  );
+  console.error(`\u001b[31m${text}\nRequest ID: req-1\u001b[39m\n    Error: ${last} failed.`);
   end(undefined, 1);
 }
 
