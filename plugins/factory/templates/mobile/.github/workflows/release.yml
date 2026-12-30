@@ -1,0 +1,468 @@
+name: release
+
+# Merging the release PR into main (Gate 2) sends the app to its testers, and only here: Expo builds
+# the merge commit for each store and submits it to TestFlight or to Google Play's internal track.
+# Nothing here releases to the public. You do that in each store.
+#
+# A store can't take a build back. To stop a bad one, see /factory:ship-mobile.
+#
+# The factory's own file: a pull request can't change it. The store settings are written here, so
+# that nothing in the product decides where a build goes.
+on:
+  push:
+    branches: [main]
+    # Gate 1 (spec), the product's settings and other planning-only merges release nothing.
+    paths-ignore: ['spec/**', 'docs/**', 'tasks/**', 'CONSTRAINTS.md', '.factory/product.json']
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  DISABLE_EAS_ANALYTICS: '1'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      tagged: ${{ steps.plan.outputs.tagged }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Decide what to release
+        id: plan
+        env:
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/release-plan.mjs
+
+  release-mobile:
+    needs: plan
+    # A version that has its tag has reached testers: running the workflow again sends nothing.
+    if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.tagged != 'true'
+    runs-on: ubuntu-latest
+    # Expo's queue can be long. WAIT_MINUTES below ends the wait before this does.
+    timeout-minutes: 355
+    # Holds EXPO_TOKEN, and allows only main (protect-repo sets that). The stores' own keys, and
+    # Sentry's, are at Expo.
+    environment:
+      name: production
+    permissions:
+      actions: read # which branches the production environment allows
+      contents: write # the tag and the GitHub Release
+      pull-requests: read # release notes from the merged PR
+    env:
+      SHA: ${{ github.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check the release is set up
+        id: setup
+        env:
+          HAS_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          GH_TOKEN: ${{ github.token }}
+        shell: node {0}
+        run: |
+          const { appendFileSync, readFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, HAS_TOKEN, VERSION } =
+            process.env;
+          const problems = [];
+
+          /** GitHub's answer: null when there is no such thing. Throws when it can't be read. */
+          async function github(path) {
+            const headers = { authorization: `Bearer ${GH_TOKEN}` };
+            const url = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`;
+            const res = await fetch(url, { headers });
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+            return res.json();
+          }
+
+          function checkSettings() {
+            if (HAS_TOKEN !== 'true')
+              problems.push(
+                "The production environment has no EXPO_TOKEN secret. Make a token at expo.dev, and add it to that environment in the repo's settings.",
+              );
+            const file = '.factory/product.json';
+            let mobile;
+            try {
+              mobile = JSON.parse(readFileSync(file, 'utf8')).mobile;
+            } catch (err) {
+              problems.push(`${file} can't be read (${err.message}). Correct it in a PR.`);
+              return;
+            }
+            const stores = mobile?.stores;
+            const known = (store) => store === 'ios' || store === 'android';
+            if (!Array.isArray(stores) || !stores.length || !stores.every(known))
+              problems.push(`${file} doesn't say which stores: ios, android or both, in mobile.stores.`);
+            if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(mobile?.expoProject ?? ''))
+              problems.push(
+                `${file} has no Expo project id. Put the id from the project's page at expo.dev in mobile.expoProject.`,
+              );
+            if (stores?.includes?.('ios') && !/^\d+$/.test(mobile.ascApp ?? ''))
+              problems.push(
+                `${file} has no App Store Connect id. Put the app's Apple ID, a number under App Information, in mobile.ascApp.`,
+              );
+            appendFileSync(GITHUB_OUTPUT, `stores=${[...new Set(stores ?? [])].join(' ')}\n`);
+          }
+
+          /** The environment holds Expo's token, so a branch other than main must not get at it. */
+          async function checkEnvironment() {
+            const fix =
+              "In the repo's settings, under Environments, production, let only the branch main deploy.";
+            try {
+              const environment = await github('environments/production');
+              const policy = environment?.deployment_branch_policy;
+              const list = policy?.custom_branch_policies
+                ? await github('environments/production/deployment-branch-policies?per_page=100')
+                : null;
+              const allowed = (list?.branch_policies ?? []).map((p) => `${p.type ?? 'branch'} ${p.name}`);
+              if (allowed.join() !== 'branch main')
+                problems.push(
+                  `The production environment allows ${allowed.join(', ') || 'more than main'}. ${fix}`,
+                );
+            } catch (err) {
+              problems.push(
+                `Which branches the production environment allows can't be read (${err.message}). Run this again. If it stays: ${fix}`,
+              );
+            }
+          }
+
+          /** Only this job can have been run again, with the plan from before the release. */
+          async function checkReleased() {
+            try {
+              const tag = await github(`git/ref/tags/v${VERSION}`);
+              appendFileSync(GITHUB_OUTPUT, `released=${Boolean(tag)}\n`);
+              if (tag) console.log(`::notice::v${VERSION} has reached testers, so nothing is sent.`);
+            } catch (err) {
+              problems.push(`Whether v${VERSION} is released can't be read (${err.message}). Run this again.`);
+            }
+          }
+
+          (async () => {
+            checkSettings();
+            await checkEnvironment();
+            await checkReleased();
+            for (const problem of problems) console.log(`::error title=Not released::${problem}`);
+            if (problems.length) process.exitCode = 1;
+          })();
+
+      - uses: pnpm/action-setup@v6
+        if: steps.setup.outputs.released != 'true'
+      - name: Install the app's packages and the EAS CLI
+        if: steps.setup.outputs.released != 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/eas" --ignore-scripts --no-audit --no-fund eas-cli@28.5.0
+
+      # The product's own code, app.config.ts, runs here, and gets no token.
+      - name: Check it's the right app
+        if: steps.setup.outputs.released != 'true'
+        env:
+          STORES: ${{ steps.setup.outputs.stores }}
+        shell: node {0}
+        run: |
+          const { execFileSync } = require('node:child_process');
+          const { readFileSync } = require('node:fs');
+          const { dirname, join } = require('node:path');
+          const { STORES, VERSION } = process.env;
+          const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
+          const expo = dirname(require.resolve('expo/package.json', { paths: [join(process.cwd(), 'apps/mobile')] }));
+          const out = execFileSync(
+            process.execPath,
+            [join(expo, 'bin', 'cli'), 'config', '--json', '--type', 'public'],
+            { cwd: 'apps/mobile', encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+          );
+          const app = JSON.parse(out);
+          const expected = [
+            ['version', app.version, VERSION, "package.json's version"],
+            ['extra.eas.projectId', app.extra?.eas?.projectId, mobile.expoProject, 'mobile.expoProject in .factory/product.json'],
+          ];
+          for (const store of STORES.split(' ')) {
+            const [name, id] =
+              store === 'ios'
+                ? ['ios.bundleIdentifier', app.ios?.bundleIdentifier]
+                : ['android.package', app.android?.package];
+            expected.push([name, id, mobile.id, 'mobile.id in .factory/product.json']);
+          }
+          for (const [name, is, should, source] of expected) {
+            if (is === should) continue;
+            console.log(
+              `::error title=Not released::${name} in apps/mobile/app.config.ts is ${is ?? 'missing'}, not ${should}, which is ${source}. Correct app.config.ts in a PR.`,
+            );
+            process.exitCode = 1;
+          }
+
+      # Builds for every store first, and submits only when all of them are built, so that a build
+      # that fails doesn't leave the stores with different versions.
+      - name: Build it and send it to testers
+        id: send
+        if: steps.setup.outputs.released != 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          STORES: ${{ steps.setup.outputs.stores }}
+          POLL_SECONDS: '60'
+          WAIT_MINUTES: '330'
+        shell: node {0}
+        run: |
+          const { spawn } = require('node:child_process');
+          const { readFileSync, writeFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { POLL_SECONDS, RUNNER_TEMP, STORES, WAIT_MINUTES } = process.env;
+          const CLI = join(RUNNER_TEMP, 'eas', 'node_modules', 'eas-cli', 'bin', 'run');
+          const deadline = Date.now() + Number(WAIT_MINUTES) * 60_000;
+          const { mobile } = JSON.parse(readFileSync('.factory/product.json', 'utf8'));
+          const pnpm = /^pnpm@(\d+\.\d+\.\d+)/.exec(
+            JSON.parse(readFileSync('package.json', 'utf8')).packageManager ?? '',
+          )?.[1];
+
+          // The whole file is written here. What the product's own eas.json says is never read, so it
+          // can't send a build to the public.
+          const settings = {
+            cli: { appVersionSource: 'remote' },
+            build: {
+              production: {
+                distribution: 'store',
+                environment: 'production',
+                autoIncrement: true,
+                node: process.versions.node,
+                ...(pnpm && { pnpm }),
+              },
+            },
+            submit: {
+              testers: {
+                android: { track: 'internal', releaseStatus: 'completed' },
+                ...(mobile.ascApp && { ios: { ascAppId: mobile.ascApp } }),
+              },
+            },
+          };
+          writeFileSync('apps/mobile/eas.json', `${JSON.stringify(settings, null, 2)}\n`);
+
+          /** What happened in each store, kept as it happens: the later steps read it. */
+          const results = STORES.split(' ').map((store) => ({ store, state: 'waiting' }));
+          function note(result, change) {
+            Object.assign(result, change);
+            if (change.problem) result.problem = String(change.problem).replace(/\s+/g, ' ').slice(0, 300);
+            writeFileSync(join(RUNNER_TEMP, 'release.json'), JSON.stringify(results));
+            const { store, state, build, submission, problem } = result;
+            console.log([store, state, submission ?? build, problem].filter(Boolean).join(': '));
+          }
+
+          /** Runs the EAS CLI. What it prints for people goes to the log. */
+          function eas(...args) {
+            return new Promise((resolve) => {
+              const child = spawn(process.execPath, [CLI, ...args], {
+                cwd: 'apps/mobile',
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+              let out = '';
+              let log = '';
+              child.stdout.setEncoding('utf8').on('data', (text) => (out += text));
+              child.stderr.setEncoding('utf8').on('data', (text) => {
+                log += text;
+                process.stderr.write(text);
+              });
+              child.on('error', (err) => resolve({ ok: false, json: null, said: err.message }));
+              child.on('close', (code) => {
+                let json = null;
+                try {
+                  json = JSON.parse(out);
+                } catch {
+                  if (!args.includes('--json')) process.stdout.write(out);
+                }
+                resolve({ ok: code === 0, json, said: lastError(`${out}\n${log}`) });
+              });
+            });
+          }
+
+          /** The CLI's reason, on one line. */
+          function lastError(text) {
+            const lines = text
+              .replace(/\x1b\[[0-9;]*m/g, '')
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean);
+            const at = lines.findLast((line) => /error|fail|couldn't|must|not /i.test(line));
+            return (at ?? lines.at(-1) ?? 'the EAS CLI gave no reason').slice(0, 300);
+          }
+
+          const sleep = () => new Promise((resolve) => setTimeout(resolve, Number(POLL_SECONDS) * 1000));
+          const page = (kind, { app, id }) =>
+            app?.ownerAccount?.name
+              ? `https://expo.dev/accounts/${app.ownerAccount.name}/projects/${app.slug}/${kind}/${id}`
+              : undefined;
+          const reason = (item) => item.error?.message ?? item.error?.errorCode ?? 'Expo gave no reason';
+
+          /**
+           * Asks until Expo has finished, one way or the other. Null when the time is up, or when Expo
+           * couldn't be read ten times in a row.
+           */
+          async function finished(read) {
+            for (let failures = 0; ; ) {
+              const item = await read();
+              failures = item ? 0 : failures + 1;
+              if (['FINISHED', 'ERRORED', 'CANCELED'].includes(item?.status)) return item;
+              if (failures >= 10 || Date.now() >= deadline) return null;
+              await sleep();
+            }
+          }
+
+          async function start(result) {
+            const { ok, json, said } = await eas(
+              'build', '--platform', result.store, '--profile', 'production',
+              '--non-interactive', '--no-wait', '--json',
+            );
+            const build = Array.isArray(json) ? json[0] : null;
+            if (!ok || !build?.id) {
+              note(result, { state: 'build-failed', problem: said });
+              return;
+            }
+            note(result, { state: 'building', id: build.id, build: page('builds', build) });
+          }
+
+          async function waitForBuild(result) {
+            if (result.state !== 'building') return;
+            const build = await finished(async () => (await eas('build:view', result.id, '--json')).json);
+            if (!build) note(result, { state: 'build-unknown', problem: 'the wait for the build ended first' });
+            else if (build.status === 'FINISHED')
+              note(result, { state: 'built', number: build.appBuildVersion });
+            else note(result, { state: 'build-failed', problem: reason(build) });
+          }
+
+          async function submit(result) {
+            const { store, id } = result;
+            note(result, { state: 'submitting' });
+            const sent = await eas(
+              'submit', '--platform', store, '--id', id, '--profile', 'testers',
+              '--non-interactive', '--no-wait',
+            );
+            const mine = async () => {
+              const { json } = await eas('submit:list', '--platform', store, '--limit', '20', '--json');
+              return Array.isArray(json) ? json.find((s) => s.submittedBuild?.id === id) : null;
+            };
+            // It may have reached Expo even if the CLI says that it failed, so look.
+            if (!sent.ok && !(await mine())) {
+              note(result, { state: 'submit-failed', problem: sent.said });
+              return;
+            }
+            const submission = await finished(mine);
+            if (!submission) {
+              note(result, { state: 'submit-unknown', problem: 'the wait for the store ended first' });
+              return;
+            }
+            const track = submission.androidConfig?.track;
+            const done = submission.status === 'FINISHED';
+            note(result, {
+              state: done ? 'submitted' : 'submit-failed',
+              submission: page('submissions', submission),
+              ...(!done && { problem: reason(submission) }),
+              ...(done && track && !/^internal$/i.test(track) && {
+                state: 'wrong-track',
+                problem: `Expo says that it went to the track ${track}`,
+              }),
+            });
+          }
+
+          (async () => {
+            const who = await eas('whoami', '--json');
+            if (!who.ok || who.json?.status !== 'signed-in') {
+              const rejected = who.json?.status === 'token-rejected';
+              console.log(
+                rejected
+                  ? "::error title=Not released::Expo doesn't accept EXPO_TOKEN. Make a new token at expo.dev, and replace the secret in the production environment."
+                  : `::error title=Not released::Expo can't be asked who EXPO_TOKEN belongs to (${who.said}). Run this again.`,
+              );
+              process.exitCode = 1;
+              return;
+            }
+            const project = await eas('project:info');
+            if (!project.ok) {
+              console.log(
+                `::error title=Not released::Expo doesn't give this token the project ${mobile.expoProject} (${project.said}). Check mobile.expoProject in .factory/product.json, that the project's slug at expo.dev is the one in app.config.ts, and that the token's account can use it.`,
+              );
+              process.exitCode = 1;
+              return;
+            }
+            for (const result of results) await start(result);
+            await Promise.all(results.map(waitForBuild));
+            if (results.every((r) => r.state === 'built')) await Promise.all(results.map(submit));
+            for (const { store, state, problem } of results) {
+              if (state === 'submitted') continue;
+              console.log(`::error title=Not released::${store}: ${state}${problem ? `: ${problem}` : ''}`);
+              process.exitCode = 1;
+            }
+          })();
+
+      # The tag means that every store took the upload. Nothing after it can fail the release.
+      - name: Publish the GitHub Release
+        if: steps.setup.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: node {0}
+        run: |
+          const { readFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, SHA, VERSION } = process.env;
+          const results = JSON.parse(readFileSync(join(RUNNER_TEMP, 'release.json'), 'utf8'));
+          const github = (path, body) =>
+            fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+              method: body ? 'POST' : 'GET',
+              headers: { authorization: `Bearer ${GH_TOKEN}` },
+              ...(body && { body: JSON.stringify(body) }),
+            });
+          const where = { ios: 'TestFlight', android: "Google Play's internal track" };
+          (async () => {
+            const sent = results.map(
+              (r) => `${where[r.store]}${r.number ? ` (build ${r.number})` : ''}`,
+            );
+            const intro = `Sent to testers: ${sent.join(' and ')}. The stores took the upload, but Apple can still hold or refuse a build, so check that your testers see it.`;
+            const pulls = await github(`commits/${SHA}/pulls`)
+              .then((res) => (res.ok ? res.json() : []))
+              .catch(() => []);
+            const merged = pulls.find((pr) => pr.merge_commit_sha === SHA) ?? pulls[0];
+            const release = {
+              tag_name: `v${VERSION}`,
+              target_commitish: SHA,
+              name: `v${VERSION}`,
+              body: [intro, merged?.body].filter(Boolean).join('\n\n').slice(0, 120_000),
+              ...(!merged?.body && { generate_release_notes: true }),
+            };
+            let status;
+            for (let attempt = 1; attempt <= 3; attempt += 1) {
+              try {
+                status = (await github('releases', release)).status;
+                if (status === 201) return;
+                // An answer that got lost: the release may be there.
+                if ((await github(`releases/tags/v${VERSION}`)).status === 200) return;
+              } catch (err) {
+                status = err.message;
+              }
+            }
+            console.log(
+              `::error::Testers have v${VERSION}, but its GitHub Release couldn't be published (GitHub's answer: ${status}). Publish it by hand: gh release create v${VERSION} --target ${SHA}`,
+            );
+            process.exitCode = 1;
+          })();

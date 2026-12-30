@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import product from '../../.factory/product.json';
 import { version } from '../../package.json';
 
 // Uploads source maps to Sentry in a native build. Without the token there is nothing to upload to, so
@@ -29,6 +30,8 @@ const config: ExpoConfig = {
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#1f3a5f' },
   },
   plugins: ['expo-router', ...sentryUpload],
+  // Which project at Expo this is. Empty until the owner has made one: setup says how.
+  extra: product.mobile.expoProject ? { eas: { projectId: product.mobile.expoProject } } : {},
 };
 
 export default config;

@@ -99,7 +99,7 @@ jobs:
             /product/.github/workflows/release.yml /product/.github/workflows/sentry-issues.yml \
             /product/.github/workflows/staging-sentry.yml /product/.github/workflows/staging-sentry-run.yml \
             /mobile/.github/workflows/ci.yml /mobile/.github/workflows/mobile-preview.yml \
-            /mobile/.github/workflows/sentry-issues.yml \
+            /mobile/.github/workflows/release.yml /mobile/.github/workflows/sentry-issues.yml \
             /factory/.github/workflows/plugin-ci.yml /factory/.github/workflows/plugin-evals.yml
       # What release.yml does after a deploy, against the web product running here: /healthz, the
       # home page and the Playwright @smoke specs in a real browser.

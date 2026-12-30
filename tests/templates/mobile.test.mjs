@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
+import { mobileSettings, PRODUCT_FILE } from '../../plugins/factory/scripts/lib/product.mjs';
 import { isSecretPath } from '../../plugins/factory/guard/lib/rules.mjs';
 import {
   TEMPLATES_DIR,
@@ -230,6 +231,11 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
     const SHARED = 'packages/shared/src/index.ts';
     try {
       renderTemplates(SOURCES, dir, VALUES);
+      const mobile = mobileSettings('com.example.player', ['ios', 'android']);
+      writeFileSync(
+        join(dir, PRODUCT_FILE),
+        `${JSON.stringify({ platforms: ['mobile'], mobile })}\n`,
+      );
       for (const command of [
         'git init -q -b main',
         'pnpm install --no-frozen-lockfile',

@@ -1,0 +1,101 @@
+// @ts-check
+// Stands in for the EAS CLI (28.5.0) in release-mobile.test.mjs: the commands release.yml uses, with
+// the JSON fields it reads, as that version's source prints them. $RUNNER_TEMP/eas.json is Expo:
+// {who, project, builds, submissions, calls, next, fail: {'<command> <store>': text}, failOnce,
+//  build: {<store>: <status>}, submit: {<store>: <status or {message}>}, slow, lose}.
+// Every item needs one more look before it has its final status.
+import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const file = join(String(process.env.RUNNER_TEMP), 'eas.json');
+// The workflow asks about both stores at once: one stand-in at a time may change the file.
+const lock = `${file}.lock`;
+for (;;) {
+  try {
+    mkdirSync(lock);
+    break;
+  } catch {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
+process.on('exit', () => rmdirSync(lock));
+const expo = JSON.parse(readFileSync(file, 'utf8'));
+const args = process.argv.slice(2);
+const [command] = args;
+/** @param {string} name */
+const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const store = option('--platform') ?? '';
+const token = process.env.EXPO_TOKEN ?? '';
+expo.calls.push({ args, token, github: Boolean(process.env.GH_TOKEN) });
+
+/** @param {unknown} out @param {number} [code] */
+function end(out, code = 0) {
+  writeFileSync(file, JSON.stringify(expo));
+  if (out !== undefined) console.log(typeof out === 'string' ? out : JSON.stringify(out, null, 2));
+  process.exit(code);
+}
+/** @param {string} text */
+function fail(text) {
+  console.error(
+    `\u001b[31m${text}\u001b[39m\n    Error: ${command} command failed.`.split('\n')[0],
+  );
+  end(undefined, 1);
+}
+
+const app = { id: 'app', slug: 'demo', ownerAccount: { id: 'acc', name: 'octo' } };
+const wrong = expo.fail?.[`${command} ${store}`.trim()];
+if (wrong) fail(wrong);
+if (expo.failOnce?.[command] > 0) {
+  expo.failOnce[command] -= 1;
+  fail('Error: request to Expo failed');
+}
+
+/** What the CLI reads before it does anything. */
+const settings = () => JSON.parse(readFileSync('eas.json', 'utf8'));
+/** @param {any} item @param {any} final */
+function progress(item, final) {
+  item.looks += 1;
+  if (expo.slow || item.looks < 2) return { ...item, status: 'IN_PROGRESS' };
+  const status = typeof final === 'object' ? 'ERRORED' : (final ?? 'FINISHED');
+  const error = typeof final === 'object' ? { errorCode: 'SUBMISSION', ...final } : undefined;
+  return { ...item, status, ...(error && { error }) };
+}
+
+if (command === 'whoami') {
+  if (expo.who === 'signed-in') end({ status: 'signed-in', actor: { id: 'u' }, accounts: [] });
+  end({ status: expo.who }, 1);
+} else if (command === 'project:info') {
+  if (!expo.project) fail('Entity not authorized: AppEntity');
+  end('fullName  @octo/demo\nID        p');
+} else if (command === 'build') {
+  if (!args.includes('--non-interactive') || !args.includes('--json')) fail('would ask');
+  const profile = settings().build[String(option('--profile'))];
+  const number = String(expo.next++);
+  const build = { id: `b${number}`, platform: store.toUpperCase(), app, appBuildVersion: number };
+  expo.builds.push({ ...build, profile, looks: 0 });
+  end([{ ...build, status: 'NEW' }]);
+} else if (command === 'build:view') {
+  const build = expo.builds.find((/** @type {any} */ b) => b.id === args[1]);
+  const seen = progress(build, expo.build?.[build.platform.toLowerCase()]);
+  end(seen);
+} else if (command === 'submit') {
+  if (!args.includes('--non-interactive')) fail('would ask');
+  const profile = settings().submit[String(option('--profile'))];
+  if (store === 'ios' && !profile.ios?.ascAppId) fail('Set ascAppId in the submit profile');
+  const id = `s${expo.submissions.length + 1}`;
+  expo.submissions.push({
+    ...{ id, platform: store.toUpperCase(), app, looks: 0 },
+    submittedBuild: { id: option('--id') },
+    ...(store === 'android'
+      ? { androidConfig: { track: profile.android.track.toUpperCase() } }
+      : {}),
+    ...(store === 'ios' ? { iosConfig: { ascAppIdentifier: profile.ios.ascAppId } } : {}),
+  });
+  if (expo.lose) fail('Error: request to Expo failed');
+  end('✔ Submitted your app');
+} else if (command === 'submit:list') {
+  const mine = expo.submissions.filter(
+    (/** @type {any} */ s) => s.platform === store.toUpperCase(),
+  );
+  end(mine.map((/** @type {any} */ s) => progress(s, expo.submit?.[store])));
+} else fail(`not expected: ${args.join(' ')}`);

@@ -1,5 +1,5 @@
 // @ts-check
-// T29: release.yml's plan job (templates/web/scripts/release-plan.mjs), against a real git repo:
+// T29: release.yml's plan job (templates/common/scripts/release-plan.mjs), against a real git repo:
 // what each push or redeploy deploys, what it rolls back to, and what it refuses.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { TEMPLATES_DIR } from '../../plugins/factory/scripts/lib/templates.mjs';
 
-const SCRIPT = join(TEMPLATES_DIR, 'web', 'scripts', 'release-plan.mjs');
+const SCRIPT = join(TEMPLATES_DIR, 'common', 'scripts', 'release-plan.mjs');
 const { PlanError, compareTags, plan } = await import(pathToFileURL(SCRIPT).href);
 
 /** @type {string} */
