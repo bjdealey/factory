@@ -65,7 +65,8 @@ marker), which says what each store has and what to do. Nothing was undone, so d
 that is already released, or older than the latest, stops earlier and opens no issue: the run says why.
 
 - The cause is a setting at GitHub, Expo or a store, or one of them was down: once that's right, **the user** opens
-  the run and chooses "Re-run failed jobs". Any number of times is safe.
+  the run and chooses "Re-run failed jobs". Any number of times is safe: it sends nothing twice, uses a build that
+  wasn't sent yet, and builds anew only what failed. `/factory:resume` then watches it.
 - The cause is in the repo's files, `.factory/product.json` included: it needs a new version, since a run keeps
   the files of its own commit.
 - Google takes an app's very first release only by hand. The issue says which file to upload, and where.

@@ -15,7 +15,7 @@ described in `schemas/task-issue.md`.
         "parse() returns a ScreenModel for each fixture in tests/fixtures/components",
         "a file with a syntax error returns a ParseError naming the line"
       ],
-      "verify": "pnpm --filter web test -- src/compiler/parse.test.ts",
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/web/src/compiler/parse.test.ts",
       "likelyFiles": ["apps/web/src/compiler/parse.ts", "apps/web/src/compiler/parse.test.ts"],
       "spec": "spec/SPEC.md#compiler-input",
       "dependsOn": ["screen-model"],
@@ -35,8 +35,11 @@ described in `schemas/task-issue.md`.
 - **Small:** at most 5 likely files, one focused session. Over that, split it. An issue whose
   title needs "and" is usually two.
 - **Acceptance:** 1–5 statements a test or a person can check. No "works well", "is clean".
-- **Verify:** the one command that proves it, scoped to the issue's tests, using the product's
-  scripts (`pnpm --filter <app> test -- <file>`, `pnpm e2e -- <spec>`).
+- **Verify:** the one command that proves it, scoped to the issue's tests. It must fail when it finds no test to
+  run, which `--passWithNoTests=false` sees to: the product's own `test` scripts pass then.
+  - Web, api and shared code: `pnpm exec vitest run --passWithNoTests=false <file>`, with the path from the root.
+  - The app: `pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>`, with the path from `apps/mobile`.
+  - End to end, on the web: `pnpm e2e -- <spec>`.
 - **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
   an anchor.
 - **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.

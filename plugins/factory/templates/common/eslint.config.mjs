@@ -4,18 +4,28 @@ import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-// Code from before the factory was added, which .factory/product.json lists. A path there is a name, not a pattern.
+// In a repo that the factory was added to, the owner's code isn't checked: what .factory/product.json lists, where a
+// path is a name and not a pattern, and whatever is outside the folders and files below.
 const settings = new URL('.factory/product.json', import.meta.url);
 /** @type {string[]} */
 const existing =
   (existsSync(settings) && JSON.parse(readFileSync(settings, 'utf8')).existing) || [];
-const before = existing.map(
-  (path) => path.replace(/[\\?*[\]{}()!+@#]/g, '\\$&') + (path.endsWith('/') ? '**' : ''),
-);
+const checked = [
+  ...['apps', 'packages', 'scripts', 'e2e', 'spec', 'docs', 'tasks'],
+  ...['.claude', '.factory', '.railway'],
+  ...['eslint.config.mjs', 'vitest.config.ts', 'playwright.config.ts'],
+];
+const owners = [
+  ...(existing.length ? ['*', ...checked.map((name) => `!${name}`)] : []),
+  ...existing.map(
+    (path) => path.replace(/[\\?*[\]{}()!+@#]/g, '\\$&') + (path.endsWith('/') ? '**' : ''),
+  ),
+];
 
 export default tseslint.config(
   {
     ignores: [
+      ...owners,
       '**/node_modules/**',
       '**/dist/**',
       '**/build/**',
@@ -25,7 +35,6 @@ export default tseslint.config(
       '.factory/**',
       // Build's agents work in worktrees here, each a whole copy of the repo (CP6).
       '.claude/**',
-      ...before,
     ],
   },
   js.configs.recommended,

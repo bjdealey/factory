@@ -59,13 +59,15 @@ describe('the adoption PR', () => {
       '`.github/workflows/mine.yml`',
       '**Only you merge it.**',
       '/factory:start --continue',
+      'The same goes for files you add beside it later',
+      '`npm run original:test` runs yours',
     ])
       assert.ok(body.includes(text), text);
     assert.doesNotMatch(body, /GitHub Pages|undefined|\n\n\n/);
     // A repo with nothing to rename or merge.
     const bare = opened(adopt(repoWith({ 'README.md': '# Mine\n' }), [], { answers: OPENED })).body;
     assert.match(bare, /No existing file changes/);
-    assert.doesNotMatch(bare, /Renamed scripts|Your workflows|undefined/);
+    assert.doesNotMatch(bare, /Renamed scripts|Your workflows|original:test|undefined/);
   });
 
   it("keeps the factory's files out of a site that Jekyll builds", async () => {

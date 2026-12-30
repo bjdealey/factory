@@ -12,6 +12,7 @@ import { ESTIMATES } from './budget.mjs';
 import { readRuns, usedByRuns } from './lib/build-runs.mjs';
 import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
+import { usesRest } from './lib/gh-rest.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { GH, PLUGIN_ROOT } from './lib/plugin.mjs';
@@ -35,7 +36,7 @@ const WINDOWS_GIT_DIR_MAX = 220;
 const WORKTREE_NAME = 40;
 
 /**
- * @typedef {{ ok: boolean, detail: string, warnings?: string[], unread?: boolean }} Probe
+ * @typedef {{ ok: boolean, detail: string, warnings?: string[], unread?: boolean, steps?: string }} Probe
  * @typedef {{ number: number, title: string, state: string, labels: { name: string }[], body: string }} GhIssue
  * @typedef {{ number: number, state: string, headRefName: string, body: string, isDraft?: boolean, createdAt?: string }} GhPr
  * @typedef {{ status: string, conclusion: string, url: string }} GhRun
@@ -133,7 +134,8 @@ export function assess(facts, { plugin, maxAgentCalls, maxParallel, now }) {
     facts.protection.detail,
     facts.protection.unread
       ? 'Run /factory:build again once GitHub answers. If it keeps saying this, its reason above is what to fix.'
-      : `Run node "${plugin}/scripts/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`,
+      : (facts.protection.steps ??
+          `Run node "${plugin}/scripts/protect-repo.mjs" ${repo} yourself: Claude doesn't change branch protection.`),
   );
   check(
     'skills',
@@ -498,6 +500,47 @@ export function guardProbe(repo) {
 }
 
 /**
+ * How the user puts protection right in a browser, for a cloud session: they may have no computer with the plugin.
+ * @param {string[]} wrong what protect-repo found @param {string} repo
+ */
+export function browserSteps(wrong, repo) {
+  /** @type {{ id: string, browser?: string }[]} */
+  const setup = JSON.parse(
+    readFileSync(join(PLUGIN_ROOT, 'skills', 'setup', 'setup.json'), 'utf8'),
+  );
+  // GitHub shows the list only to those who may edit the ruleset, so this says nothing against it.
+  const hidden = (/** @type {string} */ line) => / — its bypass list can't be read$/.test(line);
+  const steps = /** @type {const} */ ([
+    [/^ruleset /, 'protect-repo'],
+    [/^environment /, 'production-environment'],
+    [/^secret scanning/, 'secret-scanning'],
+  ])
+    .filter(([pattern]) => wrong.some((line) => pattern.test(line) && !hidden(line)))
+    .map(([, id]) => setup.find((step) => step.id === id)?.browser ?? '');
+  const again = wrong
+    .filter((line) => line.startsWith('ruleset ') && !line.endsWith(' missing') && !hidden(line))
+    .map((line) => line.split(' ')[1]);
+  const missing = wrong
+    .filter((line) => line.startsWith('ruleset ') && line.endsWith(' missing'))
+    .map((line) => line.split(' ')[1]);
+  const which = [...again, ...missing];
+  if (again.length)
+    steps.unshift(
+      `On https://github.com/{{repo}}/settings/rules, delete ${again.join(' and ')}: it isn't as it should be, and the next step makes it again.`,
+    );
+  if (which.length === 1)
+    steps[again.length ? 1 : 0] +=
+      ` Here only ${which[0]} is needed: leave the other one as it is.`;
+  for (const line of wrong.filter(hidden))
+    steps.push(
+      `On https://github.com/{{repo}}/settings/rules, open ${line.split(' ')[1]} and see that its bypass list is empty: this session can't read it.`,
+    );
+  return `These are the user's to do, in a browser, since Claude doesn't change branch protection. ${steps.map((step, i) => `(${i + 1}) ${step}`).join(' ')}`
+    .replaceAll('{{repo}}', repo)
+    .trim();
+}
+
+/**
  * Runs one of this plugin's read-only checks and reports whether it passed, with what it
  * couldn't read in a cloud session.
  * @param {string[]} args the script and its arguments
@@ -517,6 +560,16 @@ export function probe([script, ...args], failure) {
       unread: true,
       detail: `GitHub couldn't be read, so protection isn't known (${(result.stderr ?? '').trim().split('\n')[0]})`,
     };
+  }
+  if (script === 'protect-repo.mjs' && result.status === 1) {
+    const wrong = [...(result.stdout ?? '').matchAll(/^❌ (.*)$/gm)].map((m) => m[1]);
+    if (wrong.length)
+      return {
+        ok: false,
+        detail: `${failure}: ${wrong.join('; ')}`,
+        ...(usesRest(process.env) && { steps: browserSteps(wrong, args[0]) }),
+        ...more,
+      };
   }
   return result.status === 0
     ? {

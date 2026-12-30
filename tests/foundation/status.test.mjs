@@ -106,6 +106,26 @@ describe('status', () => {
     });
   });
 
+  test('says that a block is over once a release has been published since', () => {
+    const base = JSON.parse(readFileSync(join(LEDGERS, 'blocked.json'), 'utf8'));
+    const releases = JSON.parse(
+      readFileSync(join(GH_FIXTURES, 'released', 'releases.json'), 'utf8'),
+    );
+    const [{ publishedAt }] = releases;
+    const env = { FACTORY_GH_FIXTURES: join(GH_FIXTURES, 'released') };
+    const next = (/** @type {number} */ after, resumeStage = 'gate2', args = ['--json']) => {
+      const since = new Date(Date.parse(publishedAt) + after).toISOString();
+      const dir = project({ ...base, blocked: { ...base.blocked, resumeStage, since } });
+      return JSON.parse(status(dir, args, env).stdout).next;
+    };
+    assert.match(next(-1000).text, /published since, so this block is over\. Run \/factory:resume/);
+    assert.match(next(1000).text, /^Blocked: /);
+    // Another block isn't about a release: a hotfix can go out during the next cycle.
+    for (const stage of ['build', 'verify', 'operate'])
+      assert.match(next(-1000, stage).text, /^Blocked: /);
+    assert.match(next(-1000, 'gate2', ['--json', '--offline']).text, /^Blocked: /);
+  });
+
   test('lists open factory:* PRs and issues only, with read-only gh calls', () => {
     const dir = project('mid-build');
     const log = join(dir, 'gh.log');

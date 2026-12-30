@@ -125,11 +125,19 @@ describe('a mobile release that fails', () => {
 
   it('says that it does not know, when the wait ended first', async () => {
     const { body } = await failing({ expo: { slow: true } }, { WAIT_MINUTES: '0' });
-    assert.match(body, /the wait for the build ended first`\. Nothing sends it when it's done/);
+    assert.match(
+      body,
+      /the wait for the build ended first`\. Running this again sends it once it's done/,
+    );
   });
 
-  it('can run again after any partial failure, with higher numbers, and closes its issue', async () => {
-    for (const expo of [{ submit: { ios: NO } }, { build: { android: 'ERRORED' } }]) {
+  it('can run again after any partial failure, with a higher number for what failed, and closes its issue', async () => {
+    /** @type {[Record<string, unknown>, number, number][]} */
+    const cases = [
+      [{ submit: { ios: NO } }, 44, 42],
+      [{ build: { android: 'ERRORED' } }, 41, 44],
+    ];
+    for (const [expo, ios, android] of cases) {
       await failing({ expo }, {}, async (w) => {
         // Again, and it fails again: still one issue.
         assert.ok(!(await w.run({}, { failedOnly: true })).ok);
@@ -142,8 +150,11 @@ describe('a mobile release that fails', () => {
         const { ok, log } = await w.run({}, { failedOnly: true });
         assert.ok(ok, log);
         const numbers = w.expo().builds.map((/** @type {any} */ b) => Number(b.appBuildVersion));
-        assert.deepEqual(numbers, [41, 42, 43, 44, 45, 46]);
-        assert.match(w.github.releases[0].body, /\(build 45\).*\(build 46\)/);
+        assert.deepEqual(numbers, [41, 42, 43, 44]);
+        assert.match(
+          w.github.releases[0].body,
+          new RegExp(`\\(build ${ios}\\).*\\(build ${android}\\)`),
+        );
         assert.equal(w.github.releases.length, 1);
         assert.equal(w.github.issues[0].state, 'closed');
         assert.match(

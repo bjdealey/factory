@@ -17,8 +17,9 @@ Arguments: `$ARGUMENTS`
     [feature.md](references/feature.md), which says how each step below differs. The one exception is a repo that the factory
     was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
     its first cycle isn't over, so this is no feature: do what `--continue` does.
-  - **Another git repo, with its `origin` on GitHub**: do step 0, then go to [convert.md](references/convert.md), which offers
-    to add the factory to it.
+  - **Another git repo, with its `origin` on GitHub**: do step 0, then **open [convert.md](references/convert.md) with the Read tool
+    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo, and
+    nothing of step 1 is asked or mentioned until they've answered it.
   - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
@@ -176,7 +177,9 @@ during the build or after it. List the open steps, and that, under the PR's "Kno
 
 **In a cloud session** the checklist checks nothing: it lists the steps, and exits 1. Carry on with
 step 4, and in step 11 list under the PR's "Known risks" the setup steps that couldn't be checked. For a mobile
-product, show the user the list now, since each step says how to do it in a browser, ask for the two IDs if they have them, and
+product, also ask them to allow `api.expo.dev` in the cloud environment's settings, under Network access (if you have
+a tool that updates the environment, propose it with that instead): without it, adding a package to the app falls back on an
+older list of versions. Build works either way. Then show the user the list, since each step says how to do it in a browser, ask for the two IDs if they have them, and
 don't wait for the rest: Build needs only the protection. For a web product, also say there that the user
 should run `/factory:start --continue` in the product folder on their computer before merging: it starts with that
 checklist. (`/factory:setup` checks only the computer.)

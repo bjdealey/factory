@@ -4,7 +4,8 @@
 // what Verify does next, and for a run prints the verify workflow's args. It waits, without
 // spending model tokens, for ci on develop HEAD to finish and for staging to run it (up to 15
 // minutes), and then for the product's own test that errors on staging reach Sentry (up to 15 more),
-// so run it as a background shell command. It changes nothing but to start that test.
+// so run it as a background shell command. It changes nothing but to start that test, and preview
+// jobs that GitHub never started. When develop moves on meanwhile, it starts over with the new commit.
 //
 // A mobile product has no staging: there it waits for ci and the commit's mobile-preview run instead,
 // at most 110 minutes in all.
@@ -53,7 +54,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
- * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string }} GhRun
+ * @typedef {{ databaseId: number, headSha: string, status: string, conclusion: string, url: string, event?: string }} GhRun
  * @typedef {{ number: number, title: string, labels: { name: string }[] }} GhIssue
  * @typedef {{ databaseId: number, workflowName: string, status: string, conclusion: string, attempt: number, url: string }} CommitRun
  *
@@ -61,8 +62,11 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {string} repo
  * @property {string[]} platforms
  * @property {{ state: string, pr: number | null, at: string | null } | null} gate1
- * @property {string} stage the ledger's stage
+ * @property {string} stage the ledger's stage, or the one that a block interrupted
  * @property {{ pr: number, merged: boolean } | null} gate2 the ledger's release PR, and whether it merged
+ * @property {'running' | 'failed' | 'done' | 'none'} [releaseRun] release.yml's run on that merge, read once it merged
+ * @property {boolean} [pending] develop changes files that main lacks
+ * @property {boolean} [onlyBumped] develop is the commit the release PR describes, but for its version bump
  * @property {Probe} guard
  * @property {{ number: number, url: string, body: string } | null} releasePr open, develop → main
  * @property {string} developSha
@@ -86,7 +90,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @typedef {{ id: string, ok: boolean, detail: string, fix: string }} Check
  */
 
-/** @typedef {{ url: string, ready: boolean, detail: string, flows: import('./preview-mobile.mjs').Flow[], unread?: boolean }} MobilePreview */
+/** @typedef {{ url: string, ready: boolean, detail: string, flows: import('./preview-mobile.mjs').Flow[], cause?: import('./preview-mobile.mjs').Cause, unread?: boolean }} MobilePreview */
 
 /** Facts not read yet: assess stops at the guard before it needs any of them. @type {Facts} */
 const UNREAD = {
@@ -193,6 +197,9 @@ function previewFix(app) {
   if (!app || (app.unread && !missing)) return `Once GitHub can be read, ${again}.`;
   if (app.detail.includes(PRODUCT_FILE))
     return `Correct ${PRODUCT_FILE} in a PR into develop that you merge yourself. Then ${again}.`;
+  if (app.cause === 'machine')
+    return `Nothing is wrong with the app. In an hour or so, ${again}: it has GitHub try once more by itself.`;
+  if (app.cause === 'moved') return `To look at the new commit, ${again}.`;
   if (app.url && app.detail.startsWith('gave up after'))
     return `The run (${app.url}) is still going, often in the queue for a Mac. Once it finishes, ${again}.`;
   if (!app.url)
@@ -246,7 +253,9 @@ export function assess(facts, { plugin }) {
     'Open a new Claude Code session in the product folder and run /factory:verify there: the guard only loads in a session started inside the product repo.',
   );
   if (!guarded) return failed();
-  if (facts.gate2?.merged && facts.stage === 'gate2') {
+  // A release that failed is over once there is a fix for it to build or to verify.
+  const fixing = facts.releaseRun === 'failed' && (buildIssues.length > 0 || facts.pending);
+  if (facts.gate2?.merged && facts.stage === 'gate2' && !fixing) {
     return {
       ...decided('watch', `release PR #${facts.gate2.pr} merged; its release isn't recorded yet`),
       releasePr: facts.gate2.pr,
@@ -254,7 +263,7 @@ export function assess(facts, { plugin }) {
   }
   if (facts.releasePr) {
     const dossierSha = DOSSIER_SHA.exec(facts.releasePr.body)?.[1] ?? '';
-    if (dossierSha && facts.developSha.startsWith(dossierSha)) {
+    if (dossierSha && (facts.developSha.startsWith(dossierSha) || facts.onlyBumped)) {
       return decided(
         'gate2',
         `release PR #${facts.releasePr.number} is open and describes develop HEAD`,
@@ -323,13 +332,15 @@ export function assess(facts, { plugin }) {
   const mobile = facts.platforms.includes('mobile');
   const preview = facts.preview;
   const app = facts.app;
+  // A flow that failed is what Verify is for: its checks file it, and Build fixes it.
+  const failing = !app?.ready && app?.cause === 'flows' && app.flows.length > 0;
   if (
     mobile &&
     !check(
       'preview',
-      Boolean(app?.ready),
-      app?.ready
-        ? `the app ran as ${facts.developSha.slice(0, 7)}: ${app.detail}`
+      Boolean(app?.ready) || failing,
+      app?.ready || failing
+        ? `the app ran as ${facts.developSha.slice(0, 7)}: ${app?.detail}`
         : `the mobile preview of ${facts.developSha.slice(0, 7)} isn't ready: ${app?.detail ?? 'not read'}`,
       previewFix(app),
     )
@@ -479,8 +490,77 @@ const listReleases = (repo) =>
     'tagName,isDraft,publishedAt',
   ]);
 
-/** @param {string[]} argv */
-function main(argv) {
+/**
+ * How release.yml's newest run on a merged release PR is doing.
+ * @param {string} repo @param {string} [merge] the merge commit
+ * @returns {NonNullable<Facts['releaseRun']>}
+ */
+function releaseRun(repo, merge) {
+  /** @type {GhRun[]} */
+  const runs = ghJson([
+    'run',
+    'list',
+    '--repo',
+    repo,
+    '--workflow',
+    'release.yml',
+    '--limit',
+    '10',
+    '--json',
+    'databaseId,headSha,status,conclusion,url,event',
+  ]);
+  // A rollback is started by hand, on the same commit.
+  const run = runs.find((r) => r.headSha === merge && r.event !== 'workflow_dispatch');
+  if (!run) return 'none';
+  if (run.status !== 'completed') return 'running';
+  return run.conclusion === 'success' ? 'done' : 'failed';
+}
+
+/**
+ * Whether develop is the commit that the release PR describes, but for the version bump that Verify itself
+ * merged after its checks: only the version in package.json, and CHANGELOG.md.
+ * @param {string} body @param {string} head
+ */
+function onlyBumped(body, head) {
+  const sha = DOSSIER_SHA.exec(body)?.[1];
+  if (!sha || head.startsWith(sha)) return false;
+  try {
+    git(['merge-base', '--is-ancestor', sha, head]);
+    const files = git(['diff', '--name-only', sha, head]).split('\n').filter(Boolean);
+    if (files.some((file) => !['package.json', 'CHANGELOG.md'].includes(file))) return false;
+    const [before, after] = [sha, head].map((at) => {
+      const json = JSON.parse(git(['show', `${at}:package.json`]));
+      return JSON.stringify({ ...json, version: '' });
+    });
+    return before === after;
+  } catch {
+    // This checkout doesn't have that commit, or no package.json: verify again.
+    return false;
+  }
+}
+
+/** How often this starts over because develop moved on, and until when it does so without a preview's time limit. */
+const RESTARTS = 3;
+const RESTART_MS = 45 * 60_000;
+/** The seconds that a new commit's preview needs at the least. */
+const RESTART_LEFT = 20 * 60;
+
+/** Whether develop has moved on since. If that can't be read, what was found stands. @param {string} sha */
+function developMoved(sha) {
+  try {
+    git(['fetch', '--quiet', 'origin', 'develop']);
+    return git(['rev-parse', 'origin/develop']).trim() !== sha;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {string[]} argv
+ * @param {{ began?: number, restarts?: number }} [before] when it first started, and how often it started over
+ * @returns {number}
+ */
+function main(argv, { began = Date.now(), restarts = 0 } = {}) {
   let values;
   try {
     ({ values } = parseArgs({
@@ -550,20 +630,25 @@ function main(argv) {
       '--json',
       'number,url,body',
     ]);
+    const releasing = ledger.gates?.gate2?.pr;
+    const view = releasing
+      ? ghJson(['pr', 'view', String(releasing), ...r, '--json', 'state,mergeCommit'])
+      : null;
+    const merged = view?.state === 'MERGED';
+    const stage = String(ledger.blocked?.resumeStage ?? ledger.stage);
     /** @type {Facts} */
     const facts = {
       repo,
       platforms: ledger.platforms ?? [],
       gate1: ledger.gates?.gate1 ?? null,
-      stage: String(ledger.stage),
-      gate2: ledger.gates?.gate2?.pr
-        ? {
-            pr: ledger.gates.gate2.pr,
-            merged:
-              ghJson(['pr', 'view', String(ledger.gates.gate2.pr), ...r, '--json', 'state'])
-                .state === 'MERGED',
-          }
-        : null,
+      stage,
+      gate2: releasing ? { pr: releasing, merged } : null,
+      ...(merged &&
+        stage === 'gate2' && {
+          releaseRun: releaseRun(repo, view.mergeCommit?.oid),
+          pending: git(['diff', '--name-only', 'origin/main...origin/develop']).trim() !== '',
+        }),
+      onlyBumped: releasePr ? onlyBumped(releasePr.body, developSha) : false,
       guard,
       releasePr,
       developSha,
@@ -614,7 +699,11 @@ function main(argv) {
     let result = assess(facts, { plugin });
     if (result.next === 'read-deploy') {
       const started = Date.now();
-      facts.ci = waitForCi(repo, developSha, ciTimeout * 60_000, interval * 1000);
+      // An app's whole wait, ci's part included, ends with the preview's.
+      const ciMs = facts.platforms.includes('mobile')
+        ? Math.min(ciTimeout * 60_000, previewTimeout * 1000)
+        : ciTimeout * 60_000;
+      facts.ci = waitForCi(repo, developSha, ciMs, interval * 1000);
       facts.preview = null;
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('mobile')) {
         // It has been running beside ci since the same push.
@@ -669,6 +758,18 @@ function main(argv) {
         if (!facts.preview?.ready && !skipped) facts.developRuns = runsOnHead();
       }
       result = assess(facts, { plugin });
+      if (result.next === 'blocked' && restarts < RESTARTS) {
+        const mobile = facts.platforms.includes('mobile');
+        const left = timeLeft(previewTimeout, Date.now() - started);
+        const time = mobile ? left >= RESTART_LEFT : Date.now() - began < RESTART_MS;
+        if (time && developMoved(developSha)) {
+          process.stderr.write('verify-plan: develop has a newer commit: starting over with it\n');
+          return main([...argv, ...(mobile ? ['--preview-timeout', String(left)] : [])], {
+            began,
+            restarts: restarts + 1,
+          });
+        }
+      }
     }
     if (result.next === 'read-sentry') {
       const intervalMs = Math.max(interval, 1) * 1000;

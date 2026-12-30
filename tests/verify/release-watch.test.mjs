@@ -132,7 +132,7 @@ describe('release-watch.mjs', () => {
     assert.equal(l.stage, 'operate');
   });
 
-  it('a mobile release: reads what the product is, times out after 45 minutes and finds it later', () => {
+  it('a mobile release: reads what the product is, waits longer than for a site, and finds it later', () => {
     writeFileSync(
       join(dir, 'factory', 'ledger.json'),
       JSON.stringify({ ...ledger(), platforms: ['mobile'] }),
@@ -151,7 +151,7 @@ describe('release-watch.mjs', () => {
     assert.match(JSON.parse(later.stdout).detail, /with the stores for your testers/);
     assert.equal(ledger().stage, 'operate');
     const source = readFileSync(join(BIN, 'release-watch.mjs'), 'utf8');
-    assert.match(source, /number\(values\.timeout, 45\)/);
+    assert.match(source, /number\(values\.timeout, mobile \? 110 : 45\)/);
   });
 
   it('rolled back: blocks the stage with the rollback issue for Operate', () => {
@@ -170,7 +170,9 @@ describe('release-watch.mjs', () => {
   });
 
   it('only watches: it ignores runs for other commits and never starts one', () => {
-    seed({ runs: [{ workflow: 'release.yml', ...run({ headSha: 'other' }) }] });
+    // The newest is a rollback, which is started by hand on the same commit.
+    const byHand = { workflow: 'release.yml', ...run({ event: 'workflow_dispatch' }) };
+    seed({ runs: [byHand, { workflow: 'release.yml', ...run({ headSha: 'other' }) }] });
     const out = node('release-watch.mjs', ['41', '--interval', '0', '--timeout', '0']);
     assert.equal(out.status, 8);
     assert.equal(JSON.parse(out.stdout).outcome, 'timeout');

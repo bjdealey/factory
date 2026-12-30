@@ -100,7 +100,10 @@ describe('adopt-repo', () => {
     const text = (/** @type {string} */ file) => readFileSync(join(clone, file), 'utf8');
     assert.match(text('.gitignore'), /^\*\.tmp\n[\s\S]*node_modules/);
     assert.match(text('.gitattributes'), /\n\*\.svg binary\n$/);
-    assert.match(text('.prettierignore'), /^sounds\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/);
+    assert.match(
+      text('.prettierignore'),
+      /^sounds\n[\s\S]*\n\/\*\n!\/apps\/\n[\s\S]*pnpm-lock\.yaml[\s\S]*\/ipod\.js\n/,
+    );
     const pkg = JSON.parse(text('package.json'));
     assert.equal(pkg.scripts.start, 'python3 serve.py');
     assert.match(pkg.scripts.test, /^vitest run/);
@@ -157,6 +160,13 @@ describe('adopt-repo', () => {
       assert.equal(own('node --test', [path]), null, path);
   });
 
+  it("tells later sessions which code is the owner's, and which command runs its tests", () => {
+    const text = readFileSync(join(clone, 'CLAUDE.md'), 'utf8');
+    assert.match(text, /## The code from before the factory/);
+    assert.match(text, /outside the factory's folders \(`apps\/`, `packages\/`,/);
+    assert.match(text, /`npm run original:test` runs the owner's/);
+  });
+
   it('lists a whole folder only where it adds nothing', () => {
     assert.deepEqual(settings?.existing, json.existing);
     for (const path of ['src/', 'sounds/', 'dist/', 'test/', 'docs/img/', 'docs/notes.md'])
@@ -168,63 +178,89 @@ describe('adopt-repo', () => {
   });
 
   // plugin-ci's `templates` job doesn't install this repo's packages.
-  it('has ESLint, Prettier and release.yml skip exactly those', { skip: TOOLCHAIN }, async () => {
-    const { ESLint } = await import('eslint');
-    const { getFileInfo } = await import('prettier');
-    // The parts of its settings that say what to skip. typescript-eslint isn't installed here.
-    for (const name of ['@eslint/js', 'globals']) {
-      mkdirSync(join(clone, 'node_modules', name, '..'), { recursive: true });
-      const real = fileURLToPath(new URL(`../../node_modules/${name}`, import.meta.url));
-      symlinkSync(real, join(clone, 'node_modules', name), 'junction');
-    }
-    write(clone, {
-      'node_modules/typescript-eslint/package.json': '{"type":"module","exports":"./index.js"}',
-      'node_modules/typescript-eslint/index.js':
-        'export default { config: (...all) => all.map(({ rules, ...c }) => c), configs: { recommended: [] } };\n',
-    });
-    const eslint = new ESLint({ cwd: clone });
-    const ignorePath = join(clone, '.prettierignore');
-    const release = readFileSync(join(clone, '.github/workflows/release.yml'), 'utf8');
-    const block = /paths-ignore:\n((?: +- .*\n)+)/.exec(release)?.[1] ?? '';
-    const patterns = [...block.matchAll(/- (['"])(.*)\1$/gm)].map(([, quote, text]) =>
-      quote === "'" ? text.replace(/''/g, "'") : JSON.parse(`"${text}"`),
-    );
-    // GitHub's filter patterns, but for the signs that adopting always escapes.
-    const matchers = patterns.map((p) => {
-      assert.doesNotMatch(p.replace(/\\./g, ''), /[?+[\]!]/, p);
-      const parts = p.replace(/\\(.)|(\*\*)|(\*)|([.()|^${}])/g, (/** @type {string[]} */ ...m) =>
-        m[2] ? '.*' : m[3] ? '[^/]*' : `\\${m[1] ?? m[0]}`,
+  it(
+    'has ESLint, Prettier and release.yml skip those, and what the owner adds beside them',
+    { skip: TOOLCHAIN },
+    async () => {
+      const { ESLint } = await import('eslint');
+      const { getFileInfo } = await import('prettier');
+      // The parts of its settings that say what to skip. typescript-eslint isn't installed here.
+      for (const name of ['@eslint/js', 'globals']) {
+        mkdirSync(join(clone, 'node_modules', name, '..'), { recursive: true });
+        const real = fileURLToPath(new URL(`../../node_modules/${name}`, import.meta.url));
+        symlinkSync(real, join(clone, 'node_modules', name), 'junction');
+      }
+      write(clone, {
+        'node_modules/typescript-eslint/package.json': '{"type":"module","exports":"./index.js"}',
+        'node_modules/typescript-eslint/index.js':
+          'export default { config: (...all) => all.map(({ rules, ...c }) => c), configs: { recommended: [] } };\n',
+      });
+      const eslint = new ESLint({ cwd: clone });
+      const ignorePath = join(clone, '.prettierignore');
+      const release = readFileSync(join(clone, '.github/workflows/release.yml'), 'utf8');
+      const block = /paths:\n((?: +- .*\n)+)/.exec(release)?.[1] ?? '';
+      const patterns = [...block.matchAll(/- (['"])(.*)\1$/gm)].map(([, quote, text]) =>
+        quote === "'" ? text.replace(/''/g, "'") : JSON.parse(`"${text}"`),
       );
-      return new RegExp(`^${parts}$`);
-    });
-    const skipped = (/** @type {string} */ file) => matchers.some((m) => m.test(file));
+      // GitHub's filter patterns, but for the signs that adopting always escapes. The last match wins.
+      const matchers = patterns.map((pattern) => {
+        const p = pattern.replace(/^!/, '');
+        assert.doesNotMatch(p.replace(/\\./g, ''), /[?+[\]!]/, p);
+        const parts = p.replace(
+          /\\(.)|(\*\*)|(\*)|([.()|^${}])/g,
+          (/** @type {string[]} */ ...m) => (m[2] ? '.*' : m[3] ? '[^/]*' : `\\${m[1] ?? m[0]}`),
+        );
+        return { starts: p === pattern, test: new RegExp(`^${parts}$`) };
+      });
+      const skipped = (/** @type {string} */ file) =>
+        !matchers.findLast((m) => m.test.test(file))?.starts;
 
-    const theirs = Object.keys(ODD).filter((file) => !MERGED.includes(file));
-    for (const file of theirs) {
-      assert.ok(skipped(file), `release.yml: ${file}`);
-      const { ignored } = await getFileInfo(join(clone, file), { ignorePath });
-      assert.ok(ignored, `Prettier: ${file}`);
-      if (/\.m?js$/.test(file))
-        assert.ok(await eslint.isPathIgnored(join(clone, file)), `ESLint: ${file}`);
-    }
-    assert.ok(skipped('src/deep/new.js'), 'a new file beside theirs');
-    for (const file of [
-      'scripts/new.mjs',
-      'apps/mobile/src/new.ts',
-      'new.mjs',
-      'photo 1 copy.js',
-    ]) {
-      assert.ok(!skipped(file), `release.yml: ${file}`);
-      const { ignored } = await getFileInfo(join(clone, file), { ignorePath });
-      assert.ok(!ignored, `Prettier: ${file}`);
-      if (/\.m?js$/.test(file))
-        assert.ok(!(await eslint.isPathIgnored(join(clone, file))), `ESLint: ${file}`);
-    }
-    for (const file of json.added.filter((/** @type {string} */ f) =>
-      /^(?:apps|packages)\//.test(f),
-    ))
-      assert.ok(!skipped(file), file);
-  });
+      const theirs = Object.keys(ODD).filter((file) => !MERGED.includes(file));
+      for (const file of theirs) {
+        assert.ok(skipped(file), `release.yml: ${file}`);
+        const { ignored } = await getFileInfo(join(clone, file), { ignorePath });
+        assert.ok(ignored, `Prettier: ${file}`);
+        if (/\.m?js$/.test(file))
+          assert.ok(await eslint.isPathIgnored(join(clone, file)), `ESLint: ${file}`);
+      }
+      for (const file of ['pnpm-lock.yaml', '.factory/product.json', '.factory/operate/TRIAGE.md'])
+        assert.ok((await getFileInfo(join(clone, file), { ignorePath })).ignored, file);
+      for (const file of [
+        ...[
+          '.github/dependabot.yml',
+          '.github/late.js',
+          '.github/workflows/mine2.yml',
+          '.claude/commands/x.md',
+        ],
+        ...['e2e/site.js', 'playwright.config.ts', 'tailwind.config.ts'],
+        'src/deep/new.js',
+        'new.mjs',
+        'photo 1 copy.js',
+        'lib/a.js',
+        'new.json',
+      ]) {
+        assert.ok(skipped(file), `release.yml: ${file}`);
+        const { ignored } = await getFileInfo(join(clone, file), { ignorePath });
+        assert.ok(ignored, `Prettier: ${file}`);
+        if (/\.m?js$/.test(file))
+          assert.ok(await eslint.isPathIgnored(join(clone, file)), `ESLint: ${file}`);
+      }
+      for (const file of [
+        ...['scripts/new.mjs', 'apps/mobile/src/new.ts', 'apps/mobile/new.js'],
+        ...['packages/shared/src/new.js', 'eslint.config.mjs', '.github/workflows/ci.yml'],
+      ]) {
+        assert.ok(!skipped(file), `release.yml: ${file}`);
+        const { ignored } = await getFileInfo(join(clone, file), { ignorePath });
+        assert.ok(!ignored, `Prettier: ${file}`);
+        if (/\.m?js$/.test(file))
+          assert.ok(!(await eslint.isPathIgnored(join(clone, file))), `ESLint: ${file}`);
+      }
+      for (const file of json.added.filter((/** @type {string} */ f) =>
+        /^(?:apps|packages)\//.test(f),
+      ))
+        assert.ok(!skipped(file), file);
+    },
+  );
 
   it('the merge of the adoption releases nothing', () => {
     git(clone, 'fetch', '-q', '--tags');

@@ -177,6 +177,12 @@ The plugin's scripts moved from `bin/` to `scripts/`, because claude.ai refuses 
 - **Guard hooks:** they're now 1.4.0, which also blocks sending an app to a store and reading the stores' keys. Run `node <plugin>/scripts/update-hooks.mjs <repo folder>` on your computer, or in a cloud session ask Claude to open the PR that updates the guard hooks. You merge that PR into `develop`.
 - **A website** needs nothing else, and works as before. It can't become an app: make that a product of its own.
 
+### Updating a product to 0.12.1
+
+- **Guard hooks** haven't changed.
+- **An app** made with 0.12.0 keeps its own `release.yml`, which builds for every store again when a failed release is run again. To have the new one, copy the `Build it and send it to testers` step and the issue texts from `plugins/factory/templates/mobile/.github/workflows/release.yml`, in a PR that you merge.
+- **A repo that the factory was added to** with 0.12.0 checks files that you add beside your own code later. List them under `existing` in `.factory/product.json`, in `.prettierignore` and in `release.yml`'s `paths-ignore`.
+
 ## Repository layout
 
 ```text

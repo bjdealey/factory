@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Takes a product - a website, or an iPhone and Android app - from idea to production with two human gates: merge the spec PR, merge the release PR. Starts from nothing or from an existing repo.",
   "author": { "name": "bjdealey" },
   "homepage": "https://github.com/bjdealey/factory",

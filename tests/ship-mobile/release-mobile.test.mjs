@@ -291,7 +291,7 @@ describe('release-mobile', () => {
   it('publishes nothing unless every store has the upload', async () => {
     /** @type {[string, Record<string, unknown>, string[]][]} */
     const cases = [
-      ['no build', { fail: { 'build ios': 'Error: no credentials' } }, ['build-failed', 'built']],
+      ['no build', { fail: { 'build ios': 'Error: no credentials' } }, ['build-failed', 'waiting']],
       ['a failed build', { build: { android: 'ERRORED' } }, ['built', 'build-failed']],
       ['a cancelled build', { build: { ios: 'CANCELED' } }, ['build-failed', 'built']],
       ['a refusal', { submit: { ios: { message: 'No.' } } }, ['submit-failed', 'submitted']],
@@ -315,6 +315,90 @@ describe('release-mobile', () => {
         assert.equal(w.github.releases.length, 0, name);
       });
     }
+  });
+
+  it('takes over what an earlier try did, and builds only what is missing', async () => {
+    /**
+     * What the second try sends to Expo, after a first one that failed.
+     * @param {Record<string, unknown>} expo @param {Record<string, unknown>} then @param {Record<string, string>} [override]
+     */
+    const second = async (expo, then, override) => {
+      /** @type {string[]} */
+      let more = [];
+      await using({ expo }, async (w) => {
+        assert.ok(!(await w.run(override)).ok);
+        const before = sent(w).length;
+        w.change({ fail: {}, build: {}, submit: {}, slow: false, stuck: '', ...then });
+        const { ok, log } = await w.run({}, { failedOnly: true });
+        assert.ok(ok, log);
+        more = sent(w).slice(before);
+        assert.equal(w.github.releases.length, 1);
+      });
+      return more;
+    };
+    // The store refused iOS: Android has its build already.
+    assert.deepEqual(await second({ submit: { ios: { message: 'No.' } } }, {}), [
+      'build ios',
+      'submit ios',
+    ]);
+    // One build failed: the other one is there, and wasn't sent.
+    const other = await second({ build: { android: 'ERRORED' } }, {});
+    assert.deepEqual(
+      [other[0], other.slice(1).sort()],
+      ['build android', ['submit android', 'submit ios']],
+    );
+    // The wait ended first: both builds, or both submissions, are still on their way.
+    const late = await second({ slow: true }, {}, { WAIT_MINUTES: '0' });
+    assert.deepEqual(late.sort(), ['submit android', 'submit ios']);
+    assert.deepEqual(await second({ stuck: 's' }, {}, { WAIT_MINUTES: '0.05' }), []);
+    // The submission never reached Expo.
+    const unsent = { fail: { 'submit android': 'Error: no' } };
+    assert.deepEqual(await second(unsent, {}), ['submit android']);
+  });
+
+  it('follows what is on its way to a store, though another store fails again', async () => {
+    const expo = { stuck: 's', submit: {} };
+    await using({ expo }, async (w) => {
+      assert.ok(!(await w.run({ WAIT_MINUTES: '0.05' })).ok);
+      // Google refused its build, and Apple still has the other one.
+      const { submissions } = w.expo();
+      const refused = { status: 'ERRORED', error: { message: 'No.' } };
+      for (const s of submissions) if (s.platform === 'ANDROID') s.over = refused;
+      w.change({ submissions, stuck: '', build: { android: 'ERRORED' } });
+      assert.ok(!(await w.run({}, { failedOnly: true })).ok);
+      assert.deepEqual(
+        w.results().map((/** @type {any} */ r) => r.state),
+        ['submitted', 'build-failed'],
+      );
+      assert.equal(w.expo().submissions.length, 2);
+      assert.match(w.github.issues[0].comments.at(-1) ?? '', /not every store took it/);
+    });
+  });
+
+  it("uses no build of someone else's, or an expired one, and starts none when Expo can't be read", async () => {
+    const build = { id: 'b1', platform: 'IOS', appBuildVersion: '1', looks: 9 };
+    const message = `Factory release v1.2.0 from ${SHA}`;
+    const old = { ...build, id: 'b2', message, expirationDate: '2020-01-01T00:00:00Z' };
+    for (const builds of [
+      [build],
+      [{ ...build, message: `Factory release v1.1.0 from ${SHA}` }],
+      [old],
+    ])
+      await using({ stores: ['ios'], expo: { builds } }, async (w) => {
+        const { ok, log } = await w.run();
+        assert.ok(ok, log);
+        assert.deepEqual(sent(w), ['build ios', 'submit ios']);
+      });
+    await using({ expo: { fail: { 'build:list ios': 'Error: down' } } }, async (w) => {
+      const { ok, errors } = await w.run();
+      assert.ok(!ok);
+      assert.match(errors[0], /can't say what an earlier try.*Error: down.*Run this again/);
+      assert.deepEqual(sent(w), []);
+      const [{ title, body }] = w.github.issues;
+      assert.match(body, /can't say what an earlier try/);
+      assert.match(body, /TestFlight may have a build, if an earlier try sent one/);
+      assert.doesNotMatch(`${title} ${body}`, /no store has it/);
+    });
   });
 
   it('gives up when the time is over, and says that it does not know', async () => {

@@ -15,7 +15,7 @@ One sentence a reviewer can check.
 - [ ] Testable statement 2
 
 ## Verify
-`pnpm --filter web test -- src/compiler/parse.test.ts`
+`pnpm exec vitest run --passWithNoTests=false apps/web/src/compiler/parse.test.ts`
 
 ## Likely files
 - apps/web/src/compiler/parse.ts

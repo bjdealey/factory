@@ -42,6 +42,64 @@ const MARKER =
  * @property {string} riskReason
  */
 
+const ENFORCED = ['--passWithNoTests=false', '--no-passWithNoTests'];
+/** pnpm's own options that take a value, and choose where it runs. */
+const WHERE = ['--filter', '-F', '-C', '--dir', '--prefix'];
+
+/**
+ * Whether one command, scoped to some tests, passes when there are none. The whole suite (`pnpm test`) isn't scoped.
+ * @param {string} command @param {boolean} moved whether a `cd` came before it
+ */
+function passesEmpty(command, moved) {
+  const words = command
+    .replace(/\s#.*$/, '')
+    .replace(/\d*>+(?:&\d|\s*\S+)/g, ' ')
+    .split(/[\s()]+/)
+    .filter(Boolean);
+  while (/^\w+=/.test(words[0] ?? '')) words.shift();
+  // What comes after a lone -- is a file name to Vitest and Jest.
+  const end = words.indexOf('--');
+  const enforced = words.slice(0, end < 0 ? words.length : end).some((w) => ENFORCED.includes(w));
+  /** @param {string[]} rest */
+  const names = (rest) =>
+    rest.some(
+      (w, i) => !w.startsWith('-') && !['-c', '--config', '--reporter'].includes(rest[i - 1]),
+    );
+  const runner = words.findIndex((w) => /^(?:vitest|jest)(?:@|$)/.test(w));
+  if (runner >= 0) {
+    const rest = words.slice(runner + 1).filter((w) => w !== 'run');
+    // Tests picked by name are skipped, not missing, so nothing fails.
+    if (rest.some((w) => /^(?:-t|--testNamePattern)(?:=|$)/.test(w))) return true;
+    const scoped =
+      names(rest) || words.slice(0, runner).some((w) => WHERE.includes(w.split('=')[0]));
+    return scoped && !enforced;
+  }
+  if (!/^(?:pnpm|npm|yarn)$/.test(words[0] ?? '')) return false;
+  let at = 1;
+  let where = moved;
+  for (; words[at]?.startsWith('-') || words[at] === 'run'; at += 1) {
+    const option = WHERE.includes(words[at].split('=')[0]);
+    where ||= option;
+    if (option && !words[at].includes('=')) at += 1;
+  }
+  // Only the app has a test script of its own, and none passes the flag on in every product.
+  return ['test', 't'].includes(words[at]) && (where || names(words.slice(at + 1)));
+}
+
+/**
+ * Why a Verify command can pass without running a test, or ''.
+ * @param {string} verify
+ */
+export function emptyPass(verify) {
+  let moved = false;
+  for (const command of verify.split(/&&|\|\||[;|\n]/)) {
+    if (/^[\s(]*cd\s/.test(command)) moved ||= !/^[\s(]*cd\s+\.\/?\s*$/.test(command);
+    else if (passesEmpty(command, moved))
+      return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>"';
+  }
+  return '';
+}
+
 /**
  * Checks a plan: the schema, then unique keys, known dependencies, no cycles, and issue size.
  * Returns the issues in dependency order (plan order where dependencies allow), or problems.
@@ -68,6 +126,8 @@ export function checkPlan(plan) {
       else if (!byKey.has(dep))
         problems.push(`"${issue.key}" depends on "${dep}", which isn't in the plan`);
     }
+    const weak = emptyPass(issue.verify);
+    if (weak) problems.push(`"${issue.key}": its verify command ${weak}`);
     if (issue.likelyFiles.length > MAX_LIKELY_FILES) {
       problems.push(
         `"${issue.key}" touches ${issue.likelyFiles.length} files (more than ${MAX_LIKELY_FILES}): split it into smaller issues`,

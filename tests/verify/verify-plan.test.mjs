@@ -373,6 +373,29 @@ describe('verify-plan assess', () => {
     assert.equal(plan({ stage: 'gate2', gate2: { pr: 41, merged: false } }).next, 'verify');
   });
 
+  it('watches a release that is run again, and lets a fix for a failed one go ahead', () => {
+    const merged = { stage: 'gate2', gate2: { pr: 41, merged: true } };
+    const next = (
+      /** @type {Partial<import('../../plugins/factory/scripts/verify-plan.mjs').Facts>} */ more,
+    ) => plan({ ...merged, ...more }).next;
+    // Also while the ledger still has the block: its stage here is the one that the block interrupted.
+    assert.equal(next({ releaseRun: 'running', pending: true }), 'watch');
+    assert.equal(next({ releaseRun: 'done', pending: true }), 'watch');
+    assert.equal(next({ releaseRun: 'none', ahead: 0, pending: false }), 'watch');
+    // It failed, and nothing is there to replace it: say again what failed.
+    assert.equal(next({ releaseRun: 'failed', ahead: 0, pending: false }), 'watch');
+    const fix = { number: 50, title: 'Fix', labels: [{ name: 'factory:ready' }] };
+    assert.equal(next({ releaseRun: 'failed', pending: false, openTasks: [fix] }), 'build');
+    assert.equal(next({ releaseRun: 'failed', pending: true }), 'verify');
+  });
+
+  it("keeps waiting at Gate 2 after Verify's own version bump", () => {
+    const body = `## Evidence\n- Staging: ${STAGING} (sha 9999999)\n`;
+    const releasePr = { number: 41, url: '', body };
+    assert.equal(plan({ releasePr, onlyBumped: true }).next, 'gate2');
+    assert.equal(plan({ releasePr, onlyBumped: false }).next, 'verify');
+  });
+
   it('checks the guard before anything else, even a merged release PR', () => {
     const unguarded = plan({
       guard: { ok: false, detail: "this folder isn't a git checkout" },
@@ -472,6 +495,23 @@ describe('verify-plan assess, for a mobile product', () => {
     assert.equal(plan({ ...mobile, ci: red, app: null }).checks.at(-1)?.id, 'develop-ci');
   });
 
+  it('has Verify judge a flow that failed, and tells what else stopped the preview', () => {
+    const failed = [{ ...flows[0], ok: false }];
+    const detail = 'ios: the flow home failed';
+    const bad = { ...app, ready: false, detail, flows: failed };
+    const result = plan({ ...mobile, app: { ...bad, cause: 'flows' } });
+    assert.equal(result.next, 'verify');
+    assert.deepEqual(/** @type {any} */ (result.args).preview.flows, failed);
+    assert.equal(plan({ ...mobile, app: bad }).next, 'blocked');
+
+    const machine = plan({ ...mobile, app: { ...app, ready: false, cause: 'machine' } });
+    assert.equal(machine.next, 'blocked');
+    assert.match(machine.detail, /Nothing is wrong with the app.*try once more by itself/);
+    const old = plan({ ...mobile, app: { ...app, ready: false, cause: 'moved' } });
+    assert.match(old.detail, /To look at the new commit, run \/factory:verify again/);
+    assert.doesNotMatch(old.detail, /re-run the failed jobs/);
+  });
+
   it('knows its release PR by the Preview line', () => {
     const body = `## Evidence\n- Preview: ${url} (sha ${SHA.slice(0, 7)})\n`;
     const releasePr = { number: 9, url: 'x', body };
@@ -528,7 +568,7 @@ describe('verify-plan.mjs', () => {
    * A product checkout with a guard, a ledger, an origin and every skill, and a way to run
    * verify-plan.mjs in it. Runs async: the staging stub lives in this process.
    * @param {string} stub the gh stand-in, relative to this file
-   * @param {(product: { dir: string, sha: string, plan: (env?: Record<string, string>, folder?: string, args?: string[]) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
+   * @param {(product: { dir: string, sha: string, origin: string, git: (...args: string[]) => string, ledger: (...args: string[]) => void, plan: (env?: Record<string, string>, folder?: string, args?: string[]) => Promise<{ code: number, json: any, text: string }> }) => Promise<void>} use
    */
   async function withProduct(stub, use, platforms = 'web') {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -590,7 +630,7 @@ describe('verify-plan.mjs', () => {
       ledger('init', '--product', 'demo', '--repo', 'o/r', '--platforms', platforms);
       ledger('gate', 'gate1', 'passed', '--pr', '3');
       await use({
-        dir,
+        ...{ dir, origin, git, ledger },
         sha: git('rev-parse', 'HEAD'),
         plan: (extra = {}, folder = '', args = []) =>
           new Promise((resolve) => {
@@ -624,6 +664,75 @@ describe('verify-plan.mjs', () => {
         assert.equal(json.next, 'blocked');
         assert.equal(json.args, undefined);
       }
+    });
+  });
+
+  it("tells Verify's version bump from any other change to develop", async () => {
+    await withProduct('./gh-sentry-stub.mjs', async ({ dir, git, plan, sha: start }) => {
+      const product = join(dir, 'product');
+      /** @param {Record<string, any>} json @param {string} [file] */
+      const commit = (json, file) => {
+        writeFileSync(join(product, 'package.json'), JSON.stringify(json));
+        if (file) writeFileSync(join(product, file), JSON.stringify(json));
+        git('add', 'package.json', ...(file ? [file] : []));
+        git('commit', '-q', '-m', 'x');
+        git('push', '-q', 'origin', 'HEAD:develop');
+        return git('rev-parse', 'HEAD');
+      };
+      assert.ok(start);
+      const verified = commit({ version: '0.1.0', dependencies: { a: '1' } });
+      const body = `## Evidence\n- Staging: https://x.example (sha ${verified.slice(0, 7)})\n`;
+      const next = async () => {
+        const prs = [{ number: 41, url: 'u', body, base: 'main', head: 'develop', state: 'OPEN' }];
+        const state = { variables: [], secrets: [], releases: [], issues: [], runs: [], prs };
+        writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
+        return (await plan({ STAGING_URL: '' }, '', ['--ci-timeout', '0'])).json.next;
+      };
+      commit({ version: '0.2.0', dependencies: { a: '1' } }, 'CHANGELOG.md');
+      assert.equal(await next(), 'gate2');
+      commit({ version: '0.2.0', dependencies: { a: '2' } });
+      assert.equal(await next(), 'blocked', 'no ci: it went on to verify again');
+      commit({ version: '0.2.0', dependencies: { a: '1' } }, 'app.js');
+      assert.equal(await next(), 'blocked');
+    });
+  });
+
+  it('starts over with the new commit when develop moves on while it waits', async () => {
+    await withProduct('./gh-sentry-stub.mjs', async ({ dir, origin, git, plan, sha }) => {
+      git('commit', '-q', '--allow-empty', '-m', 'newer');
+      const newer = git('rev-parse', 'HEAD');
+      git('push', '-q', 'origin', 'HEAD:refs/heads/next');
+      const state = {
+        variables: [],
+        secrets: [],
+        releases: [],
+        issues: [],
+        runs: [],
+        ciSha: newer,
+      };
+      writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
+      // The first look at ci comes with a push to develop.
+      const gh = join(dir, 'gh.mjs');
+      const stub = fileURLToPath(new URL('./gh-sentry-stub.mjs', import.meta.url));
+      writeFileSync(
+        gh,
+        `import { spawnSync } from 'node:child_process';
+const args = process.argv.slice(2);
+if (args.includes('ci.yml'))
+  spawnSync('git', ['--git-dir', ${JSON.stringify(origin)}, 'update-ref', 'refs/heads/develop', '${newer}']);
+const out = spawnSync(process.execPath, [${JSON.stringify(stub)}, ...args], { encoding: 'utf8' });
+process.stdout.write(out.stdout);
+process.stderr.write(out.stderr);
+process.exitCode = out.status ?? 1;
+`,
+      );
+      const env = { STAGING_URL: '', FACTORY_GH_BIN: gh };
+      const { json, text } = await plan(env, '', ['--ci-timeout', '0', '--staging-timeout', '0']);
+      assert.match(text, /develop has a newer commit: starting over/);
+      const ci = json.checks.find((/** @type {any} */ c) => c.id === 'develop-ci');
+      assert.ok(ci.ok, text);
+      assert.match(ci.detail, new RegExp(newer.slice(0, 7)));
+      assert.ok(!ci.detail.includes(sha.slice(0, 7)));
     });
   });
 

@@ -87,9 +87,12 @@ function progress(item, final) {
   item.looks += 1;
   if (expo.slow || expo.stuck === item.id[0] || item.looks < 2)
     return { ...item, status: 'IN_PROGRESS' };
+  if (item.over) return { ...item, ...item.over };
   const status = typeof final === 'object' ? 'ERRORED' : (final ?? 'FINISHED');
   const error = typeof final === 'object' ? { errorCode: 'SUBMISSION', ...final } : undefined;
-  return { ...item, status, ...(error && { error }) };
+  // It stays what it came to, whatever a later try comes to.
+  item.over = { status, ...(error && { error }) };
+  return { ...item, ...item.over };
 }
 
 if (command === 'whoami') {
@@ -102,9 +105,15 @@ if (command === 'whoami') {
   if (!args.includes('--non-interactive') || !args.includes('--json')) fail('would ask');
   const profile = settings().build[String(option('--profile'))];
   const number = String(expo.next++);
-  const build = { id: `b${number}`, platform: store.toUpperCase(), app, appBuildVersion: number };
+  const about = { app, message: option('--message'), appBuildVersion: number };
+  const build = { id: `b${number}`, platform: store.toUpperCase(), ...about };
   expo.builds.push({ ...build, profile, looks: 0 });
   end([{ ...build, status: 'NEW' }]);
+} else if (command === 'build:list') {
+  if (!args.includes('--non-interactive') || !args.includes('--json')) fail('would ask');
+  if (option('--build-profile') !== 'production') fail('not the profile that release.yml builds');
+  const mine = expo.builds.filter((/** @type {any} */ b) => b.platform === store.toUpperCase());
+  end(mine.map((/** @type {any} */ b) => progress(b, expo.build?.[store])).toReversed());
 } else if (command === 'build:view') {
   const build = expo.builds.find((/** @type {any} */ b) => b.id === args[1]);
   const seen = progress(build, expo.build?.[build.platform.toLowerCase()]);
