@@ -370,11 +370,19 @@ function main(argv) {
         if (!pr) throw new core.UsageError('the ledger has no spec PR to record a Build run on');
         const last = readRuns(current.repo, pr, checkout).at(-1);
         const { id: next } = core.startRun(current, workflow, now(), last ? runNumber(last.id) : 0);
-        recordStart(current.repo, pr, { id: next, issues, limit, used: null }, checkout);
-        mutate(paths, 'run-start', { workflow, issues, limit }, (ledger, at) => {
-          id = core.startRun(ledger, workflow, at, runNumber(next) - 1).id;
-          if (id !== next) throw new core.UsageError('another Build run started at the same time');
-        });
+        const run = { id: next, issues, limit, used: null };
+        const withdraw = recordStart(current.repo, pr, run, checkout);
+        try {
+          mutate(paths, 'run-start', { workflow, issues, limit }, (ledger, at) => {
+            id = core.startRun(ledger, workflow, at, runNumber(next) - 1).id;
+            if (id !== next) {
+              throw new core.UsageError('another Build run started at the same time');
+            }
+          });
+        } catch (err) {
+          withdraw();
+          throw err;
+        }
       } else {
         if (values.issues !== undefined || values.limit !== undefined) {
           throw new core.UsageError('--issues and --limit are for `run-start build`');

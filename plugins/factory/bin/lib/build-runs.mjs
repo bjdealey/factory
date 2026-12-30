@@ -98,19 +98,44 @@ export function readComments(gh, repo, pr) {
 export const readRuns = (repo, pr, cwd) =>
   parseRuns(readComments((args) => ghJson(args, { cwd }), repo, pr));
 
-/** Creates a run's comment. Throws when GitHub didn't take it. @param {string} repo @param {number} pr @param {BuildRun} run @param {string} [cwd] */
+/**
+ * Creates a run's comment, and reads it back: one that doesn't count would spend unseen. Throws
+ * when it can't be used. Returns how to take the run back if it doesn't start after all.
+ * @param {string} repo @param {number} pr @param {BuildRun} run @param {string} [cwd]
+ */
 export function recordStart(repo, pr, run, cwd) {
-  ghRun(['pr', 'comment', String(pr), '--repo', repo, '--body-file', '-'], {
+  const url = ghRun(['pr', 'comment', String(pr), '--repo', repo, '--body-file', '-'], {
     ...{ cwd, input: runComment(run) },
+  }).trim();
+  const id = /#issuecomment-(\d+)$/.exec(url)?.[1];
+  const withdraw = () => {
+    if (!id) return;
+    const body = `**Factory:** a Build run didn't start, so it used nothing.\n\n<!-- factory:reply -->\n`;
+    editComment(repo, id, body, cwd);
+  };
+  try {
+    if (!readRuns(repo, pr, cwd).some((r) => r.id === run.id && String(r.comment) === id)) {
+      throw new UsageError(
+        `Build's comment on PR #${pr} doesn't count as one by someone with write access: ${url}`,
+      );
+    }
+  } catch (err) {
+    withdraw();
+    throw err;
+  }
+  return withdraw;
+}
+
+/** @param {string} repo @param {string | number} id @param {string} body @param {string} [cwd] */
+function editComment(repo, id, body, cwd) {
+  ghRun(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${id}`, '--input', '-'], {
+    ...{ cwd, input: JSON.stringify({ body }) },
   });
 }
 
 /** Records a run's end in its own comment. @param {string} repo @param {RecordedRun} run @param {number} used @param {string} [cwd] */
 export function recordEnd(repo, run, used, cwd) {
-  const body = runComment({ ...run, used });
-  ghRun(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${run.comment}`, '--input', '-'], {
-    ...{ cwd, input: JSON.stringify({ body }) },
-  });
+  editComment(repo, run.comment, runComment({ ...run, used }), cwd);
 }
 
 /**

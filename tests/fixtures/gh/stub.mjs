@@ -3,7 +3,7 @@
 // of recorded JSON. It answers only the read-only calls `ledger rebuild`, `status` and `doctor`
 // make, logs each call to FACTORY_GH_LOG if set, and fails like an offline gh when
 // FACTORY_GH_OFFLINE=1. FACTORY_GH_COMMENTS names a JSON file with a PR's comments, which it can
-// also add to and edit, unless FACTORY_GH_READ_ONLY=1. `auth status` succeeds unless FACTORY_GH_SIGNED_OUT=1.
+// also add to (as FACTORY_GH_ASSOCIATION, or the owner) and edit, unless FACTORY_GH_READ_ONLY=1. `auth status` succeeds unless FACTORY_GH_SIGNED_OUT=1.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -52,7 +52,9 @@ if (commentsFile && (edited || (args[0] === 'pr' && args[1] === 'comment'))) {
     const id = 9000 + all.length;
     const html_url = `https://github.com/octo/demo/pull/${args[2]}#issuecomment-${id}`;
     const at = { created_at: now, updated_at: now };
-    all.push({ ...{ id, html_url, ...at }, body: input, author_association: 'OWNER' });
+    const author_association = process.env.FACTORY_GH_ASSOCIATION ?? 'OWNER';
+    all.push({ ...{ id, html_url, ...at }, body: input, author_association });
+    process.stdout.write(`${html_url}\n`);
   }
   writeFileSync(commentsFile, JSON.stringify(all));
   process.exit(0);

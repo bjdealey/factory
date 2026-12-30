@@ -79,15 +79,16 @@ and you're woken when it finishes. Don't poll it.
 Its result has `status` (`ok`, `blocked`, `interrupted` or `failed`), `agentCalls`, and the
 lists `done`, `blocked`, `skipped`, `unfinished` and `newIssues`.
 
-1. Record the run:
+1. If the result has no `status`, the workflow itself failed, and what it spent isn't known: record no
+   end (the next run counts it approximately), and run step 1 again, once. That launch carries on from
+   GitHub. If it fails the same way, report that and stop. Otherwise:
+2. Record the run:
    `node "${CLAUDE_PLUGIN_ROOT}/bin/ledger.mjs" run-end <runId> <ok|interrupted|failed> --agent-calls <agentCalls> --note "<n merged, n blocked, n left>"`.
    `ok` and `blocked` both record `ok`, because the run itself finished. On exit 4 GitHub didn't take
-   it and nothing changed: run it once more after a minute. If it still fails, carry on: the next run
-   counts this one's calls approximately.
-2. For each `blocked` entry with `recorded: false`, record it yourself:
+   it and nothing changed: run it once more after a minute. If it still fails, or exits 1, carry on, and
+   pass its message on in your report: the next run counts this one's calls approximately.
+3. For each `blocked` entry with `recorded: false`, record it yourself:
    `node "${CLAUDE_PLUGIN_ROOT}/bin/block-issue.mjs" <number> --phase <phase> [--pr <pr>] --reason "<reason>" --action "<action>"`.
-3. If the result has no `status` (the workflow itself failed), record the run as `failed` with
-   0 agent calls, and run step 1 again, once: the next launch carries on from GitHub.
 
 ## 4. Hand off
 

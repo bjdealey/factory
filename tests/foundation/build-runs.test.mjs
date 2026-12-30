@@ -104,6 +104,23 @@ describe('recording a Build run', () => {
     assert.equal(readLedgerFile(p.dir).runs[0].status, 'running', 'so it can be tried again');
   });
 
+  test('a run that does not start takes its comment back, so later ones still can', () => {
+    const p = product();
+    const args = ['run-start', 'build', '--issues', '5', '--limit', '40'];
+    const stranger = p.run(args, { FACTORY_GH_ASSOCIATION: 'NONE' });
+    assert.deepEqual([stranger.code, stranger.stdout], [1, '']);
+    assert.match(stranger.stderr, /doesn't count as one by someone with write access/);
+    // Someone else holds the ledger once the comment is there.
+    writeFileSync(join(p.dir, 'ledger.lock'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+    const busy = p.run(args);
+    rmSync(join(p.dir, 'ledger.lock'), { recursive: true });
+    assert.deepEqual([busy.code, busy.stdout], [5, '']);
+    assert.deepEqual(readLedgerFile(p.dir).runs, []);
+    assert.equal(p.comments().length, 2);
+    for (const { body } of p.comments()) assert.match(body, /a Build run didn't start/);
+    assert.equal(p.start().stdout, 'build-1');
+  });
+
   test('needs the issues, the limit and a spec PR, and other workflows write nothing', () => {
     const p = product();
     for (const args of [
