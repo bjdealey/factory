@@ -286,6 +286,26 @@ describe('wait-pr.mjs', () => {
     assert.match(r.stderr, /Couldn't read PR #7 \(1 in a row\)/);
   });
 
+  it('never drops a review whose line comments it could not read', () => {
+    const said = {
+      ...{ id: 'r9', author: { login: 'octo' }, authorAssociation: 'OWNER', state: 'COMMENTED' },
+      ...{ body: 'Please change X.', submittedAt: '2026-12-16T11:00:00Z' },
+    };
+    const asked = pr('OPEN', { reviews: [said], updatedAt: said.submittedAt });
+    const since = ['--since', '2026-12-16T10:00:00Z', '--poll'];
+    // The stub has no line comments to give, so each read of them fails.
+    for (const [reads, args] of /** @type {const} */ ([
+      [[asked], ['--timeout', '0']],
+      [[asked, 'FAIL'], []],
+      [[asked], []],
+      [[{ ...asked, state: 'MERGED' }], []],
+    ])) {
+      const { status, out } = wait([...reads], [...since, ...args]);
+      assert.deepEqual([status, out.linesUnread, out.comments.length], [0, true, 1]);
+      assert.equal(out.comments[0].body, 'Please change X.');
+    }
+  });
+
   it('stops at --timeout with exit 8, and fails fast when GitHub is unreachable', () => {
     const timedOut = wait([pr('OPEN')], ['--timeout', '0'], { GH_STUB_LISTEN: 'timeout' });
     assert.equal(timedOut.status, 8);

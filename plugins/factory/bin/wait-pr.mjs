@@ -27,7 +27,7 @@ const USAGE = `usage: node wait-pr.mjs <pr number> [--repo <owner/name>] [--sinc
   --timeout   give up after this many minutes (default: wait until something happens)
   --poll      don't use gh event listen
 Prints one JSON object: {event, pr, url, state, comments, ignored, since, reply}. A review has its
-line comments in "lines". An answer to the comments ends with the text in "reply".
+line comments in "lines", unless linesUnread is true: they couldn't be read. An answer to the comments ends with the text in "reply".
 exit codes: 0 something happened, 2 bad usage, 4 GitHub unreachable, 8 --timeout passed`;
 
 /** Who counts as a reviewer: GitHub's author associations for people with write access. */
@@ -282,32 +282,35 @@ function main(argv) {
   for (;;) {
     const feedback = newFeedback(view, seen);
     const event = wakeReason(view, feedback);
-    /** @type {Feedback[] | null} */
-    let comments = null;
-    try {
-      if (event) comments = withLines(view, feedback.fresh);
-    } catch (err) {
-      if (!(err instanceof GitHubUnavailableError)) throw err;
-      failures += 1;
-      tell(`Couldn't read the review's line comments (${failures} in a row): ${err.message}`);
-      // The decision doesn't wait for them, and the review itself is better than nothing.
-      if (event !== 'comment' || failures >= MAX_FAILURES) comments = feedback.fresh;
-    }
-    if (event && comments) {
+    const left = deadline - Date.now();
+    const report = (/** @type {Feedback[]} */ comments, linesUnread = false) => {
       printJson({
         event,
         pr: view.number,
         url: view.url,
         state: view.state,
         comments,
+        ...(linesUnread ? { linesUnread } : {}),
         ignored: feedback.ignored,
         since: feedback.latest,
         reply: `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`,
       });
       return 0;
+    };
+    if (event) {
+      try {
+        return report(withLines(view, feedback.fresh));
+      } catch (err) {
+        if (!(err instanceof GitHubUnavailableError)) throw err;
+        failures += 1;
+        tell(`Couldn't read the review's line comments (${failures} in a row): ${err.message}`);
+        // The decision doesn't wait for them, and a review is never dropped for want of them.
+        if (event !== 'comment' || failures >= MAX_FAILURES || left <= 0) {
+          return report(feedback.fresh, true);
+        }
+      }
     }
 
-    const left = deadline - Date.now();
     if (left <= 0) {
       printJson({
         event: 'timeout',
@@ -353,11 +356,12 @@ function main(argv) {
       failures += 1;
       tell(`Couldn't read PR #${pr} (${failures} in a row): ${err.message}`);
       if (failures >= MAX_FAILURES) {
+        if (event) return report(feedback.fresh, true);
         printJson({
           event: 'error',
           pr,
           error: err.message,
-          since: newFeedback(view, seen).latest,
+          since: feedback.latest,
         });
         return 4;
       }

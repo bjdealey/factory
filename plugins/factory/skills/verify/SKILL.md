@@ -138,7 +138,7 @@ and act on its JSON alone. If two waits report the same comment, act on it once.
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `merged`  | Step 6.                                                                                                                                                                                                                          |
 | `closed`  | `ledger block "release PR #<n> was closed without merging"`; say that `/factory:verify` opens a new one. Stop.                                                                                                                   |
-| `comment` | For each comment: a question gets an answer, a change request becomes an issue (below). Once all are dealt with, reply on the PR once, with `gh.mjs pr comment <n> --body-file -` and a body that ends with the JSON's `reply` text. Then wait again with `--since`. |
+| `comment` | For each comment: a question gets an answer, a change request becomes an issue (below). If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. Once all are dealt with, reply on the PR once, with `gh.mjs pr comment <n> --body-file -` and a body that ends with the JSON's `reply` text. Then wait again with `--since`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` carries on once it can be. Stop. |
 
