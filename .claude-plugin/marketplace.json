@@ -6,7 +6,7 @@
     {
       "name": "factory",
       "source": "./plugins/factory",
-      "description": "Takes a web product from idea to production with two human gates: merge the spec PR, merge the release PR."
+      "description": "Takes a product - a website, or an iPhone and Android app - from idea to production with two human gates: merge the spec PR, merge the release PR. Starts from nothing or from an existing repo."
     }
   ]
 }
