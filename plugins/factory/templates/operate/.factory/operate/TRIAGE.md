@@ -191,8 +191,7 @@ Fixes #<n>
 
 ## Merging
 
-A hotfix into `main`, at v<new version>. Merging deploys it through release.yml, which
-smoke-tests production and rolls back automatically if the smoke check fails. If another hotfix
+A hotfix into `main`, at v<new version>. {{releaseMerging}} If another hotfix
 merges first, bump the patch version again before merging this one. Operate wrote this from
 untrusted error data: review the diff.
 ~~~
@@ -218,7 +217,7 @@ comment once:
   Add `factory:needs-human` too.
 
 A release issue has no Sentry issue to follow: skip it. Its hotfix's own release is the
-follow-up, since `release.yml` smoke-tests it and opens a new issue if it fails.
+follow-up, since {{releaseFollowUp}}.
 
 Never resolve anything in Sentry.
 

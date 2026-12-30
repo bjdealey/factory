@@ -1,0 +1,85 @@
+---
+name: ship-mobile
+description: The ship contract for mobile (Expo) products - whether GitHub has built the app from a commit and run its flows (preview), how a merged release reaches testers on TestFlight and Google Play, and how to stop a bad build. Use when Verify or Operate needs the preview run for a SHA, when a mobile release failed, or when the user asks how a mobile release, its testers, EXPO_TOKEN or a bad build works.
+allowed-tools: Bash(node:*), Bash(git fetch:*), Bash(git rev-parse:*)
+---
+
+# Ship mobile (Expo)
+
+The contract is `${CLAUDE_PLUGIN_ROOT}/ship/mobile/contract.json`. Verify and Operate use only its four
+steps. There is no staging: GitHub builds the app from `develop` and runs it on an emulator and a
+simulator. Testers get a build only through `release.yml`, and the public only from the user, in each store.
+
+| Step       | Who runs it                                      | What it does                                                  |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------- |
+| `preview`  | GitHub (`mobile-preview.yml`); you read it        | builds the app from `develop` and runs its flows              |
+| `release`  | GitHub (`release.yml`), when the user merges      | builds with Expo and sends the builds to testers              |
+| `smoke`    | the preview run                                  | a store's build can't be opened from CI, so nothing runs later |
+| `rollback` | nobody: there is none                            | a store can't take a build back                               |
+
+## preview: did the app run, built from this commit?
+
+From the product repo:
+
+```bash
+git fetch origin +refs/heads/develop:refs/remotes/origin/develop
+node "${CLAUDE_PLUGIN_ROOT}/scripts/preview-mobile.mjs" --sha "$(git rev-parse origin/develop)"
+```
+
+Run it as a background command with the longest time limit: it waits up to 90 minutes for the run of
+`mobile-preview.yml`, then prints `{"kind":"run","url":…,"sha":…,"ready":true|false,"detail":…,"flows":[…]}`.
+
+- Exit 0: ready. Every store in the settings has at least one flow, and all of them passed.
+- Exit 1: not ready. `detail` says what failed or that time ran out. The run at `url` has the screenshots.
+- Exit 4: GitHub couldn't be read.
+
+A push to `develop` starts the run. Never start a build at Expo yourself.
+
+## release: to testers, through GitHub Actions only
+
+`release.yml` runs when the user merges the release PR into `main` (Gate 2), or a hotfix PR. **Merging
+sends builds to testers.** The job `release-mobile`, in the environment `production`:
+
+1. checks the settings, the token and that it's the right app, before any build;
+2. has Expo build the merge commit for each store, and waits until all of them are built;
+3. sends them to TestFlight and to Google Play's internal track, never to a public one.
+
+When every store has taken its build, the job `publish` makes the tag `v<version>` and the GitHub Release. It takes
+from half an hour to a few hours, most of it waiting for Expo.
+
+- "Released" means that the stores took the upload. **Apple can still hold or refuse a build**: it processes each one,
+  and people outside the App Store Connect team get it only after Apple's beta review. The user checks
+  that testers see it.
+- Never run `eas build`, `eas submit`, `eas update` or any other command that changes something at Expo or in a
+  store, and never re-run `release.yml`. The guard blocks these; don't look for another way.
+- The version is `package.json`'s. `release.yml` refuses one that's already released, so Verify's
+  `chore/version-<x>` PR must raise it, and so must a hotfix PR (patch). Expo counts the build numbers.
+- It writes the store settings itself. What `apps/mobile/eas.json` says is only for the user's own use of the EAS CLI.
+- Merges that touch only `spec/`, `docs/`, `tasks/`, `CONSTRAINTS.md` or `.factory/product.json` release nothing.
+
+## When a release fails
+
+It publishes nothing and opens one issue for the version (label `bug`, with the `factory:release-rollback`
+marker), which says what each store has and what to do. Nothing was undone, so don't say that it was.
+
+- The cause is a setting at GitHub, Expo or a store, or one of them was down: once that's right, **the user** opens
+  the run and chooses "Re-run failed jobs". Any number of times is safe.
+- The cause is in the repo's files, `.factory/product.json` included: it needs a new version, since a run keeps
+  the files of its own commit.
+- Google takes an app's very first release only by hand. The issue says which file to upload, and where.
+
+## Stopping a bad build
+
+Only the user can, in the store:
+
+- **TestFlight:** in App Store Connect, open TestFlight, then the build, and choose Expire Build.
+- **Google Play:** in the Play Console, open Testing, Internal testing, and choose Pause track.
+
+Phones that have the build keep it. The way back is a newer version with the fix, which Operate or the next cycle brings.
+
+## What is where
+
+- `.factory/product.json`, under `mobile`: the identifier, the stores, `expoProject` and `ascApp`. None is secret.
+- The `production` environment on GitHub holds `EXPO_TOKEN`, and only `main` may use it.
+- Expo holds everything else that's secret: Apple's and Google's keys, and Sentry's upload token. They never pass
+  through GitHub, or through you: the user enters each one.

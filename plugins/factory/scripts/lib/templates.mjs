@@ -154,6 +154,41 @@ export function renderTemplates(sources, destDir, values, options = {}) {
   return [...plan.keys()];
 }
 
+/** What Operate's files say about releases. Lines break as the text around them does. */
+const RELEASES = {
+  web: {
+    releaseMerging:
+      'Merging deploys it through release.yml, which\nsmoke-tests production and rolls back automatically if the smoke check fails.',
+    releaseFailed: 'a release failed its smoke check or never deployed',
+    releaseFailedShort: 'a release failed its smoke check',
+    releaseFollowUp: '`release.yml` smoke-tests it and opens a new issue if it fails',
+    releaseReproduce:
+      'the smoke check that failed, such as `/healthz` reporting the wrong SHA or a page not\n   loading',
+    testOneFile: 'pnpm exec vitest run <test file>',
+    releaseBody: 'the body lists which smoke checks failed',
+    releaseConfig:
+      'A release that never deployed (no smoke check ran) is most often `config-or-env`.',
+    releaseSeverity:
+      "A release issue is `high` when it\n   says production may be unhealthy, otherwise `medium`: production is back on the previous\n   release, but every release will fail the same way until it's fixed.",
+  },
+  mobile: {
+    releaseMerging:
+      "Merging sends it to your testers through\nrelease.yml. A store can't take a build back, so nothing is rolled back if it's bad.",
+    releaseFailed: "a release didn't reach every store",
+    releaseFailedShort: "a release didn't reach every store",
+    releaseFollowUp: '`release.yml` opens a new issue if it fails',
+    releaseReproduce:
+      'what made the build fail or the store refuse it, such as\n   a wrong value in the app config',
+    testOneFile:
+      'pnpm exec vitest run <test file> # in packages/\n   pnpm --dir apps/mobile exec jest <test file, from apps/mobile>',
+    releaseBody: 'the body says what each store has',
+    releaseConfig:
+      'A release that failed before any build, or that a store refused, is most often `config-or-env`.',
+    releaseSeverity:
+      'A release issue is `high` when it\n   says that a build went to the wrong track, otherwise `medium`: testers keep the version\n   they have. Nothing was rolled back, so never say that it was.',
+  },
+};
+
 /**
  * The values every template may use, from the product's details.
  * @param {{ name: string, title?: string, owner: string, description?: string, factoryRepo: string, mobile?: { id: string, stores: string[] } }} product
@@ -177,6 +212,7 @@ export function templateValues({ name, title, owner, description, factoryRepo, m
     repo: `${owner}/${name}`,
     description: clean(description) || `${display}.`,
     factoryRepo,
+    ...RELEASES[mobile ? 'mobile' : 'web'],
     ...(mobile && {
       appId: mobile.id,
       appStores: JSON.stringify(mobile.stores),

@@ -8,7 +8,7 @@ tools: Read, Glob, Grep, Edit, Write, Bash
 You fix **one** production bug in {{title}} ({{repo}}), unattended. Nobody will answer a
 question. The prompt gives you the GitHub issue number, the Sentry issue ID, short ID, link and
 trace ID, and the triager's root-cause hypothesis and likely files. For a release issue (a
-`factory:release-rollback` marker: a release failed its smoke check) there's no Sentry: you get
+`factory:release-rollback` marker: {{releaseFailedShort}}) there's no Sentry: you get
 the release's `<sha>` and the `<previous tag>`, and the cause is in `<previous tag>..<sha>`.
 
 ## Rules
@@ -55,11 +55,10 @@ the release's `<sha>` and the `<previous tag>`, and the cause is in `<previous t
 
 3. **Write a regression test that fails.** Put it beside the code it tests, following the
    repo's existing tests, and make it reproduce the stack trace's failure (for a release issue:
-   the smoke check that failed, such as `/healthz` reporting the wrong SHA or a page not
-   loading). Run it and confirm it fails for that reason:
+   {{releaseReproduce}}). Run it and confirm it fails for that reason:
 
    ```bash
-   pnpm exec vitest run <test file>
+   {{testOneFile}}
    ```
 
    If you can't make it fail, stop here and answer `no-fix`.

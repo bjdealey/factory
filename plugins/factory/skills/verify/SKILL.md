@@ -163,8 +163,8 @@ It records `gate gate2 passed` and the outcome in the ledger itself:
 
 | `outcome`               | What it recorded, and what you say                                                                                                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live.                                                                                                                                    |
-| `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`). |
+| `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live or, for a mobile product, that the stores took it for testers and Apple can still hold it.                                                                                                                                    |
+| `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`; for a mobile product, "Re-run failed jobs" on the run). |
 | `timeout`               | Nothing. Say `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
 
 ## Resuming
