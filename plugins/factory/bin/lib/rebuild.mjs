@@ -162,13 +162,14 @@ export function rebuildLedger(github, previous, { platforms, now }) {
 }
 
 /**
- * Whether a block on a failed release is over, because one has been published since.
+ * Whether a block on a failed release is over. From gate2, being released says so: a release has
+ * been published since the release PR merged. A ledger from before 0.11.0 blocks at released.
  * @param {NonNullable<Ledger['blocked']>} blocked @param {Stage} stage @param {GhRelease[]} releases
  */
 const putRight = (blocked, stage, releases) =>
   ['released', 'operate'].includes(stage) &&
-  ['gate2', 'released'].includes(blocked.resumeStage) &&
-  publishedSince(releases, blocked.since);
+  (blocked.resumeStage === 'gate2' ||
+    (blocked.resumeStage === 'released' && publishedSince(releases, blocked.since)));
 
 /** @param {GhRelease[]} releases @param {string | null} since */
 const publishedSince = (releases, since) =>
