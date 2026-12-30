@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import {
   allDone,
   allSteps,
+  browserText,
   checkStep,
   defaultExec,
   formatForBrowser,
@@ -116,6 +117,10 @@ function main(argv) {
     text ? text.split(',').map((p) => p.trim()) : undefined;
   const platforms = list(values.platforms);
   const stores = list(values.stores);
+  if (stores?.some((s) => !['ios', 'android'].includes(s))) {
+    process.stderr.write(`--stores takes ios, android or both\n${USAGE}\n`);
+    return 2;
+  }
   const selected = selectSteps(steps, {
     scope: product ? 'product' : 'machine',
     ...(platforms ? { platforms } : {}),
@@ -131,7 +136,7 @@ function main(argv) {
       "None of these steps was checked, and nothing was changed: a cloud session can't see your accounts or a repo's secrets. Do each one that isn't done yet.";
     process.stdout.write(
       values.json
-        ? `${JSON.stringify({ done: false, cloud: true, detail, steps: selected.map((s) => ({ id: s.id, who: s.who, state: 'unchecked', note: null })) }, null, 2)}\n`
+        ? `${JSON.stringify({ done: false, cloud: true, detail, steps: selected.map((s) => ({ id: s.id, who: s.who, state: 'unchecked', note: null, how: browserText(s), command: s.who === 'you' && !s.browser ? (s.command ?? null) : null, link: s.link ?? null })) }, null, 2)}\n`
         : `Setup for ${product}\n${detail}\n\n${formatForBrowser(selected)}\n`,
     );
     return 1;

@@ -322,6 +322,13 @@ export function formatResults(results, { product, pluginRoot } = {}) {
 }
 
 /**
+ * What to do for a step with only a browser. Nothing can be confirmed in a cloud session.
+ * @param {Step} step
+ */
+export const browserText = (step) =>
+  (step.browser ?? step.do).replace(" This can't be checked read-only, so confirm it once.", '');
+
+/**
  * The steps for someone who has only a browser, with nothing checked: a cloud session has neither
  * the tools nor the sign-ins for that.
  * @param {Step[]} steps
@@ -330,9 +337,11 @@ export function formatForBrowser(steps) {
   const lines = [];
   for (const step of steps) {
     lines.push(`▫️ ${step.id}${step.optional ? ' (optional)' : ''}`);
-    lines.push(`   ${step.who === 'claude' ? 'Claude: ' : ''}${step.browser ?? step.do}`);
+    lines.push(
+      `   ${step.who === 'claude' && !step.browser ? 'Claude: ' : ''}${browserText(step)}`,
+    );
     if (step.command && !step.browser && step.who === 'you')
-      lines.push(`   needs a computer's terminal, once: ${step.command}`);
+      lines.push(`   on a computer, in a terminal: ${step.command}`);
     if (step.link) lines.push(`   see: ${step.link}`);
   }
   return lines.join('\n');

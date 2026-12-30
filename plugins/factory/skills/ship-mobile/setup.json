@@ -16,7 +16,7 @@
     "who": "you",
     "do": "Make a token for releases at Expo, for a robot user with the role Developer, and store it as the secret EXPO_TOKEN of the production environment: gh asks you to paste it. Never store it as a secret of the whole repo, where a workflow on any branch could read it.",
     "command": "gh secret set EXPO_TOKEN --env production --repo {{repo}}",
-    "browser": "At https://expo.dev open the settings of the account that owns the project, then Access tokens. Add a robot user with the role Developer, make a token for it and copy it. Then, on https://github.com/{{repo}}/settings/environments, open production, choose \"Add environment secret\", name it EXPO_TOKEN and paste the token. Do the step production-environment first.",
+    "browser": "At https://expo.dev open the settings of the account that owns the project, then Access tokens. Add a robot user with the role Developer, make a token for it and copy it. Then, on https://github.com/{{repo}}/settings/environments, open production, choose \"Add environment secret\", name it EXPO_TOKEN and paste the token. Don't put it under Secrets and variables, Actions: a workflow on any branch could read it there. Do the step production-environment first.",
     "verify": {
       "run": [
         "gh",
@@ -42,7 +42,7 @@
     "platforms": ["mobile"],
     "stores": ["ios"],
     "who": "you",
-    "do": "Join the Apple Developer Program (paid each year; Apple can take some days to accept you), make the app in App Store Connect, and add testers. Then give Claude the app's Apple ID, a number that isn't secret: Define writes it to .factory/product.json as ascApp. Join at https://developer.apple.com/programs/enroll/. At https://developer.apple.com/account/resources/identifiers register an App ID with the app's identifier (mobile.id in .factory/product.json) as its explicit bundle ID. At https://appstoreconnect.apple.com/apps add a new app for iOS and pick that bundle ID. Its number is under App Information, as Apple ID. Under TestFlight, make an internal group with automatic distribution and add yourself. This can't be checked read-only, so confirm it once.",
+    "do": "Join the Apple Developer Program (paid each year; Apple can take some days to accept you), make the app in App Store Connect, and add testers. Then give Claude the app's Apple ID, a number that isn't secret: Define writes it to .factory/product.json as ascApp. Join at https://developer.apple.com/programs/enroll/. At https://developer.apple.com/account/resources/identifiers register an App ID with the app's identifier (mobile.id in .factory/product.json) as its explicit bundle ID. At https://appstoreconnect.apple.com/apps add a new app for iOS and pick that bundle ID. Its number is under App Information, as Apple ID. Under Users and Access, Integrations, choose Request Access for the App Store Connect API, which Expo needs to send builds: Apple reviews that, so do it now. Under TestFlight, make an internal group with automatic distribution and add yourself. This can't be checked read-only, so confirm it once.",
     "link": "https://appstoreconnect.apple.com/apps"
   },
   {
@@ -52,7 +52,7 @@
     "platforms": ["mobile"],
     "stores": ["ios"],
     "who": "you",
-    "do": "Once, on any computer (Windows and Linux too) with Node, pnpm and git: have Expo make and keep the iOS signing keys. Expo's website can only take keys that already exist, so making them needs a terminal. Do it before the first release, once develop has apps/mobile and product.json has expoProject. The command asks for your Expo sign-in, then your Apple one. Choose the production profile. First, under Build Credentials, set up all the credentials needed to build. Then, under App Store Connect, set up the project to use an API key for submissions. This can't be checked read-only, so confirm it once.",
+    "do": "Once, on any computer (Windows and Linux too) with Node, pnpm and git: have Expo make and keep the iOS signing keys. On Windows run the command in Git Bash, which comes with git. Expo's website can only take keys that already exist, so making them needs a terminal. Do it before the first release, once develop has apps/mobile, product.json has expoProject, and Apple has granted the API access from the step apple-app. The command asks for your Expo sign-in, then your Apple one, which must be the account's holder or an admin. Choose the production profile. First, under Build Credentials, set up all the credentials needed to build. Then, under App Store Connect, set up the project to use an API key for submissions. This can't be checked read-only, so confirm it once.",
     "command": "git clone --branch develop https://github.com/{{repo}}.git && cd {{name}} && pnpm install --frozen-lockfile && cd apps/mobile && npx eas-cli@28.5.0 credentials --platform ios",
     "link": "https://docs.expo.dev/app-signing/managed-credentials/"
   },
@@ -84,7 +84,7 @@
     "who": "you",
     "do": "Make a Sentry account (the free plan is enough) and a project for this app (platform React Native), then save its organization and project slugs as repo variables, which Operate's poller reads.",
     "command": "gh variable set SENTRY_ORG --repo {{repo}} --body <organization slug> && gh variable set SENTRY_PROJECT --repo {{repo}} --body <project slug>",
-    "browser": "Sign up at https://sentry.io/signup/ and make a project with the platform React Native. Then, on https://github.com/{{repo}}/settings/variables/actions, choose \"New repository variable\" twice: SENTRY_ORG with the organization's slug, and SENTRY_PROJECT with the project's.",
+    "browser": "Sign up at https://sentry.io/signup/ and make a project with the platform React Native. Then, on https://github.com/{{repo}}/settings/variables/actions, choose \"New repository variable\" twice: SENTRY_ORG with the organization's slug, and SENTRY_PROJECT with the project's. If your Sentry isn't in its US region, add SENTRY_URL too, such as https://de.sentry.io.",
     "verify": {
       "run": ["gh", "variable", "list", "--repo", "{{repo}}", "--json", "name"],
       "includes": {
@@ -126,9 +126,9 @@
     "scope": "product",
     "platforms": ["mobile"],
     "who": "you",
-    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) and store it as a repo secret, which Operate's Sentry poller uses. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
+    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) and store it as a repo secret, which Operate's Sentry poller uses. Give it no other scope: any workflow in the repo can read it. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
     "command": "gh secret set SENTRY_READ_TOKEN --repo {{repo}}",
-    "browser": "In Sentry open your account's settings, Developer Settings, Personal Tokens, and make a token with only event:read and project:read. Then, on https://github.com/{{repo}}/settings/secrets/actions, choose \"New repository secret\", name it SENTRY_READ_TOKEN and paste the token.",
+    "browser": "In Sentry open your account's settings, Developer Settings, Personal Tokens, and make a token with only event:read and project:read: any workflow in the repo will be able to read it. Then, on https://github.com/{{repo}}/settings/secrets/actions, choose \"New repository secret\", name it SENTRY_READ_TOKEN and paste the token.",
     "verify": {
       "run": ["gh", "secret", "list", "--repo", "{{repo}}", "--json", "name"],
       "includes": {

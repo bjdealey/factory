@@ -38,7 +38,7 @@
     "who": "claude",
     "do": "Open the operate-log issue, where each Operate run records what it did and the week's agent calls, then pin it and lock it so only collaborators can comment.",
     "command": "gh issue create --repo {{repo}} --title \"Operate log\" --label factory:operate-log --body \"Operate records each run here. Leave this issue open.\", then gh issue pin <n> --repo {{repo}} and gh issue lock <n> --repo {{repo}}",
-    "browser": "On https://github.com/{{repo}}/issues choose \"New issue\", title it Operate log and give it the label factory:operate-log. Once it's open, choose \"Pin issue\" and \"Lock conversation\" on its page.",
+    "browser": "On https://github.com/{{repo}}/issues choose \"New issue\", title it Operate log and write \"Operate records each run here. Leave this issue open.\" in it, and give it the label factory:operate-log. Or ask Claude to open it. Once it's open, choose \"Pin issue\" and \"Lock conversation\" on its page.",
     "verify": {
       "run": [
         "gh",
