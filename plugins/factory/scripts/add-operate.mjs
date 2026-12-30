@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { PRODUCT_FILE, ProductError, readProduct } from './lib/product.mjs';
 import { TEMPLATES_DIR, TemplateError, planRender, templateValues } from './lib/templates.mjs';
 
 const USAGE = `usage: node add-operate.mjs [--dir <product repo>] [--update] [--dry-run]
@@ -40,11 +41,10 @@ const text = (b) => b.toString().replace(/\r\n/g, '\n');
  * @returns {Added}
  */
 export function addOperate(dir, { dryRun = false, update = false } = {}) {
-  const productFile = join(dir, '.factory', 'product.json');
-  if (!existsSync(productFile)) {
-    throw new NotAProduct(`${dir} isn't a factory product repo: it has no .factory/product.json`);
+  const product = readProduct(dir);
+  if (!product) {
+    throw new NotAProduct(`${dir} isn't a factory product repo: it has no ${PRODUCT_FILE}`);
   }
-  const product = JSON.parse(readFileSync(productFile, 'utf8'));
   const values = templateValues(product);
   const plan = planRender([join(TEMPLATES_DIR, 'operate')], dir, values, { overwrite: true });
   /** @type {Added} */
@@ -82,7 +82,7 @@ export function addOperate(dir, { dryRun = false, update = false } = {}) {
 /**
  * Which of a product's Operate files are missing or differ from this plugin's templates. Null
  * when the folder isn't a product repo or has no Operate yet (add-operate's first run is a
- * setup step, not an update).
+ * setup step, not an update). Throws ProductError when the product's settings can't be used.
  * @param {string} dir
  * @returns {{ behind: string[] } | null}
  */
@@ -144,7 +144,7 @@ export function main(argv = process.argv.slice(2)) {
     process.stdout.write(`${lines.join('\n')}\n`);
     return 0;
   } catch (err) {
-    if (err instanceof NotAProduct || err instanceof TemplateError) {
+    if (err instanceof NotAProduct || err instanceof TemplateError || err instanceof ProductError) {
       process.stderr.write(`add-operate: ${err.message}\n`);
       return 1;
     }

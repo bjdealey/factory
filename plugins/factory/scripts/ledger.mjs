@@ -15,6 +15,7 @@ import * as core from './lib/ledger-core.mjs';
 import { LockTimeoutError, withLock } from './lib/lock.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { PLATFORMS, ProductError, readProduct } from './lib/product.mjs';
 import { fetchGitHubState, rebuildLedger } from './lib/rebuild.mjs';
 import { nextAction } from './lib/summary.mjs';
 
@@ -43,7 +44,6 @@ exit codes: 0 ok, 1 usage or state error, 3 schema violation, 4 GitHub unreachab
             5 ledger busy`;
 
 const EXIT = { ok: 0, usage: 1, schema: 3, github: 4, busy: 5 };
-const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 
 const SCHEMA = JSON.parse(
   readFileSync(new URL('../schemas/ledger.schema.json', import.meta.url), 'utf8'),
@@ -289,7 +289,8 @@ function main(argv) {
               .split(',')
               .map((name) => name.trim())
               .filter(Boolean)
-          : PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name)));
+          : (readProduct(checkout)?.platforms ??
+            PLATFORMS.filter((name) => existsSync(join(checkout, 'apps', name))));
       // Read GitHub before taking the lock: the network can be slow.
       const github = fetchGitHubState(
         (args) => ghJson(args, { cwd: checkout }),
@@ -486,7 +487,7 @@ function main(argv) {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (err) {
-  if (err instanceof core.UsageError) {
+  if (err instanceof core.UsageError || err instanceof ProductError) {
     process.stderr.write(`ledger: ${err.message}\n`);
     process.exitCode = EXIT.usage;
   } else if (err instanceof SchemaViolation) {

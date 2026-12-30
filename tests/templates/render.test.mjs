@@ -5,6 +5,7 @@
 // plugin-ci `templates` job does.
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,31 @@ describe('templateValues', () => {
         name,
       );
     }
+  });
+});
+
+describe("a web product, against 0.11.3's", () => {
+  // The digests are of what 0.11.3 rendered with these values. Only the files that the spec's success
+  // criterion 7 names may differ, so that a mobile change can't reach a web product unseen.
+  it('renders the same files, byte for byte', () => {
+    const values = templateValues({ name: 'demo-app', owner: 'acme', factoryRepo: 'acme/factory' });
+    const plan = planRender(
+      [COMMON, WEB, OPERATE],
+      join(tmpdir(), 'factory-nonexistent-dir'),
+      values,
+    );
+    const before = JSON.parse(
+      readFileSync(new URL('../fixtures/web-render-0.11.3.json', import.meta.url), 'utf8'),
+    );
+    const now = Object.fromEntries(
+      [...plan].map(([f, c]) => [f, createHash('sha256').update(c).digest('hex')]),
+    );
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])]
+      .filter((f) => before[f] !== now[f])
+      .sort();
+    assert.deepEqual(changed, ['.gitignore']);
+    const ignored = String(plan.get('.gitignore')).split('\n');
+    assert.ok(ignored.includes('!.factory/product.json'));
   });
 });
 

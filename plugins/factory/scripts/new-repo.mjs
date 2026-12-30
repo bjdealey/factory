@@ -15,13 +15,14 @@ import { allSteps, checkStep, defaultExec, formatResults, selectSteps } from './
 import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { installHooks } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
+import { PRODUCT_FILE, ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
 import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
 
-const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web,api,...> [--visibility public|private]
+const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web|web,api|mobile> [--visibility public|private]
                          [--dir <folder>] [--owner <owner>] [--title "<title>"] [--description "<text>"]
+                         mobile also needs: --app-id <com.example.name> --stores <ios,android>
   --dir    where to create it (default: ./<name>; must not be inside another git repo)
 exit codes: 0 created, 1 failed (the output says how far it got), 2 bad usage, 4 GitHub unreachable`;
-const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
 
 class Failure extends Error {}
 
@@ -125,24 +126,33 @@ function main(argv) {
         owner: { type: 'string' },
         title: { type: 'string' },
         description: { type: 'string' },
+        'app-id': { type: 'string' },
+        stores: { type: 'string' },
       },
     }));
   } catch (err) {
     process.stderr.write(`${err instanceof Error ? err.message : err}\n${USAGE}\n`);
     return 2;
   }
-  const platforms = (values.platforms ?? '')
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const bad = platforms.filter((p) => !PLATFORMS.includes(p));
+  const list = (/** @type {string | undefined} */ text) =>
+    (text ?? '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+  const platforms = list(values.platforms);
+  const problem = platformProblem(platforms);
   if (
     !values.name ||
     !platforms.length ||
-    bad.length ||
+    problem ||
     !['public', 'private'].includes(values.visibility)
   ) {
-    process.stderr.write(`${bad.length ? `unknown platform: ${bad.join(', ')}\n` : ''}${USAGE}\n`);
+    process.stderr.write(`${problem ? `${problem}\n` : ''}${USAGE}\n`);
+    return 2;
+  }
+  const isMobile = platforms.includes('mobile');
+  if (!isMobile && (values['app-id'] !== undefined || values.stores !== undefined)) {
+    process.stderr.write(`--app-id and --stores are only for mobile\n${USAGE}\n`);
     return 2;
   }
   if (values.owner !== undefined && !/^[\w.-]+$/.test(values.owner)) {
@@ -157,18 +167,21 @@ function main(argv) {
   let step = 'checking';
 
   try {
+    let mobile;
     /** @type {Record<string, string>} */
     let product;
     try {
+      if (isMobile) mobile = mobileSettings(values['app-id'], list(values.stores));
       product = templateValues({
         name: values.name,
         title: values.title,
         description: values.description,
         owner: values.owner ?? 'placeholder',
         factoryRepo: factoryRepo(),
+        mobile,
       });
     } catch (err) {
-      if (err instanceof TemplateError) {
+      if (err instanceof TemplateError || err instanceof ProductError) {
         process.stderr.write(`${err.message}\n${USAGE}\n`);
         return 2;
       }
@@ -206,12 +219,14 @@ function main(argv) {
     ].filter((s) => existsSync(s));
     const files = renderTemplates(sources, dir, product);
     const hooks = installHooks(dir);
+    const { name, title, description, factoryRepo: factory } = product;
     writeFileSync(
-      join(dir, '.factory', 'product.json'),
+      join(dir, PRODUCT_FILE),
       `${JSON.stringify(
         {
-          ...product,
+          ...{ name, title, owner, repo, description, factoryRepo: factory },
           platforms,
+          mobile,
           visibility: values.visibility,
           factoryVersion: pluginVersion(),
           createdAt: env.FACTORY_NOW ?? new Date().toISOString(),

@@ -472,6 +472,14 @@ describe('doctor: the command', () => {
       /Operate files differ from the plugin's: \.factory\/operate\/TRIAGE\.md/,
     );
     assert.match(result.stdout, /add-operate\.mjs" --update --dir /);
+
+    writeFileSync(join(where.projectDir, '.factory', 'product.json'), '{}');
+    const broken = doctor(where, []);
+    assert.equal(broken.code, 0);
+    assert.match(
+      broken.stdout,
+      /settings can't be used\. \.factory\/product\.json: name is missing/,
+    );
   });
 
   test('gh signed out or skills missing: exit 1, with the fixes, and no account details', () => {

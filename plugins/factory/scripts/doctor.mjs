@@ -13,6 +13,7 @@ import { ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
 import { compareVersions, hooksStatus } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, pluginVersion } from './lib/plugin.mjs';
+import { PRODUCT_FILE, ProductError } from './lib/product.mjs';
 import { networkBlocks, stagingUrl } from './lib/staging-url.mjs';
 
 const USAGE = `usage: node doctor.mjs [--json]
@@ -147,7 +148,14 @@ async function main(argv) {
   }
   // Its Operate files (.factory/operate/TRIAGE.md, the triager and hotfixer, the Sentry poller),
   // rendered from this plugin's templates: say if a newer plugin has changed them.
-  const operate = operateStatus(projectDir);
+  let operate = null;
+  try {
+    operate = operateStatus(projectDir);
+  } catch (err) {
+    if (!(err instanceof ProductError)) throw err;
+    warnings.push(`this product's settings can't be used. ${err.message}`);
+    fixes.push(`put ${PRODUCT_FILE} right, or restore it from main`);
+  }
   if (operate?.behind.length) {
     warnings.push(
       `this repo's Operate files differ from the plugin's: ${operate.behind.join(', ')}`,
