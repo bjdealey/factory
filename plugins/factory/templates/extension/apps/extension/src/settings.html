@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}} settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 36rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>{{title}} settings</h1>
+      <label><input type="checkbox" id="show-title" /> Show the title on the page</label>
+      <p id="status" role="status"></p>
+    </main>
+    <script type="module" src="./settings.ts"></script>
+  </body>
+</html>

@@ -4,6 +4,7 @@
 // network and pnpm, so it runs only with FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `templates` job.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -139,6 +140,24 @@ describe('templates/mobile', () => {
     assert.equal(icon.readUInt32BE(16), 1024);
     assert.equal(icon.readUInt32BE(20), 1024);
     assert.equal(icon[25], 2, 'colour type RGB');
+  });
+});
+
+describe("a mobile product, against 0.12.1's", () => {
+  // As render.test.mjs has for a website: an extension's change can't reach an app unseen.
+  it('renders the same files, byte for byte', () => {
+    const values = templateValues({
+      ...{ name: 'demo-app', owner: 'acme', factoryRepo: 'acme/factory' },
+      mobile: { id: 'com.example.demo', stores: ['ios', 'android'] },
+    });
+    const now = Object.fromEntries(
+      [...planRender(SOURCES, NOWHERE, values)].map(([file, contents]) => [
+        file,
+        createHash('sha256').update(contents).digest('hex'),
+      ]),
+    );
+    const before = new URL('../fixtures/mobile-render-0.12.1.json', import.meta.url);
+    assert.deepEqual(now, JSON.parse(readFileSync(before, 'utf8')));
   });
 });
 
