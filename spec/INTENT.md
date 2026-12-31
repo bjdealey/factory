@@ -1,26 +1,22 @@
-# Intent: factory improves itself, cycle 3
+# Intent: factory improves itself, cycle 4
 
-- **Outcome:** `/factory:start "Build this into an expo app"`, run in a repo that already holds an app,
-  in a cloud session, reaches a spec PR, and from there an iOS and Android app in testers' hands.
-- **User:** the owner, often on a phone, with an existing repo and an idea for a mobile app.
-- **Success:** a mobile product goes from that command to TestFlight and Google Play internal testing,
-  with the same two gates as a web product. Before them come one PR that adds the factory to the repo,
-  and the accounts only the owner can set up.
-- **Constraint:** the existing code, its history and its live site keep working. No gate, guard rule or
-  quality bar gets weaker. Web products keep working as they do.
-- **Out of scope:** public store release, updates without a store build, a web app and a mobile app in one
-  product, and desktop. The music player's own app is the first product to try this with, not part of it.
+- **Outcome:** `/factory:start "<idea for a browser extension>"` reaches a spec PR, and from there a working
+  extension for Chrome and Edge, published as a zip on the product's own GitHub Releases page.
+- **User:** the owner, who installs the extension in their own browser.
+- **Success:** an extension goes from that command to a published zip through the same two gates as a website,
+  with no store account, no server and no secret to set up. The zip that is published is the one that was tested.
+- **Constraint:** websites and phone apps keep working as they do. No gate, guard rule or quality bar gets
+  weaker. An extension can never reach a site, or use a browser permission, that the owner didn't approve.
+- **Out of scope:** the Chrome Web Store and every other store, Firefox and Safari, automatic updates, an extension
+  together with a website or server in one product, converting a repo that already holds code, error
+  reporting to Sentry, and checking an extension against the live site. The owner's own extension is the first product to
+  try this with, not part of it.
 
 ## Where this came from
 
-On 30 December 2026 the owner ran `/factory:start "Build this into an expo app"` in
-`pocket-music-player`, in a cloud session. It could not work, for four reasons:
+On 31 December 2026 the owner ran `/factory:start` for a browser extension of their own. The factory makes only websites and phone apps, so it couldn't go on. The owner asked for
+the factory itself to be changed first, and then used for that extension.
 
-1. The factory ships only web and API products.
-2. "This" was an existing repo, and Define can only create an empty one.
-3. The setup check at step 0 fails in every cloud session.
-4. Verify tests a staging address, which a mobile app doesn't have.
-
-The owner asked for the factory itself to make the fixes, and chose: merging the release PR sends builds
-to testers, not to the public stores; and the factory converts the existing repo, not a copy. There was no
-separate interview: those answers stand in for it.
+The owner chose that a release goes to GitHub Releases and not to the Chrome Web Store. They were told that
+updates are then installed by hand, and that Firefox, Safari, conversion and Sentry would be left out. There
+was no separate interview: that exchange stands in for it.

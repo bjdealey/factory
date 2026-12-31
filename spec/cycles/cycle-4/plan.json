@@ -1,0 +1,500 @@
+{
+  "issues": [
+    {
+      "key": "extension-app",
+      "title": "Render an extension that passes its own checks",
+      "goal": "The common and extension templates together render a product with one Manifest V3 extension in apps/extension, and that product passes factory:check and build as rendered.",
+      "acceptance": [
+        "As rendered, `apps/extension` has a content script that shows the product's title on its sites, a service worker, and a settings page that saves one setting. It is TypeScript built with Vite, and imports `packages/shared`.",
+        "`build.mjs` writes the manifest's sites, permissions, version, key and policy from the settings and `package.json`, as interfaces.md says, with `0.0.0.1` for 0.0.0 and both hosts for a `*.` site. It refuses a `manifest.base.json` that has any of them.",
+        "On a fresh render, `pnpm install`, `pnpm factory:check`, `pnpm test` and `pnpm build` pass. A toolchain test does this, and `plugin-ci.yml` runs it on Linux and Windows on every PR, with actionlint on the rendered workflows.",
+        "A test finds no Railway, staging, server, database or Sentry in the rendered files or `CLAUDE.md`, and none of the common files that only a site uses.",
+        "The web render doesn't change. The mobile render is compared with 0.12.1's, file by file, as web's is with 0.11.3's."
+      ],
+      "verify": "node --test tests/templates/extension.test.mjs tests/templates/render.test.mjs tests/templates/mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/extension/",
+        "plugins/factory/scripts/lib/templates.mjs",
+        "scripts/render-product.mjs",
+        ".github/workflows/plugin-ci.yml",
+        "tests/templates/"
+      ],
+      "spec": "spec/SPEC.md#r1-an-extension-platform",
+      "dependsOn": [],
+      "risk": "high",
+      "riskReason": "changes this repo's CI; adds the platform everything else builds on",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-flows",
+      "title": "Run the extension's flows in a real browser",
+      "goal": "pnpm e2e loads the built extension into Chromium, opens sample pages at the site's real address, and fails on anything the extension does wrong there, on Linux and Windows.",
+      "acceptance": [
+        "The fixture has `extension` and `sample` as interfaces.md gives them. The test answers every request itself: one with no sample answer is refused and fails the flow, and nothing reaches the live site.",
+        "Tests break the rendered extension in one way each, and each time the flow fails and names it: an unanswered host, one that the policy stopped, an extension that doesn't load, and an uncaught error in the content script and in the settings page.",
+        "The build puts `recorder.ts` at the very start of the worker. A worker that throws or rejects while it starts, or later, fails the flow, also when the worker restarted. The recorder keeps errors in memory and sends nothing.",
+        "The template has `@smoke` flows for the content script and the settings page, on short sample pages written for the test, with a README that says what a sample page may hold.",
+        "`ci.yml` runs every flow on PRs and `develop`, and keeps `develop`'s built extension as an artifact that no check reads. `plugin-ci.yml` runs the rendered product's flows, and the broken ones, on Linux and Windows."
+      ],
+      "verify": "node --test tests/ship-extension/flows.test.mjs tests/templates/extension.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/extension/",
+        ".github/workflows/plugin-ci.yml",
+        "tests/ship-extension/",
+        "tests/templates/extension.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r3-checking-an-extension-without-a-staging-address",
+      "dependsOn": ["extension-app"],
+      "risk": "high",
+      "riskReason": "the evidence behind Gate 2, and CI in products and in this repo",
+      "areas": ["shared"]
+    },
+    {
+      "key": "check-package",
+      "title": "Refuse a built extension that differs from what was approved",
+      "goal": "check-package.mjs reads a built folder and names everything in it that the owner didn't approve or that can't work, and ci runs it on every build.",
+      "acceptance": [
+        "It prints `{ok, problems}` and exits 0, 1 or 2, with the rules in interfaces.md. A folder, manifest or settings file that can't be read is a problem, never a pass.",
+        "Tests use built folders that are each wrong in one way: an extra or missing site, an extra permission, a changed key, a wrong version, a looser policy, a missing file, a source map and another commit. Each is reported by its own rule.",
+        "A manifest field outside the list in interfaces.md is refused by name, such as `optional_host_permissions`, `externally_connectable` or `all_frames`. A toolbar button with a popup is accepted.",
+        "Code from the network, `eval(` and `new Function(` are found in any built file, and each network call that interfaces.md lists in a built content script. The same call in the service worker is accepted.",
+        "`ci.yml` runs it after the build by its path, not through a script in `package.json`. The rendered extension passes it on Linux and Windows."
+      ],
+      "verify": "node --test tests/ship-extension/check-package.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/extension/",
+        "tests/ship-extension/check-package.test.mjs",
+        "tests/fixtures/extension/",
+        "tests/templates/extension.test.mjs"
+      ],
+      "spec": "spec/interfaces.md#check-packagemjs",
+      "dependsOn": ["extension-app"],
+      "risk": "high",
+      "riskReason": "security boundary: what a published extension can reach",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-settings",
+      "title": "Create an extension product with approved sites",
+      "goal": "new-repo.mjs makes an extension from its sites and permissions, refuses what reaches too far, and commits settings that every later stage can read.",
+      "acceptance": [
+        "`new-repo.mjs --platforms extension --sites <pattern,…>` makes the product, with `--permissions` for more than `storage`, which is always there. Without `--sites`, or with either option on another platform, it stops with the usage.",
+        "Every site, `http`, a port, a host of one label, and a shared ending on the short list (such as `https://*.co.uk/*` and `https://*.github.io/*`) are refused, each with its reason. So is every permission but `storage`, `alarms` and `notifications`, by name.",
+        "`extension` with any other platform is refused by name, before anything exists on disk or GitHub.",
+        "Each product gets its own 2048-bit RSA key. Only the public half is written, to `.factory/product.json`, and a test finds no private key in the repo or the output. A key of another kind is refused when it's read.",
+        "`ledger init` and `ledger rebuild` accept the platform. Settings for web and mobile are read and written as before, and `plugin-ci.yml`'s render makes its settings through the same function."
+      ],
+      "verify": "node --test tests/bootstrap/new-repo.test.mjs tests/bootstrap/product.test.mjs tests/foundation/rebuild.test.mjs tests/templates/extension.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/product.mjs",
+        "plugins/factory/scripts/new-repo.mjs",
+        "plugins/factory/schemas/ledger.schema.json",
+        "scripts/render-product.mjs",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r2-the-owner-approves-what-it-can-reach",
+      "dependsOn": ["extension-app"],
+      "risk": "high",
+      "riskReason": "security boundary: which sites and permissions can be approved, and a new key",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-evidence",
+      "title": "Keep Build's PRs away from what an extension is checked by",
+      "goal": "A Build PR that would change an extension's access, its build, its checks or its release, or go round the flow fixture, is a blocking finding.",
+      "acceptance": [
+        "Changing, renaming or deleting a file that interfaces.md calls protected is a `protected-path` finding, so `merge-pr.mjs` refuses the PR: `src/factory/`, the three scripts, the Playwright config and `e2e/factory/`. The settings and `release.yml` stay so.",
+        "A new file that would take a protected one's place, such as a `playwright.config.js` beside the `.ts`, is a finding too.",
+        "A file in `apps/extension/e2e/` that imports from `@playwright/test` or `playwright`, in any form of import, or calls `route.continue`, `route.fetch`, `unroute` or `unrouteAll`, is a finding.",
+        "Deleting a flow, skipping one, or removing more assertions than are added is a finding, as for any test. So is a rename or a tag change that takes a flow out of the run.",
+        "Every existing case in the constraint check's tests keeps its result. The release PR's \"Factory files changed\" lists these files when a release has them."
+      ],
+      "verify": "node --test tests/build/constraint-check.test.mjs tests/build/merge-pr.test.mjs tests/verify/dossier.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/constraint-check.mjs",
+        "tests/build/constraint-check.test.mjs",
+        "tests/build/merge-pr.test.mjs",
+        "tests/verify/dossier.test.mjs"
+      ],
+      "spec": "spec/interfaces.md#the-flow-fixture",
+      "dependsOn": ["extension-flows", "check-package", "extension-settings"],
+      "risk": "high",
+      "riskReason": "decides what unattended PRs may change and merge",
+      "areas": ["shared"]
+    },
+    {
+      "key": "preview-extension",
+      "title": "Say whether an extension's commit is ready to check",
+      "goal": "One command builds a commit in a folder of its own, and answers ready only when that build passed the package check and started in Chromium.",
+      "acceptance": [
+        "It prints the JSON in interfaces.md and exits 0, 1 or 2. It answers not ready, with why, for a failed install or build, a package check with a problem, a missing browser, a worker that doesn't start, and a build of another commit.",
+        "It builds in a detached worktree at `.factory/preview/<sha>`, and leaves the checkout, its index and its branches as they were. It uses a worktree again only if its commit and lockfile match and nothing in it changed.",
+        "It removes the preview worktrees of other commits, and nothing else: a test has a folder and a worktree of the user's beside them.",
+        "`browsers.mjs --channel <name>` starts Playwright with that channel and links the program it looks for to the installed Chromium. In a cloud session the preview uses `--channel chromium`. Without the option, its existing tests pass unchanged.",
+        "It runs the product's scripts by path, and reads nothing from GitHub. The toolchain test runs it on a rendered product on Linux and Windows."
+      ],
+      "verify": "node --test tests/ship-extension/preview-extension.test.mjs tests/verify/browsers.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/preview-extension.mjs",
+        "plugins/factory/scripts/browsers.mjs",
+        "tests/ship-extension/preview-extension.test.mjs",
+        "tests/verify/browsers.test.mjs",
+        ".github/workflows/plugin-ci.yml"
+      ],
+      "spec": "spec/interfaces.md#scriptspreview-extensionmjs",
+      "dependsOn": ["extension-flows", "check-package", "extension-settings"],
+      "risk": "high",
+      "riskReason": "decides whether Verify may start, and deletes folders",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-release",
+      "title": "Publish the tested zip on GitHub",
+      "goal": "Merging the release PR builds the merge commit, tests the zip that it will publish, and publishes a GitHub Release with that zip and its checksum.",
+      "acceptance": [
+        "`zip.mjs` puts the build in one folder named after the product, with no version, and gives the same bytes for the same input on Linux and Windows.",
+        "`release-extension` zips the build, unpacks that zip, and runs `check-package.mjs` with the commit and the `@smoke` flows on what was unpacked. A test shows that the published zip holds exactly those files.",
+        "It then makes a draft release with the zip and its `.sha256`, reads both back, compares them, and publishes the draft, which makes the tag `v<version>`. No tag or release exists before that.",
+        "The notes start with how to install, then how to update by replacing the folder and choosing Reload. They list the sites and permissions added since the previous tag, also for a hotfix and for the first release.",
+        "The job needs no secret, runs in `production`, and passes actionlint. A spec PR's merge starts nothing, also when it changes the settings, and neither does version 0.0.0."
+      ],
+      "verify": "node --test tests/ship-extension/zip.test.mjs tests/ship-extension/release-workflow.test.mjs tests/ship-extension/release-extension.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/extension/",
+        "tests/ship-extension/",
+        ".github/workflows/plugin-ci.yml"
+      ],
+      "spec": "spec/SPEC.md#r4-releasing-on-github",
+      "dependsOn": ["extension-flows", "check-package", "extension-settings"],
+      "risk": "high",
+      "riskReason": "release workflow: publishes what the owner installs",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-release-failure",
+      "title": "Leave nothing behind when an extension's release fails",
+      "goal": "A release that fails at any step publishes nothing and opens one issue that says which step failed, and running the workflow again finishes it safely.",
+      "acceptance": [
+        "Tests make each step fail once, with a stand-in for `gh`: the build, the package check, a `@smoke` flow, the upload, the comparison and the publishing. Each leaves no tag and no published release.",
+        "Each opens one `bug` issue with the `factory:release-rollback` marker. It names the step, says that nobody's installed version is affected, links the previous release to install, and never says that anything was rolled back.",
+        "Running it again deletes an earlier try's draft and publishes one release with the right zip. A tag that is already published from the same commit is a success with nothing to do.",
+        "A run started by hand with a tag is refused, with the link to that tag's release.",
+        "`release-watch.mjs` says that an extension's release is published on GitHub, and speaks of no production, testers or store. Its answers for web and mobile don't change."
+      ],
+      "verify": "node --test tests/ship-extension/release-failure.test.mjs tests/verify/release-watch.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/extension/",
+        "plugins/factory/scripts/release-watch.mjs",
+        "tests/ship-extension/",
+        "tests/verify/release-watch.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r4-releasing-on-github",
+      "dependsOn": ["extension-release"],
+      "risk": "high",
+      "riskReason": "release workflow: what is left after a failure",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-issues",
+      "title": "Plan and label extension work",
+      "goal": "A plan can give an issue the area extension, and that area reaches the issue, its label and whatever reads them.",
+      "acceptance": [
+        "`create-issues.mjs --check` accepts `extension` as an area, alone or with `shared`, and still refuses an unknown one by name.",
+        "A created issue gets the label `area:extension`, and `build-plan.mjs` reads it back as the area `extension`.",
+        "`labels.json` has `area:extension`. Nothing else in the web and mobile renders changes, which the comparisons with 0.11.3 and 0.12.1 show.",
+        "The check accepts `pnpm e2e -- <flow>` and a Vitest file in `apps/extension` as an issue's Verify command, and still refuses one that passes when no test runs.",
+        "Plans and issues with only the other areas give the same issue text and labels as before."
+      ],
+      "verify": "node --test tests/define/create-issues.test.mjs tests/build/build-plan.test.mjs tests/templates/render.test.mjs tests/templates/mobile.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/schemas/plan.schema.json",
+        "plugins/factory/schemas/task-issue.md",
+        "plugins/factory/scripts/lib/task-issue.mjs",
+        "plugins/factory/templates/common/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r1-an-extension-platform",
+      "dependsOn": ["extension-settings"],
+      "risk": "medium",
+      "riskReason": "changes the issue format that Define, Build and Verify share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-review",
+      "title": "Build and review extension issues like web ones",
+      "goal": "Build's agents give an extension issue the same care in the interface as a web one, and the call estimate counts it.",
+      "acceptance": [
+        "A high-risk issue with area `extension` gets the accessibility reviewer: four reviewers, as for `web`. Other risks and areas keep their panels.",
+        "`lib/waves.mjs` counts that reviewer in the least a run needs, and its copy in `workflows/build.js` is regenerated. The sync test passes.",
+        "The implementer uses `agent-skills:frontend-ui-engineering` for `area:extension`, writes a flow and a sample page for each new key screen through the fixture, and doesn't look for staging.",
+        "Its instructions say that all contact with a site goes through the service worker, that a sample page is never a copy of the site's, and which files it may not change.",
+        "`review-panel.md` says the same as the code, and has the reviewers look for a hidden network call, element or link in a content script. A dry run of Build on an extension issue shows the panel."
+      ],
+      "verify": "node --test tests/build/build-dry-run.test.mjs tests/build/waves.test.mjs tests/build/workflow-sync.test.mjs tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/waves.mjs",
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/agents/implementer.md",
+        "plugins/factory/skills/build/references/review-panel.md",
+        "tests/build/"
+      ],
+      "spec": "spec/SPEC.md#r1-an-extension-platform",
+      "dependsOn": ["extension-issues", "extension-evidence"],
+      "risk": "medium",
+      "riskReason": "shared estimate and review panel used by every Build run",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-verify-checks",
+      "title": "Give Verify's six checks an extension form",
+      "goal": "Verify's workflow can check an extension from its preview folder, and does exactly what it did for a website and an app.",
+      "acceptance": [
+        "With `platform: \"extension\"` and `preview: {path, dist}`, the workflow runs without `stagingUrl`, and an argument that is missing is an error. End to end runs every flow in that folder, with `EXTENSION_DIR` set to `dist`.",
+        "The browser sweep opens each key screen in the spec on its sample page, and blocks on an error, a refused request or a key screen that has no sample page.",
+        "Observability blocks on a failure that is hidden from the user. After the first release it also blocks when this version can't read settings saved by the last one, or the last one can't work with settings saved by this one.",
+        "A finding can have the area `extension`, which becomes `area:extension` on its issue. The copy of the schema in `verify.js` is regenerated. No extension prompt, and no text of the fix loop, mentions staging, Sentry or a phone.",
+        "For a web and a mobile product, a dry run gives the same prompts, checks and result as before, which a test compares."
+      ],
+      "verify": "node --test tests/verify/verify-dry-run.test.mjs tests/verify/schema.test.mjs tests/verify/fix-loop.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/schemas/verify-findings.schema.json",
+        "plugins/factory/scripts/lib/fix-loop.mjs",
+        "plugins/factory/agents/tester.md",
+        "tests/verify/"
+      ],
+      "spec": "spec/SPEC.md#r3-checking-an-extension-without-a-staging-address",
+      "dependsOn": ["extension-issues", "preview-extension"],
+      "risk": "medium",
+      "riskReason": "changes the findings contract that Verify, the fix loop and Build share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-verify-plan",
+      "title": "Start Verify from the preview folder for an extension",
+      "goal": "For an extension, Verify waits for ci, builds develop HEAD in its own folder, and stops with a fix when that isn't ready.",
+      "acceptance": [
+        "For an extension, `verify-plan.mjs` waits for `ci`, then asks `preview-extension.mjs`, and gives the workflow `platform` and `preview: {path, dist}` with no `stagingUrl`. Not ready, or an answer that can't be read, is `blocked` with a fix.",
+        "It never reads Sentry or asks for it. An open release PR is recognised by its `- Preview:` line.",
+        "It always adds a warning for the release PR: the live site wasn't tested. It says how to try `develop`'s build from the `ci` run, in a browser profile of its own because it has the installed version's ID and settings, and in Edge too.",
+        "The skill and `checks.md` say what differs for an extension. The skill's texts for an extension name no staging, production, testers or store.",
+        "The waits, checks and args of web and mobile products don't change, which their existing tests show."
+      ],
+      "verify": "node --test tests/verify/verify-plan.test.mjs tests/verify/staging-sentry.test.mjs tests/verify/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/verify-plan.mjs",
+        "plugins/factory/skills/verify/SKILL.md",
+        "plugins/factory/skills/verify/references/checks.md",
+        "tests/verify/"
+      ],
+      "spec": "spec/interfaces.md#verify-for-an-extension",
+      "dependsOn": ["extension-verify-checks"],
+      "risk": "high",
+      "riskReason": "decides whether a release may go to Gate 2",
+      "areas": ["shared"]
+    },
+    {
+      "key": "ship-extension",
+      "title": "Describe the extension ship contract",
+      "goal": "Verify, Operate and the owner can look up how an extension is previewed, released and replaced by an earlier version in one contract and one skill.",
+      "acceptance": [
+        "`ship/extension/contract.json` matches interfaces.md and the schema. The schema gains only what interfaces.md lists, still requires `url` for `url` and `run`, and the other contracts don't change.",
+        "A test checks the contract against the template: `release.yml` has the job `release-extension` in `production`, `preview` runs a script that exists and prints a valid result, and there is no automatic or manual rollback.",
+        "`factory:ship-extension` says what each step does and who runs it, how to install, update and go back to an earlier version, that no browser updates by itself, and what isn't tested: the live site and Edge.",
+        "`pipeline.md` lists the skill and says what Verify and Operate do for an extension. `/factory:doctor` finds it."
+      ],
+      "verify": "node --test tests/ship-extension/contract.test.mjs tests/ship-mobile/contract.test.mjs tests/ship-web/contract.test.mjs tests/foundation/doctor.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/ship/extension/contract.json",
+        "plugins/factory/schemas/contract.schema.json",
+        "plugins/factory/skills/ship-extension/SKILL.md",
+        "plugins/factory/skills/_shared/pipeline.md",
+        "tests/ship-extension/contract.test.mjs"
+      ],
+      "spec": "spec/interfaces.md#ship-contract-extension",
+      "dependsOn": ["preview-extension", "extension-release-failure"],
+      "risk": "medium",
+      "riskReason": "extends the contract that Verify and Operate share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-operate",
+      "title": "Support a released extension from GitHub issues alone",
+      "goal": "Operate triages an extension's failed releases and bugs and opens hotfix PRs, with nothing in it that looks for Sentry.",
+      "acceptance": [
+        "An extension's render has Operate's triage instructions and agents, without the Sentry workflow and script. A test finds no mention of Sentry in any rendered file.",
+        "`TRIAGE.md` and the agents say what a failed extension release is: nothing was published, and nobody's version changed. The hotfix is still a draft PR into `main`, and every safety rule of the web version is there.",
+        "`add-operate.mjs` gives an extension the same files as a fresh render, also with `--update`, and says nothing about a Sentry poller. `new-repo.mjs` and `plugin-ci.yml`'s render get them too.",
+        "`/factory:triage` and the pages for the cloud environment and its tasks say what an extension leaves out: Sentry's variables, secret, hosts and label.",
+        "Operate's files for web and mobile products don't change."
+      ],
+      "verify": "node --test tests/operate/setup.test.mjs tests/operate/triage.test.mjs tests/templates/extension.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/templates/operate-extension/",
+        "plugins/factory/scripts/lib/templates.mjs",
+        "plugins/factory/scripts/add-operate.mjs",
+        "plugins/factory/skills/triage/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r5-the-rest-of-the-pipeline-knows-the-platform",
+      "dependsOn": ["extension-settings", "extension-release-failure"],
+      "risk": "medium",
+      "riskReason": "instructions for unattended triage, and the template list every product uses",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-checklist",
+      "title": "Ask the owner only for what an extension needs",
+      "goal": "The setup checklist and the doctor ask an extension's owner for the repo's protection and Operate's tasks, and for no server, account or store.",
+      "acceptance": [
+        "`setup-check.mjs --product <repo> --platforms extension` lists the branch, label, protection and Operate steps, and none about Railway, Sentry, Expo or a store. In a cloud session it lists the same.",
+        "Operate's steps have a form for an extension that asks for no Sentry variable, secret or host, in the terminal and in the browser.",
+        "The machine check with `--platforms extension` doesn't ask for Railway or Sentry.",
+        "In an extension's repo, `doctor.mjs` doesn't look for staging or Expo, and asks for no network access to them.",
+        "The lists for web and mobile products don't change, which their existing tests show."
+      ],
+      "verify": "node --test tests/bootstrap/checklist.test.mjs tests/foundation/doctor.test.mjs tests/operate/setup.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/schemas/setup-step.schema.json",
+        "plugins/factory/skills/triage/setup.json",
+        "plugins/factory/scripts/setup-check.mjs",
+        "plugins/factory/scripts/doctor.mjs",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r5-the-rest-of-the-pipeline-knows-the-platform",
+      "dependsOn": ["extension-operate"],
+      "risk": "medium",
+      "riskReason": "the checklist and doctor that every product's setup shares",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-access",
+      "title": "Show the owner every site and permission at Gate 1",
+      "goal": "Every spec PR for an extension starts with all the sites and permissions it would have, with the new ones marked, taken from the settings and not written by hand.",
+      "acceptance": [
+        "One function compares two versions of the settings and gives the sites and permissions that were added. Before the first release, all are new. A site made wider, such as from one host to `*.`, counts as added.",
+        "A command prints the lines for the PR body from the branch's settings and the last release tag's. If either can't be read it fails, and never prints a list without marks.",
+        "`pr-body.md` puts those lines at the start of the body for every extension, the first spec PR included, and has them printed again when a comment changes the settings.",
+        "The body also says what the checks can't prove: no policy binds a content script, so code that hides a request, or an element or link on a path that no flow takes, is left to the reviews.",
+        "For a feature, Define changes `sites` and `permissions` only on the spec branch and through the same checks as `new-repo.mjs`. The key never changes. A web or mobile product's PR body stays as it is."
+      ],
+      "verify": "node --test tests/define/extension-access.test.mjs tests/bootstrap/product.test.mjs tests/define/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/extension-access.mjs",
+        "plugins/factory/scripts/lib/product.mjs",
+        "plugins/factory/skills/start/references/pr-body.md",
+        "plugins/factory/skills/start/references/feature.md",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r2-the-owner-approves-what-it-can-reach",
+      "dependsOn": ["extension-settings"],
+      "risk": "high",
+      "riskReason": "security boundary: what the owner sees when approving access",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-pr-extension",
+      "title": "Tell the owner what merging an extension's release does",
+      "goal": "The release PR and the status text of an extension say that merging publishes a zip on GitHub, and what access is new in it.",
+      "acceptance": [
+        "The first line is the one in interfaces.md: merging publishes v<version> as a zip on GitHub, and browsers don't update by themselves. `checkDossier` accepts it beside web's and mobile's, and `dossierVersion` reads it.",
+        "\"Risks and how they're handled\" lists the sites and permissions added since the previous tag, or says that none were. If the settings of either can't be read, `dossier.mjs` fails.",
+        "It has the line ``- Preview: built from `develop` and run in Chromium (sha <7>)`` and the warning about the live site. \"If it goes wrong\" says how to install the previous version, and claims no rollback.",
+        "For an extension, `/factory:status`, `/factory:resume` and the session summary speak of the preview and the published zip, and never of staging, production, testers or a store.",
+        "The release PR and status text of web and mobile products don't change, which their existing tests show."
+      ],
+      "verify": "node --test tests/verify/dossier.test.mjs tests/foundation/status.test.mjs tests/foundation/session-start.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/dossier.mjs",
+        "plugins/factory/scripts/dossier.mjs",
+        "plugins/factory/scripts/lib/summary.mjs",
+        "plugins/factory/skills/verify/references/dossier.md",
+        "tests/"
+      ],
+      "spec": "spec/interfaces.md#verify-for-an-extension",
+      "dependsOn": ["extension-access", "extension-verify-plan", "ship-extension"],
+      "risk": "medium",
+      "riskReason": "the text the owner decides Gate 2 by, and a format other scripts read",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-adopt",
+      "title": "Start an extension in a repo with only a README",
+      "goal": "In a cloud session, a repo that holds only a README becomes an extension product through one PR, and a repo with code is refused before anything changes.",
+      "acceptance": [
+        "`adopt-repo.mjs --platforms extension` takes `--sites` and `--permissions` with the same checks as `new-repo.mjs`, and makes the key. The settings, files and Operate instructions are those of a new extension.",
+        "A repo with only a README, a licence, `.gitignore` and `.gitattributes` is converted: `--check`, the commit, the PR and `--finish` work as for other products, and `factory:check` passes on the result.",
+        "With any other file it exits 1 and names what it found, with the reason: an extension can't be added to a repo that has code. After the refusal, the files, index, branches, config and remote are as they were.",
+        "Running it again on an open adoption keeps the key that the branch already has.",
+        "Adopting for web and mobile gives the same results as before, which the existing tests show."
+      ],
+      "verify": "node --test tests/adopt/check.test.mjs tests/adopt/add.test.mjs tests/adopt/pr.test.mjs tests/adopt/finish.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/adopt-repo.mjs",
+        "plugins/factory/scripts/lib/adopt.mjs",
+        "plugins/factory/scripts/lib/product.mjs",
+        "tests/adopt/"
+      ],
+      "spec": "spec/interfaces.md#settings-for-an-extension",
+      "dependsOn": ["extension-settings", "extension-operate"],
+      "risk": "high",
+      "riskReason": "writes to the owner's repo, and must refuse one with code",
+      "areas": ["shared"]
+    },
+    {
+      "key": "extension-define",
+      "title": "Define an extension with /factory:start",
+      "goal": "/factory:start can interview for, specify and plan an extension, on a computer and in a cloud session, and refuses one in a repo that has code.",
+      "acceptance": [
+        "The interview offers an extension, and says first that there's no store and that updates are by hand. It then settles the sites and the permissions, one question each, and says what any `*.` covers and that a path doesn't limit the service worker.",
+        "The spec and interfaces steps cover the key screens, what the extension stores and how later versions read it, and compare what it needs with what `check-package.mjs` allows, before Gate 1.",
+        "In the cloud it starts in a repo with only a README. In a repo with code it gives the reason and changes nothing. On a computer, a missing Railway or Sentry account doesn't stop an extension. A feature's start doesn't look for staging.",
+        "The planner and doubter know `apps/extension`, its flows and the area `extension`. The planner never plans a change to a protected file or the settings, and `issue-format.md` has an extension's Verify commands.",
+        "Two new evals pass: one checks that an extension's interview asks for the sites alone, and one that a repo with code is refused with nothing run. The evals README lists them."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/",
+        "plugins/factory/agents/planner.md",
+        "plugins/factory/agents/doubter.md",
+        "plugins/factory/evals/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r5-the-rest-of-the-pipeline-knows-the-platform",
+      "dependsOn": [
+        "extension-issues",
+        "extension-checklist",
+        "extension-access",
+        "extension-adopt"
+      ],
+      "risk": "medium",
+      "riskReason": "instructions shared by three agents; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-0-13-0",
+      "title": "Ship the factory as 0.13.0",
+      "goal": "Existing installs get the update, and everything the factory says about itself includes extensions.",
+      "acceptance": [
+        "`plugin.json`, `package.json` and its lockfile say 0.13.0. `guard/VERSION` and the guard's files don't change, and `check-versions.mjs` passes.",
+        "The README covers making an extension, its sites and permissions, how it's tested on sample pages, how to install, update and go back, and what isn't there: a store, automatic updates, Firefox, Safari, Sentry and converting a repo with code.",
+        "The README says what 0.13.0 changes for existing products, and what wasn't proved before release, as the spec lists it.",
+        "No text in the README, the manifests or `plugins/factory/` still says that the factory makes only websites and apps. A test looks for the old sentences.",
+        "`npm test`, lint, typecheck, `claude plugin validate`, the skill evals and every plugin-ci job pass, on Linux and Windows where they run today."
+      ],
+      "verify": "node --test tests/repo/manifests.test.mjs tests/repo/check-versions.test.mjs tests/repo/no-old-claims.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/.claude-plugin/plugin.json",
+        "package.json",
+        "README.md",
+        ".claude-plugin/marketplace.json",
+        "tests/repo/"
+      ],
+      "spec": "spec/SPEC.md#r6-shipping",
+      "dependsOn": ["extension-review", "release-pr-extension", "extension-define"],
+      "risk": "medium",
+      "riskReason": "ships to every existing install",
+      "areas": ["shared"]
+    }
+  ]
+}

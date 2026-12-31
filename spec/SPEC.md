@@ -1,160 +1,126 @@
-# Spec: factory self-improvement, cycle 3
+# Spec: factory self-improvement, cycle 4
 
 ## Objective
 
-The factory can take an existing repo, from a cloud session, to a mobile app in testers' hands. Today it
-can't start in that repo or that session, and has nothing to build, check or ship a mobile app with.
+The factory can take an idea for a browser extension to a published, tested zip. Today it has nothing to
+build, check or ship an extension with, and refuses the platform.
 
-The contracts are in [interfaces.md](interfaces.md). "Cloud" means a Claude Code cloud session.
-"Existing code" means what a repo held before the factory was added to it.
+The contracts are in [interfaces.md](interfaces.md), under "Cycle 4". "The settings" are `.factory/product.json`.
+"Sites" are the web addresses that an extension may run on or contact.
 
-## What was measured (30 December 2026)
+## What was measured (31 December 2026)
 
 | Fact | How it is known |
 | --- | --- |
-| `setup-check.mjs` exits 1 in every cloud session, and Define's step 0 needs it to pass | run |
-| `new-repo.mjs` and the ledger accept `mobile` and `desktop`, but no template exists: they are skipped in silence | read |
-| `pocket-music-player` serves a live GitHub Pages site from its root | GitHub API |
-| The cloud can read a run's jobs and logs, but not download its artifacts | tried on this repo |
-| The cloud has no Android emulator (`/dev/kvm` is missing) and can't reach Expo's own service | tried |
-| A repo with the factory's settings can't be created from the cloud; pushing a new branch works | cycle 2 |
-| Expo SDK 58 is current. `jest-expo` 58 wants React Native 0.88, not npm's newest | npm |
-| The cloud can create a label through REST; only the factory's own code refuses it | GitHub answered "already exists" to a test call |
+| Playwright 1.66's own Chromium loads an unpacked Manifest V3 extension with no window (`channel: 'chromium'`), on Windows | run |
+| A content script runs on a page that the test answers itself, at the real site's address, with nothing sent to that site | run |
+| Playwright sees, and can refuse, every request that the page and the extension's service worker make | run |
+| A `connect-src` in the manifest's policy stops the service worker from contacting any other host. Playwright then sees no request, but the worker gets a `securitypolicyviolation` event | run |
+| **That policy, and the site's own, don't bind a content script:** its `fetch` and beacon to another host were sent, on a page whose policy allows none. Playwright saw both | run |
+| A worker that throws while it starts looks healthy to Playwright. A few lines at its very start that record errors catch that, later errors, rejections and policy violations | run |
+| Errors in a content script, thrown or rejected, reach Playwright as page errors | run |
+| `https://*.example.com` in the policy doesn't cover `example.com`, though Chrome's pattern for the sites does | run |
+| Without the `storage` permission there is no `chrome.storage` | run |
+| With a `key` in the manifest, the extension keeps its ID when its folder moves. Chrome ties saved settings to the ID | run |
+| `platformProblem` refuses unknown platforms by name, and most code asks only "is it mobile?" and takes the rest for a website | read |
+| `merge-pr.mjs` already refuses a Build PR that changes the settings or `release.yml` | read |
 
-From Expo's and Sentry's documentation, not tried:
-
-- `eas build` and `eas submit` run in CI with a token and signing keys stored at Expo, and put a build in
-  TestFlight or on Google Play's internal track.
-- **iOS signing keys and the App Store Connect key are set up once, in an interactive terminal.** No way to do it only in
-  a browser was found.
-- Expo's Android guide says that `eas submit` can make an app's first release. An older tutorial of
-  Expo's says that the first one must be uploaded by hand.
-- Source maps are uploaded during the build at Expo, with a token stored there.
+Not tried: the same in a Linux CI job, in Edge, and in a cloud session, whose one Chromium comes through `browsers.mjs`.
 
 ## Requirements
 
-### R1 A mobile platform
+### R1 An extension platform
 
-1. `--platforms mobile` makes a product with one Expo app in `apps/mobile` (TypeScript, Expo Router) and
-   `packages/shared`. It starts, shows the product's title, and reports errors to Sentry once a DSN is set.
-2. `pnpm factory:check`, `pnpm build` and `ci` pass on a fresh render. App tests run on `jest-expo`,
-   and shared code keeps Vitest. The quality gate still runs only the tests that a change affects, and
-   the constraint check covers the app's tests too. The gate's memory of tests it gave up on reads Vitest only, so
-   it doesn't cover app tests: the gate is stricter there, not weaker.
-3. `new-repo.mjs` refuses `desktop`, `api` without `web`, and `mobile` together with `web` or `api`, by name, before it
-   creates anything. `web` and `web,api` work as today.
-4. The app's identifier (`com.example.name`) and its stores (`ios`, `android` or both) are chosen in the
-   interview, because an identifier can't change once a store has it. They are in the product's settings.
-5. `mobile` is an area wherever `web` is: plan, issues, labels, findings. A high-risk mobile issue gets the
+1. `--platforms extension` makes a product with one Manifest V3 extension in `apps/extension` (TypeScript, built with
+   Vite) and `packages/shared`. As rendered, it has a content script that shows the product's title on its sites, a
+   service worker, and a settings page that saves one setting. It works in Chrome and Edge.
+2. `pnpm factory:check`, `pnpm build`, `pnpm e2e` and `ci` pass on a fresh render, on Linux and Windows.
+3. The render has no Railway, staging, server, database or Sentry in its files or its `CLAUDE.md`.
+4. `new-repo.mjs` refuses `extension` together with any other platform, by name, before it creates anything.
+5. `extension` is an area wherever `web` is: plan, issues, labels, findings. A high-risk extension issue gets the
    accessibility reviewer, and the call estimates count it.
-6. The product's settings are committed, which today they aren't: `.gitignore` hides them. A product made before 0.12.0
-   may lack them on GitHub, and then everything works as it does today.
 
-### R2 Checking a mobile app without a staging address
+### R2 The owner approves what it can reach
 
-1. Every push to `develop` runs `mobile-preview.yml`: a release build for each chosen store's platform on
-   GitHub's own machines, installed on an Android emulator and an iOS simulator, where the `@smoke` flows
-   run. It uses no Expo build, no store account and no secret, and uploads no source maps.
-2. The run's log lists each flow: passed or failed, the screens it opened, the uncaught errors the app logged, and the
-   commit the app itself reports. Screenshots are kept as an artifact for the owner. No check depends on an artifact.
-3. `preview-mobile.mjs` waits for that run on `develop` HEAD and answers like `preview-web.mjs` does. A
-   build that failed, or a run that tested another commit, is not ready.
-4. For a mobile product, Verify asks this instead of staging. Its six checks stay, with two changed: end to
-   end reads the run's flows, and the browser sweep becomes a screen sweep: every key screen in the
-   spec has a flow that opened it, and no flow logged an uncaught error.
-5. A mobile product's Sentry check says whether Sentry is set up, and warns in the release PR that no test
-   error was sent.
-6. Build PRs can't change what Verify's evidence rests on: `mobile-preview.yml`, the script that reads its
-   results, and the app's file that reports its commit and errors. Flow files count as tests, so a removed flow or
-   assertion is a finding, as for any test.
-7. A web product's Verify is unchanged.
+1. The sites and the browser permissions are settled in the interview and kept in the settings. Each site is an
+   `https` address with a host. "Every site", such as `<all_urls>` or `https://*/*`, is refused, and so are the common shared endings on a
+   short list, such as `https://*.co.uk/*` and `https://*.github.io/*`. The interview says what any `*.` pattern covers. It also says that a path
+   limits only where the extension's script runs: its service worker can read the whole host, as the signed-in user.
+2. The build writes the manifest's sites, permissions, version, ID key and content security policy from the settings and
+   `package.json`. The source has no manifest of its own that could disagree.
+3. `check-package.mjs` reads a built folder and fails, naming each problem, unless its manifest has exactly the approved
+   sites, permissions, key, version and policy; every file it names is there; and no page or script loads code from
+   the network. It also fails if the content script makes a network call of its own: only the service worker may, where the policy is enforced. It
+   runs in `ci`, before Verify, and on the zip itself in the release.
+4. The policy lets the settings page and the service worker contact only the approved sites, and send no form anywhere. No policy binds a content
+   script. The check in point 3 finds an ordinary network call there, and the flows in R3 refuse any other request. Code written to hide one, or
+   an element or a link that it adds to the page on a path that no flow takes, is left to the reviews. The spec PR says so.
+5. Build can't change the settings or what decides this check. Every spec PR for an extension, the first included, lists all its sites and
+   permissions in its first lines, with the new ones marked. The release PR, and the notes of every release, a hotfix's too, list what was added
+   since the last release.
 
-### R3 Releasing to testers
+### R3 Checking an extension without a staging address
 
-1. Merging the release PR builds the merge commit at Expo for each chosen store and submits it to TestFlight or
-   Google Play's internal track. Only when every submission has finished successfully at Expo does it tag `v<version>` and publish
-   the GitHub Release. That means the stores took the upload. Apple can still reject or hold a build while it processes it, so the
-   release says to check that testers see it.
-2. Nothing goes to the public. The track is written by `release.yml` itself, which Claude can't edit, and not read from a
-   file that Build could change. No step submits for public review. The owner does that in each store.
-3. If a build or a submission fails, there is no tag and no release. An issue labelled `bug` says which store
-   got the build and which didn't, and links the builds. Running the workflow again is safe: it uses what an earlier try built and sent, and only what failed gets a new build, with a higher number.
-   If Google refuses an app's first release because it wants a manual upload, the issue says so, with the build to upload and where.
-4. There is no automatic rollback, since a store can't take a build back. Testers keep the earlier
-   build, and the issue and the release PR say how to stop a bad one. The release PR never claims a rollback.
-5. Before any build, the run checks its settings, and that the `production` environment, which holds Expo's token, allows
-   only `main`. What's missing or wrong fails it, each with the step that fixes it.
-6. A release waits at Expo for as long as its queue takes, up to 5.5 hours. `release-watch.mjs` waits up to 110 minutes at a time, then says
-   it's still running, and Verify starts it again, or `/factory:resume` picks it up.
-7. The release PR says that merging sends builds to testers and what each store still needs from the owner. In an adopted
-   repo it lists every existing file the release changes, since merging also publishes those to whatever site `main` serves.
-8. The app's own settings answer Apple's export-compliance question, so a build isn't held for it.
+1. A flow is a Playwright spec in `apps/extension/e2e/` that loads the built extension into Chromium and opens sample
+   pages (`pages/` beside it) at the site's real address. The test answers every request itself. A request with no
+   sample answer is refused and fails the flow, and so does one that the policy stopped. A flow never touches the live site.
+2. A sample page is a short page written for the test, with only the structure that the extension reads. It is never a copy of the
+   site's page, and holds no personal data: the repo is public.
+3. A flow also fails on an uncaught error in the extension's pages, its content script or its service worker, also while the worker starts. For that,
+   the build puts a recorder at the start of the worker. It ships with the extension, keeps the errors in memory and sends nothing.
+4. `ci` runs every flow on every PR and on `develop`, and keeps the built extension of `develop` as an artifact, so that
+   the owner can try it on the live site before merging the release PR. No check depends on the artifact.
+5. `preview-extension.mjs --sha` builds that commit in a folder of its own, runs `check-package.mjs` on it, starts
+   Chromium with it, and says whether it's ready. A build that fails, a missing browser, or a build of
+   another commit is not ready.
+6. Verify asks this in place of staging, and its six checks stay. End to end runs every flow against that folder. The browser sweep opens
+   each key screen in the spec, on its sample page, and looks for errors and refused requests. Observability checks
+   that a failure is shown to the user, and never hidden, since nothing is reported anywhere. It also checks that this version reads
+   settings saved by the last one, and that the last one still works with settings saved by this one.
+7. Verify doesn't ask for Sentry. It always warns in the release PR that the live site wasn't tested, with how to try the build: in a browser
+   profile of its own, since it has the same ID as the installed version and would share its settings, and in Edge too.
+8. Build PRs can't change what this evidence rests on: the build script and its recorder, `check-package.mjs`, the zip script, the flows' configuration and
+   the file that loads the extension for them. A flow that goes round that file is refused. Flows count as tests, as they do today.
+9. Verify for websites and mobile apps is unchanged.
 
-### R4 The guard covers mobile
+### R4 Releasing on GitHub
 
-1. Claude can't submit to a store by another tool: `npx testflight`, `eas workflow:run`, and `fastlane`'s
-   upload and release commands are blocked like `eas submit` is. A command that mentions them and can't be followed is
-   blocked too.
-2. Two more kinds of file count as secrets: `*.mobileprovision`, and Google keys named `*service-account*.json` or
-   `*service_account*.json`. (`.p8`, `.jks`, `.keystore` and `credentials.json` already do.) A mobile product's `.gitignore` has them all.
-3. Every existing guard case keeps its verdict.
-4. Build PRs can't change `.factory/product.json` or `eas.json`.
+1. Merging the release PR builds the merge commit, zips it, unpacks that zip, and runs `check-package.mjs` and the `@smoke`
+   flows on what was unpacked. Only then does it tag `v<version>` and publish the GitHub Release, with the zip and its
+   SHA-256 checksum. The release appears with its files or not at all.
+2. The zip holds one folder, named after the product, with no version in the name. The release notes start with how to install it, and how to
+   update: replace the old folder with the new one, then choose Reload. Saved settings survive an update, because the ID doesn't change.
+3. If anything fails, there is no tag and no release, and an issue labelled `bug` says which step failed. Nobody's installed
+   version is affected. Running the workflow again is safe, including after a release that was only half made.
+4. There is no rollback to run. Every earlier version stays on the Releases page, and the issue and the release PR
+   say to install the previous one. Neither claims that anything was rolled back.
+5. The release needs no secret. It keeps the `production` environment, limited to `main`, as every product has.
+6. Merging a spec PR starts no release, also when it changes the settings.
+7. The release PR's first line says that merging publishes the zip on GitHub, and that no one's browser updates by itself.
 
-### R5 Adding the factory to an existing repo
+### R5 The rest of the pipeline knows the platform
 
-1. `/factory:start "<idea>"` in a git repo that isn't a product asks one question: convert this repo, or, on
-   the owner's computer only, make a new one. Then it interviews as today, with the existing code read
-   first, so that "this" in the request means it.
-2. `adopt-repo.mjs` adds the factory's files on `factory/adopt`. **No existing file is moved, deleted or
-   overwritten**, with these exceptions, which are merged and listed: `package.json`, `.gitignore`,
-   `.gitattributes`, `.prettierignore`. An existing `README.md` and `LICENSE` stay as they are. A script of the same name is
-   kept as `original:<name>`. One that is a bare `node --test` is limited to the existing tests, or it would pick up the factory's.
-3. It refuses, before it changes anything, and names each reason with what to do, when:
-   - the tree has uncommitted work, other than the intent file it was given;
-   - the repo has no commit yet, or its default branch isn't `main`;
-   - `develop` exists, or a `factory/adopt` that this script didn't make or whose PR is closed;
-   - it has `apps/` or `packages/`, or any other file would collide;
-   - its `package.json` isn't `"type": "module"` and it has `.js` files that would load differently;
-   - it has another package manager's lockfile, or a workflow that runs a script that would be renamed.
-4. The factory's checks skip existing code, which the product's settings list: whole folders only where the factory adds nothing,
-   and file by file elsewhere. Existing tests aren't run by `ci`; the PR says so.
-5. It opens one PR into `main`. The PR says what was added and merged, which scripts were renamed and that a host outside GitHub that runs
-   them must be told, which live site or workflows the repo has, and that changes to `main` then need a PR with a green `ci`.
-   `spec/INTENT.md` is in it, so that a new session needs nothing from the old one. **The owner merges it.** Claude never does.
-6. After the merge, a new session with `/factory:start --continue` makes `develop` from `main`, creates the
-   labels and the ledger, and goes on from step 4. It compares the merge commit with the commit before it, to check that existing files
-   were kept, and says if GitHub Pages failed to build it.
-7. In every state between those steps, `/factory:start`, `--continue`, `/factory:resume` and `/factory:status` say or do the right next thing
-   (the table in interfaces.md). The interview is never held twice.
-8. A repo with only a README can be adopted too. That is how a new product starts from the cloud.
-9. A later change to an existing file alone doesn't start a release. Removing existing code is the owner's own PR: the planner
-   leaves it out, because Build may not delete tests.
-10. When GitHub Pages builds the repo with Jekyll, the factory's own files are kept out of the site.
+1. The interview offers it, and settles the sites and the permissions, one question each. `storage` is always among the permissions. The interfaces step
+   covers what the extension stores, and compares what the spec needs with what `check-package.mjs` allows, before Gate 1. It says before the owner
+   chooses it that updates are by hand and that there's no store.
+2. The product checklist for an extension has only the steps that it needs: no Railway, Sentry, Expo or store.
+3. `/factory:status`, `/factory:resume`, the release watch and the release PR never mention staging, production, testers or a
+   store for an extension.
+4. A new extension can start in a cloud session, in a repo with only a README, as other products can. In a repo with
+   code, `extension` is refused before anything changes, and the reason is given.
+5. Operate works from GitHub issues alone: a failed release, as today. The render leaves the Sentry poller out, and
+   nothing in its instructions looks for Sentry. Its hotfix is still a draft PR into `main`.
 
-### R6 Starting in a cloud session
+### R6 Shipping
 
-1. In the cloud, step 0 uses `/factory:doctor`'s checks and goes on if they pass. On a computer nothing
-   changes.
-2. `new-repo.mjs` still needs a computer. In the cloud, Define says so and says how to go on: make a repo on
-   GitHub with "Add a README" ticked, start a session on it, and run the same command.
-3. Every setup step for a mobile product says how to do it in a browser, or that it needs a computer's terminal once. Only iOS signing is
-   known to need that. The interview says so before the owner chooses iOS.
-4. The protection can be set on GitHub's website: two ruleset files to import, then the `production` environment limited to `main`, then secret scanning
-   with push protection, each as its own step. `/factory:build` checks the
-   result as it does today, and still refuses an unprotected repo. The environment can't be read from the cloud, so R3.5 checks it.
-5. In the cloud, Define lists the steps it couldn't check in the spec PR, as today.
-
-### R7 Shipping
-
-1. The version is 0.12.0 and the guard's is raised. The README covers mobile products, existing repos and
-   the accounts they need.
-2. No text still says that the factory makes only web products, or that a product can't start in the cloud.
+1. The version is 0.13.0. The guard doesn't change, so neither does its version. The README covers extensions.
+2. No text still says that the factory makes only websites and apps.
 
 ## Tech stack
 
-Plain Node.js 22 or later with `node:test`, no runtime dependencies. The mobile template: Expo SDK 58,
-React Native 0.88, Expo Router, `jest-expo`, `@sentry/react-native`, and Maestro for flows. Exact versions
-are pinned to what Expo's own `expo install --check` accepts.
+Plain Node.js 22 or later with `node:test`, no runtime dependencies. The extension template: Manifest V3, TypeScript,
+Vite, Vitest with jsdom, and Playwright, in the versions that the web template pins. No interface library: a
+product adds one if its spec calls for it.
 
 ## Commands
 
@@ -168,53 +134,45 @@ are pinned to what Expo's own `expo install --check` accepts.
 ## Testing strategy
 
 - Each requirement gets a test that fails on today's code and passes after the change.
-- `adopt-repo.mjs` is tested on real git repos made in a temporary folder, one shaped like
-  `pocket-music-player`: flat files, its own `package.json` and tests, no `develop`.
-- This repo's CI renders a mobile product, installs it, runs its `factory:check`, and runs the preview job
-  itself on an emulator and a simulator. That proves R1 and R2.1 without any other repo.
-- The release workflow runs in tests with a stand-in for `eas`, through every outcome in R3.
+- This repo's CI renders an extension, installs it, and runs its `factory:check`, `build` and `e2e` on Linux and
+  Windows. That proves R1, R2.2 to R2.4 and R3.1 to R3.3 in a real browser, with no other repo and no account.
+- `check-package.mjs` is tested on built folders that are each wrong in one way.
+- The release job's scripts run in tests from commit to zip, with a stand-in for `gh`, through every outcome in R4.
 - Existing tests change only where a requirement changes what they assert, and the commit says which.
 
 ## Boundaries
 
-- **Always:** keep existing files as they are; fail closed when a run or a commit can't be read.
-- **Ask first:** any change to the guard. **R4 is one, and only adds refusals. Merging this spec PR approves it.**
-- **Never:** merge into `main`, submit to a store outside `release.yml`, put a key or token where Claude can
-  read it.
+- **Always:** fail closed when a build, a manifest or a run can't be read.
+- **Ask first:** any change to the guard. None is planned.
+- **Never:** merge into `main`, upload to a store, copy a real site's page into a repo, or open the live site from a test.
 
 ## Success criteria
 
-1. A fresh mobile render passes `factory:check`, and its preview job passes on both platforms, in this
-   repo's CI.
-2. A flow that fails, an app that crashes at start, and a run for an older commit each make
-   `preview-mobile.mjs` answer "not ready", in tests.
-3. In a local copy of `pocket-music-player`, adopting changes no existing file but the merged four, all its own tests pass through
-   `original:test`, and `factory:check` passes. Nothing is pushed to the real repo.
-4. Each refusal in R5.3 leaves the repo exactly as it was.
-5. In each state of the adoption table, a new session with nothing but GitHub gives the right next step, in tests.
-6. With one store refusing, there is no tag and no release, and the issue names the store.
-7. A web product renders byte for byte as before, except: `.gitignore` (the committed settings and protection files), the two
-   protection files, `labels.json` (`area:mobile`) and `eslint.config.mjs` (it skips existing code).
-8. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and Windows
-   where they run today.
+1. A fresh extension render passes `factory:check`, `build` and every flow in this repo's CI, on Linux and Windows.
+2. A built folder with an extra site, an extra permission, a changed key, a wrong version, a looser policy, a missing file, a network
+   call in the content script or code from the network fails `check-package.mjs`, each by name, in tests.
+3. A flow fails when the extension contacts a host that isn't answered, throws in its service worker, also at its start, or doesn't load.
+4. A failing `@smoke` flow in the release leaves no tag and no release, and the issue names the step. A second run
+   after a half-made release publishes one release, with the right zip.
+5. The release run by the tests publishes a zip whose unpacked files are the ones that were tested.
+6. A web product and a mobile product render byte for byte as before, except `labels.json` (`area:extension`).
+7. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and Windows where they run today.
 
-**Not proved before release:** a real Expo build and a real store submission. They need the owner's Expo,
-Apple and Google accounts, and nothing in this repo may hold their keys. Also not proved: a whole Define in a new
-cloud session, since account plugins come from `main`. The first mobile product tries both.
+**Not proved before release:** a real release on GitHub from a real product, a whole Define for an extension, the
+extension in Edge, and Verify in a cloud session. The first extension tries them.
 
 ## How the pipeline applies to this repo
 
-As in cycles 1 and 2: this repo has no ledger, `develop` or staging. Work happens on
-`claude/peaceful-franklin-d7nv2t`, one commit per issue, each reviewed before the next. `npm test`, lint and
-typecheck stand in for `factory:check`, and CI plus the criteria above for Verify. One PR into `main` is
-Gate 2.
+As in cycles 1 to 3: this repo has no ledger, `develop` or staging. Work happens on one branch, one commit per
+issue, each reviewed before the next. `npm test`, lint and typecheck stand in for `factory:check`, and CI plus the
+criteria above for Verify. One PR into `main` is Gate 2.
 
 ## Out of scope (deferred)
 
-- **Public store release**, store listings and screenshots.
-- **Updates without a store build** (EAS Update).
-- **A web or API app beside a mobile one**, and adding a platform to a live product.
+- **The Chrome Web Store and Edge Add-ons**, and automatic updates, which need them.
+- **Firefox and Safari.**
+- **A website or API beside an extension**, and adding a platform to a live product.
+- **Converting a repo that has code.**
+- **Error reporting.** An extension sees the pages its user visits, so this needs a design of its own.
+- **Noticing that the live site has changed.** The owner sees it when the extension stops working.
 - **Desktop.**
-- **Operate's hotfixes for mobile** beyond what works unchanged: its draft PR into `main` ships to testers.
-- **Moving or removing existing code.** That is for the product's own plan.
-- **Repos whose default branch isn't `main`.**
