@@ -98,10 +98,9 @@ describe('templates/extension', () => {
     const common = names(String(planRender([SOURCES[0]], NOWHERE, VALUES).get('labels.json')));
     const others = ['sentry', 'area:web', 'area:api', 'area:mobile'];
     assert.deepEqual(
-      names(text('labels.json')).filter((name) => name !== 'area:extension'),
+      names(text('labels.json')),
       common.filter((name) => !others.includes(name)),
     );
-    assert.ok(names(text('labels.json')).includes('area:extension'));
   });
 
   it('keeps CLAUDE.md to 60 lines or fewer', () => {

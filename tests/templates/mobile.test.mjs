@@ -150,10 +150,17 @@ describe("a mobile product, against 0.12.1's", () => {
       ...{ name: 'demo-app', owner: 'acme', factoryRepo: 'acme/factory' },
       mobile: { id: 'com.example.demo', stores: ['ios', 'android'] },
     });
+    // The one line that every product gained: the label of an extension's issues.
+    const label =
+      '  { "name": "area:extension", "color": "BFD4F2", "description": "apps/extension" },\n';
+    const plan = planRender(SOURCES, NOWHERE, values);
+    assert.ok(String(plan.get('labels.json')).includes(label));
     const now = Object.fromEntries(
-      [...planRender(SOURCES, NOWHERE, values)].map(([file, contents]) => [
+      [...plan].map(([file, contents]) => [
         file,
-        createHash('sha256').update(contents).digest('hex'),
+        createHash('sha256')
+          .update(file === 'labels.json' ? String(contents).replace(label, '') : contents)
+          .digest('hex'),
       ]),
     );
     const before = new URL('../fixtures/mobile-render-0.12.1.json', import.meta.url);

@@ -26,7 +26,7 @@ const MARKER =
  * @property {string[]} dependsOn
  * @property {'low' | 'medium' | 'high'} risk
  * @property {string} riskReason
- * @property {('web' | 'api' | 'mobile' | 'shared')[]} areas
+ * @property {('web' | 'api' | 'mobile' | 'extension' | 'shared')[]} areas
  */
 
 /**
@@ -57,6 +57,8 @@ function passesEmpty(command, moved) {
     .split(/[\s()]+/)
     .filter(Boolean);
   while (/^\w+=/.test(words[0] ?? '')) words.shift();
+  // Playwright fails by itself when no flow matches, unless it's told not to.
+  if (words.includes('--pass-with-no-tests')) return true;
   // What comes after a lone -- is a file name to Vitest and Jest.
   const end = words.indexOf('--');
   const enforced = words.slice(0, end < 0 ? words.length : end).some((w) => ENFORCED.includes(w));

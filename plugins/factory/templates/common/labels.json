@@ -44,5 +44,6 @@
   { "name": "area:web", "color": "BFD4F2", "description": "apps/web" },
   { "name": "area:api", "color": "BFD4F2", "description": "apps/api" },
   { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },
+  { "name": "area:extension", "color": "BFD4F2", "description": "apps/extension" },
   { "name": "area:shared", "color": "BFD4F2", "description": "packages/shared" }
 ]
