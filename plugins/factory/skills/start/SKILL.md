@@ -18,7 +18,7 @@ Arguments: `$ARGUMENTS`
     was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
     its first cycle isn't over, so this is no feature: do what `--continue` does.
   - **Another git repo, with its `origin` on GitHub**: do step 0, then **open [convert.md](references/convert.md) with the Read tool
-    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo, and
+    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo (or, for an extension in a repo with code, that it can't), and
     nothing of step 1 is asked or mentioned until they've answered it.
   - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
@@ -127,7 +127,7 @@ one question at a time like the rest:
   - **Permissions:** `storage`, to keep settings, is always there. Whether it also needs `alarms` (to do something at set times) or `notifications`. It can have no
     others: say so if the idea needs one, and settle what it does instead.
 
-  If the pages it reads are the owner's own idea of a site that others run, ask nothing about that site's terms, and record it as a known risk.
+  If others run a site that it works on, record under "Known risks" that the site's own terms may limit this. Don't ask about it.
 
 **Factory override:** when the user gives an explicit yes, don't stop. Write the confirmed
 intent to `./<name>.intent.md` in the current folder (the repo doesn't exist yet) and go on.
@@ -292,9 +292,9 @@ approval. Never write or change `approval.json` by hand.
 ## 11. Open the spec PR
 
 Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
-product or in a cloud session. Then write the body
+product or in a cloud session. Push, then write the body
 from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` from
-the last budget run, push, and open it:
+the last budget run, and open it:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
@@ -335,7 +335,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

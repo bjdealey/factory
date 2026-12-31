@@ -16,7 +16,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs" --json
 | `"adoption": "merged"` or `"define"` | It's in already. Do what `--continue` does: never ask for the idea again. If the rebuild there says that this folder is from before the merge, pass that on and stop. |
 | `"adoption": "closed"` | Say `next.text` with the link, and ask whether to start again. If not, stop. If so, take what was settled before as your guesses (`git fetch origin factory/adopt`, then `git show FETCH_HEAD:spec/INTENT.md`, if that branch is still there), ask them to delete the branch `factory/adopt` on GitHub, since the PR would come from it again, and go on below. |
 | an `error` that says GitHub couldn't be checked | Say so, and to run the same command again later. Stop. |
-| any other `error` | Nothing has started, or a PR couldn't be opened. Run `git fetch origin factory/adopt`: if there is no such branch, go on below. If there is, the interview was held: write `git show FETCH_HEAD:spec/INTENT.md` to `.factory/adopt.intent.md`, say so, and go to "The PR" with the platforms, title and description in `git show FETCH_HEAD:.factory/product.json`. |
+| any other `error` | Nothing has started, or a PR couldn't be opened. Run `git fetch origin factory/adopt`: if there is no such branch, go on below. If there is, the interview was held: write `git show FETCH_HEAD:spec/INTENT.md` to `.factory/adopt.intent.md`, say so, and go to "The PR" with the platforms, title and description in `git show FETCH_HEAD:.factory/product.json`, and for an extension its `extension.sites` and `extension.permissions`. |
 
 ## An extension needs a repo without code
 
@@ -69,7 +69,7 @@ needs any. It works in a folder of its own, so this checkout doesn't change.
 | Exit | What you do |
 | --- | --- |
 | 0 | Give the link (`pr`). Say that **they** merge it, never you, that it says what it adds and what it could affect of what's live, and what comes after: on a computer, `git switch main` and `git pull` in this folder; then a **new** session in this repo, with `/factory:start --continue`. The guard is only on in a session that started with it. Stop, and don't wait for the merge. |
-| 1 | Nothing changed. Show every `problem` with its `fix`. The fixes are for `main`, so they're the user's: make one only if they ask for it, in a PR that they merge. Say that the same command goes on from here. In a cloud session give them the intent in a code block too, since this machine can go away: they can paste it with the command. Stop. |
+| 1 | Nothing changed. Show every `problem` with its `fix`. If it says that the branch `factory/adopt` has other sites or permissions, show the user both lists, ask which they want, and do that fix. The other fixes are for `main`, so they're the user's: make one only if they ask for it, in a PR that they merge. Say that the same command goes on from here. In a cloud session give them the intent in a code block too, since this machine can go away: they can paste it with the command. Stop. |
 | 2 | An option is wrong: correct it and run it again. |
 | 4 | GitHub couldn't be reached, or refused. Run it once more: it goes on from where it was. If it fails again, pass on its `error`, in a cloud session with the intent in a code block, and stop. |
 

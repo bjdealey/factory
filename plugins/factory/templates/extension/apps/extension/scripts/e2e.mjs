@@ -42,9 +42,15 @@ function main() {
     else if (ALONE.test(args[i])) given.push(args[i]);
     else throw new Error(`pnpm e2e doesn't take ${args[i]}: it could pass without running a flow`);
   }
+  // All of them, also when a config says to run only a part, which could be none.
   const run = spawnSync(
     process.execPath,
-    [createRequire(import.meta.url).resolve('@playwright/test/cli'), 'test', ...given],
+    [
+      createRequire(import.meta.url).resolve('@playwright/test/cli'),
+      'test',
+      '--shard=1/1',
+      ...given,
+    ],
     { cwd: app, stdio: 'inherit' },
   );
   if (run.error) throw run.error;

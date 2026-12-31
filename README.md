@@ -144,7 +144,7 @@ To redeploy an older release yourself: `gh workflow run release.yml -f ref=v1.2.
 
 `--platforms extension` adds a browser extension for Chrome and Edge (`apps/extension`: TypeScript, Vite, Manifest V3). There's no server, no staging, no Sentry and no store.
 
-**What it can reach is yours to approve.** The interview settles which sites it works on and which permissions it has. They're in `.factory/product.json`, the build writes them into the extension, and the package check fails on anything else. Every site and permission is listed at the top of the spec PR, with the new ones marked, and again in the release PR and the release notes.
+**What it can reach is yours to approve.** The interview settles which sites it works on and which permissions it has. They're in `.factory/product.json`, the build writes them into the extension, and the package check fails on anything else. Every site and permission is listed at the top of the spec PR, with the new ones marked. The release PR and the release notes list what is new since the last release.
 
 - **Sites** are `https` addresses, such as `https://www.example.com/*`, or `https://*.example.com/*` for every host under that name. On those, the extension can read and change pages as whoever is signed in there. A path after the host limits only where its script runs: its background part can still read the whole host. "Every site" is refused.
 - **Permissions:** `storage` always, and `alarms` and `notifications` if it needs them. It can have no others.

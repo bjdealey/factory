@@ -54,7 +54,7 @@ week's share for the estimate and for that number>
 
 ## Deferred
 <what's left for later milestones, one line each, from "Out of scope" in SPEC.md, or in the feature's file. Desktop,
-and whichever of a site and an app this product isn't, go here>
+and whichever of a site, an app and an extension this product isn't, go here>
 
 ## How to review
 - Comment on this PR to change anything: the factory applies it here and waits again.

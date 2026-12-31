@@ -391,6 +391,14 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
       assert.match(none.out, /pnpm e2e doesn't take -/, option);
     }
     assert.notEqual(e2e('--grep nothing-has-this').status, 0);
+    writeFileSync(
+      at('apps/extension/part.config.ts'),
+      "import base from './playwright.config.ts';\nexport default { ...base, shard: { current: 9, total: 9 } };\n",
+    );
+    const part = e2e('-c part.config.ts settings');
+    rmSync(at('apps/extension/part.config.ts'));
+    assert.equal(part.status, 0, part.out);
+    assert.match(part.out, /^ *1 passed/m);
     const main = e2e('--grep @smoke');
     assert.equal(main.status, 0, main.out);
     assert.match(main.out, /passed/);

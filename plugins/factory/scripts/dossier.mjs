@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { releasedAccess, sameKey } from './extension-access.mjs';
@@ -25,6 +25,7 @@ import { ledger } from './lib/ledger-cli.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
 import { PRODUCT_FILE, ProductError, addedAccess, parseProduct } from './lib/product.mjs';
+import { withoutFolders } from './lib/local-paths.mjs';
 import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
@@ -159,43 +160,20 @@ function readExtension(previousTag) {
 }
 
 /**
- * The text without the folders of this machine, since the PR is public: a path in the preview or in this checkout becomes
- * the file's path in the repo, and the home folder, which has the user's name in it, becomes ~.
- * @param {string} text
+ * The folders of this machine that hold the product's files.
  * @param {any} preview  what preview-extension.mjs printed: only `dist` is a full path there
  */
-function withoutFolders(text, preview) {
-  const root = process.cwd();
+function itsFolders(preview) {
   const { path, dist } = preview ?? {};
-  const folders = [
+  const shared = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+  return [
     typeof dist === 'string' ? dist.replace(/[\\/]+apps[\\/]extension[\\/]dist[\\/]*$/, '') : '',
-    typeof path === 'string' && path ? resolve(root, path) : '',
-    root,
+    typeof path === 'string' && path ? resolve(path) : '',
+    process.cwd(),
     git(['rev-parse', '--show-toplevel']).trim(),
+    // The main checkout, when this is a worktree of it.
+    dirname(shared),
   ];
-  const clean = (
-    /** @type {string} */ out,
-    /** @type {string} */ folder,
-    /** @type {string} */ name,
-    within = '',
-  ) => {
-    const parts = folder.split(/[\\/]+/).filter(Boolean);
-    // Not the root of a disk.
-    if (parts.length < 2) return out;
-    const drive = /^([A-Za-z]):$/.exec(parts[0])?.[1];
-    const words = (drive ? parts.slice(1) : parts).map((p) =>
-      p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'),
-    );
-    // C:\a, C:/a, c:\\a in JSON, and Git Bash's /c/a.
-    const start = drive ? `(?:${drive}:|/${drive}(?=/))[\\\\/]+` : '/';
-    const all = `${start}${words.join('[\\\\/]+')}`;
-    const flags = drive ? 'gi' : 'g';
-    return out
-      .replace(new RegExp(`${all}[\\\\/]+(?=[\\w.@~-])`, flags), within)
-      .replace(new RegExp(`${all}(?![\\w-])`, flags), name);
-  };
-  const inside = folders.reduce((out, folder) => clean(out, folder, "the product's folder"), text);
-  return clean(inside, homedir(), '~', '~/');
 }
 
 /**
@@ -450,7 +428,11 @@ function main(argv) {
   try {
     const input = gather(result, repo, values.files);
     const text = renderDossier(input);
-    const body = result.platform === 'extension' ? withoutFolders(text, result.preview) : text;
+    // The PR is public, and its text goes in the release's notes too.
+    const body =
+      result.platform === 'extension'
+        ? withoutFolders(text, itsFolders(result.preview), homedir())
+        : text;
     const problems = checkDossier(body);
     if (problems.length) {
       print({ ok: false, version: input.version, problems });

@@ -199,7 +199,12 @@ describe('the start skill', () => {
     assert.match(step(4), /what each does when the page isn't as expected/);
     assert.match(step(6), /what it stores, how a later version reads that/);
     assert.match(step(6), /compare what the spec needs with what its package check allows/);
+    assert.match(step(11), /Push, then write the body/);
     assert.match(step(11), /for an extension starts with what `extension-access\.mjs` prints/);
+    assert.match(
+      skill.slice(skill.indexOf('\n## 12. ')).replace(/\s+/g, ' '),
+      /For an extension, when the sites or permissions change, .* before the wait starts again/,
+    );
     assert.match(
       read('skills/start/references/feature.md').replace(/\s+/g, ' '),
       /For a mobile product or an extension .*, skip the check of staging/,
