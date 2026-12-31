@@ -74,6 +74,9 @@ describe('checkPlan', () => {
       'pnpm exec vitest run --passWithNoTests=false -t zzz src',
       'pnpm exec vitest run apps/extension/src/worker.test.ts',
       'pnpm e2e -- settings --pass-with-no-tests',
+      'pnpm build && pnpm e2e -- settings --list',
+      'pnpm e2e -- settings --shard=2/2',
+      'pnpm exec playwright test --only-changed',
     ]) {
       const result = check(verify);
       assert.ok(!result.ok, verify);

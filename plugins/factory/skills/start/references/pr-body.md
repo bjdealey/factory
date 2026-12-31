@@ -11,7 +11,8 @@
 ## An extension: what it can reach comes first
 
 For a product with the platform `extension`, the first spec PR and every later one, the body starts with what this prints, above
-"Merging this PR is Gate 1". Run it in the product repo, once `.factory/product.json` is committed:
+"Merging this PR is Gate 1". Run it in the product repo, on `<branch>`, once everything is committed **and pushed**: it lists what GitHub
+has on that branch, since that is what merging approves.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/extension-access.mjs"
@@ -19,7 +20,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/extension-access.mjs"
 
 - Put its lines in unchanged, all of them. Never write or mend that list by hand: it's what the owner approves.
 - On exit 1 it printed no list. Put right what it says and run it again. Until it prints one, the PR stays a draft, or isn't opened.
-- **When a comment changes the sites or the permissions**, change them in `.factory/product.json`, commit, run it again and put the new lines in the
+- **When a comment changes the sites or the permissions**, change them in `.factory/product.json`, commit, push, run it again and put the new lines in the
   body, before the wait starts again.
 
 A web or mobile product's body has no such part.

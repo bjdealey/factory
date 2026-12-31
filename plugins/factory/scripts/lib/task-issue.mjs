@@ -57,8 +57,13 @@ function passesEmpty(command, moved) {
     .split(/[\s()]+/)
     .filter(Boolean);
   while (/^\w+=/.test(words[0] ?? '')) words.shift();
-  // Playwright fails by itself when no flow matches, unless it's told not to.
+  // Playwright fails by itself when no flow matches, unless it's told not to, or not to run them all.
   if (words.includes('--pass-with-no-tests')) return true;
+  if (
+    words.some((w) => /^(?:e2e|(?:@playwright\/test|playwright)(?:@.*)?)$/.test(w)) &&
+    words.some((w) => /^(?:--list|--help|-h|--only-changed|--shard|--last-failed)(?:=|$)/.test(w))
+  )
+    return true;
   // What comes after a lone -- is a file name to Vitest and Jest.
   const end = words.indexOf('--');
   const enforced = words.slice(0, end < 0 ? words.length : end).some((w) => ENFORCED.includes(w));

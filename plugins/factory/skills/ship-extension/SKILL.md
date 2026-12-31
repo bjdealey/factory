@@ -76,7 +76,8 @@ Nothing was published and nobody's version changed, so don't say that anything w
 
 - GitHub was down, or a download failed: **the user** opens the run and chooses "Re-run failed jobs". That is safe any number of times, and publishes one
   release. `/factory:resume` then watches it.
-- The cause is in the repo's files: it needs a fix with a new version, since a run keeps the files of its own commit.
+- The cause is in the repo's files: it needs a fix in a PR into `main`, since a run keeps the files of its own commit. Its version can stay the same, as
+  long as that version isn't on the Releases page.
 
 ## Stopping a bad version
 

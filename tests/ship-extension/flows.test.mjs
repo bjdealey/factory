@@ -360,26 +360,40 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
   });
 
   it('run by name through pnpm e2e, which fails for one that is not there', () => {
-    const list = (/** @type {string} */ name) => {
-      const command = `pnpm e2e -- ${name} --list`;
-      const r = spawnSync(command, { cwd: dir, shell: true, encoding: 'utf8', timeout: 60_000 });
+    const e2e = (/** @type {string} */ name) => {
+      const env = { ...process.env, EXTENSION_DIR: at('built/whole') };
+      const options = { cwd: dir, shell: true, env, timeout: 60_000 };
+      const r = spawnSync(`pnpm e2e -- ${name}`, { ...options, encoding: 'utf8' });
       return { status: r.status, out: stripVTControlCharacters(`${r.stdout}\n${r.stderr}`) };
     };
-    const one = list('settings');
-    assert.equal(one.status, 0, one.out);
-    assert.match(one.out, /Total: 1 test in 1 file/);
-    for (const name of ['apps/extension/e2e/settings.spec.ts', 'e2e/settings'])
-      assert.match(list(name).out, /Total: 1 test in 1 file/, name);
+    for (const name of [
+      'settings',
+      'apps/extension/e2e/settings.spec.ts',
+      '--reporter=line e2e/settings',
+    ]) {
+      const one = e2e(name);
+      assert.equal(one.status, 0, one.out);
+      assert.match(one.out, /^ *1 passed/m, name);
+    }
     // The folders above the flows have some of these names, and no flow does.
     for (const name of ['no-such-flow', 'factory-flows', 'extension', 'e2e']) {
-      const none = list(name);
+      const none = e2e(name);
       assert.notEqual(none.status, 0, `${name}: ${none.out}`);
       assert.match(none.out, /no flow in apps\/extension\/e2e has/, name);
     }
-    assert.notEqual(list('settings --pass-with-no-tests').status, 0);
-    assert.notEqual(list('--grep nothing-has-this').status, 0);
-    const main = list('--grep @smoke');
+    // With each of these Playwright itself passes, and runs nothing.
+    for (const option of [
+      ...['--list', '--help', '-h', '-xh', '--only-changed', '--shard=2/2', '--shard 2/2'],
+      ...['--pass-with-no-tests', '--last-failed', '--repeat-each=0', '--ui', '--grep'],
+    ]) {
+      const none = e2e(`settings ${option}`);
+      assert.notEqual(none.status, 0, `${option}: ${none.out}`);
+      assert.match(none.out, /pnpm e2e doesn't take -/, option);
+    }
+    assert.notEqual(e2e('--grep nothing-has-this').status, 0);
+    const main = e2e('--grep @smoke');
     assert.equal(main.status, 0, main.out);
+    assert.match(main.out, /passed/);
   });
 
   for (const [name, { says }] of Object.entries(CHANGED))

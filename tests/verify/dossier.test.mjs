@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -539,10 +539,24 @@ describe('dossier.mjs', () => {
     const path = join(dir, '.factory', 'preview', 'abc');
     const result = {
       ...{ ...pass, platform: 'extension', stagingUrl: undefined, previousTag: 'v0.1.0' },
-      preview: { path, dist: join(path, 'apps', 'extension', 'dist') },
+      // As preview-extension.mjs prints them: only `dist` is a full path.
+      preview: {
+        path: '.factory/preview/abc',
+        dist: `${path.replaceAll('\\', '/')}/apps/extension/dist`,
+      },
       warnings: [
         `${join(path, 'apps', 'a.ts')} is odd`,
         `see ${path.replaceAll('\\', '/')}/README.md`,
+        `${join(dir, 'src', 'b.ts')} too, in ${dir}`,
+        `${dir.replaceAll('\\', '/').replace(/^([A-Z]):/i, (_, d) => `/${d.toLowerCase()}`)}/c.ts`,
+        JSON.stringify({
+          at: join(
+            dir.replace(/^[A-Z]:/, (d) => d.toLowerCase()),
+            'd.ts',
+          ),
+        }),
+        `the log is in ${join(homedir(), 'logs', 'e.txt')}`,
+        "browser-sweep: The live site wasn't tested for people signed out",
       ],
     };
     const ONE = 'https://www.example.com/*';
@@ -562,9 +576,27 @@ describe('dossier.mjs', () => {
       /- ⚠ New access, that v0\.1\.0 didn't have:\n {2}- Sites: `https:\/\/shop/,
     );
     // The PR is public, and the preview is in a folder of this machine.
-    assert.ok(!json.body.includes(path) && !json.body.includes(path.replaceAll('\\', '/')));
+    const folded = json.body.replaceAll(/[\\/]+/g, '/').toLowerCase();
+    for (const folder of [dir, homedir()]) {
+      const bare = folder
+        .replaceAll(/[\\/]+/g, '/')
+        .replace(/^[A-Z]:/i, '')
+        .toLowerCase();
+      assert.ok(!folded.includes(bare), `${bare} is in ${json.body}`);
+    }
+    assert.match(json.body, /src[\\/]b\.ts too, in the product's folder/);
+    assert.match(json.body, /~\/logs[\\/]e\.txt/);
+    // Only its own warning stands at the top, and a check's isn't it.
+    assert.match(json.body, /The live site wasn't tested for people signed out/);
     assert.match(json.body, /apps[\\/]a\.ts is odd/);
     assert.match(json.body, /see README\.md/);
+
+    // A spec PR that merged while Verify ran.
+    git('commit', '-q', '--allow-empty', '-m', 'on main only');
+    git('push', '-q', 'origin', 'HEAD:main');
+    const behind = run(result, []);
+    assert.equal(behind.status, 1);
+    assert.match(behind.json.problems[0], /main has commits that develop doesn't/);
 
     commit([], '{');
     assert.equal(run(result, []).status, 1);

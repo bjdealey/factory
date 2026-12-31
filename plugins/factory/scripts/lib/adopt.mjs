@@ -298,14 +298,14 @@ function sourceOfPages(name, options) {
 }
 
 /**
- * The extension's key on this script's own branch, on GitHub or here, or null when there is none.
+ * The extension's settings on this script's own branch, on GitHub or here, or null when there are none.
  * @param {Repo} repo @param {NodeJS.ProcessEnv} env
  */
-export function branchKey(repo, env) {
+export function branchExtension(repo, env) {
   const at = repo.tip || `refs/heads/${ADOPT_BRANCH}`;
   const text = gitIn(repo.root, ['show', `${at}:${PRODUCT_FILE}`], { env });
   try {
-    return text.ok ? (parseProduct(text.out).extension?.key ?? null) : null;
+    return text.ok ? (parseProduct(text.out).extension ?? null) : null;
   } catch (err) {
     if (!(err instanceof ProductError)) throw err;
     return null;

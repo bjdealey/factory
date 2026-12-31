@@ -223,13 +223,13 @@ function mobileText(d, mobile) {
   };
 }
 
-const UNTRIED = "The live site wasn't tested";
+const UNTRIED = "The live site wasn't tested: the flows run on sample pages.";
 /**
  * What no check of an extension can tell, and how the owner can. `ciUrl` is the run that kept the build.
  * @param {string} ciUrl
  */
 export const untried = (ciUrl) =>
-  `${UNTRIED}: the flows run on sample pages. Before merging, try this build on it: download the artifact "extension" at the bottom of ${ciUrl || "develop's newest ci run"} (GitHub keeps it for 14 days), unzip it and load the folder, in a browser profile made for this. It has the same ID as the installed version and would share its settings. Try it in Edge too.`;
+  `${UNTRIED} Before merging, try this build on it: download the artifact "extension" at the bottom of ${ciUrl || "develop's newest ci run"} (GitHub keeps it for 14 days), unzip it and load the folder, in a browser profile made for this. It has the same ID as the installed version and would share its settings. Try it in Edge too.`;
 
 /** An extension's own words in the dossier. @param {DossierInput} d @param {ExtensionRelease} extension */
 function extensionText(d, { name, added }) {
@@ -278,7 +278,7 @@ export function renderDossier(d) {
   const extension = d.extension && extensionText(d, d.extension);
   const app = extension ?? (d.mobile && mobileText(d, d.mobile));
   // An extension's stands at the top.
-  const warnings = extension ? d.warnings.filter((w) => !w.includes(UNTRIED)) : d.warnings;
+  const warnings = extension ? d.warnings.filter((w) => !w.startsWith(UNTRIED)) : d.warnings;
   const rollback = d.previousTag
     ? [
         `- Automatic: if the production smoke check fails, \`release.yml\` redeploys ${d.previousTag} within 15 minutes and opens an issue.`,

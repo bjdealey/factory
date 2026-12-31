@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { PRODUCT_FILE, ProductError, addedAccess, parseProduct } from './lib/product.mjs';
 
-const USAGE = `usage: node extension-access.mjs, in an extension's repo
+const USAGE = `usage: node extension-access.mjs, in an extension's repo, on the spec PR's branch once it's pushed
   prints the lines that start its spec PR: every site and permission in the settings of the commit checked out,
   with those added since the last release marked as new
 exit codes: 0 printed, 1 the settings, or the released ones, can't be read, 2 bad usage`;
@@ -86,7 +86,7 @@ export function releasedAccess(cwd, known) {
   // Only what the owner merged was approved. Anyone who can push can make a tag.
   if (
     git(cwd, 'merge-base', '--is-ancestor', 'refs/factory/released', 'refs/remotes/origin/main')
-      .status
+      .status !== 0
   )
     throw new AccessError(`${tag} isn't on main, so it doesn't show what the owner approved`);
 
@@ -162,11 +162,28 @@ export function sameKey(now, released) {
     );
 }
 
+/** Refuses a checkout that isn't what the spec PR's branch has on GitHub: that is what merging approves. @param {string} cwd */
+function onItsBranch(cwd) {
+  const branch = git(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout?.trim();
+  if (!branch || ['main', 'develop'].includes(branch))
+    throw new AccessError(
+      `${branch ? `${branch} is` : 'no branch is'} checked out: run this on the spec PR's branch`,
+    );
+  const ref = `refs/heads/${branch}`;
+  const there = mustGit(cwd, `${branch} on GitHub can't be read`, 'ls-remote', 'origin', ref);
+  const here = mustGit(cwd, "git can't be read", 'rev-parse', 'HEAD').trim();
+  if (there.split(/\s/)[0] !== here)
+    throw new AccessError(
+      `${branch} on GitHub isn't at the commit checked out here, and the PR has what's on GitHub: push yours, or pull what's there, first`,
+    );
+}
+
 /** @param {string} cwd */
 export function specAccess(cwd) {
   const now = committedAccess(cwd);
   const released = releasedAccess(cwd);
   sameKey(now, released);
+  onItsBranch(cwd);
   return accessLines(now, released);
 }
 

@@ -41,6 +41,7 @@ function commit(text) {
   writeFileSync(file(), text);
   git('add', '-A');
   git('commit', '-q', '--allow-empty', '-m', 'x');
+  git('push', '-q', '-f', 'origin', 'HEAD:refs/heads/factory/spec');
 }
 /** @param {string[]} sites @param {string[]} [permissions] @param {string} [key] */
 const settings = (sites, permissions = [], key = KEY) =>
@@ -141,7 +142,6 @@ describe('extension-access.mjs', () => {
     commit(settings([ONE]));
     release('v0.1.0');
     commit(settings([ONE, TWO]));
-    git('push', '-q', 'origin', 'factory/spec');
     const clone = join(root, `clone-${count}`);
     const url = pathToFileURL(join(root, `origin-${count}.git`)).href;
     gitIn(root, 'clone', '-q', '--depth', '1', '--branch', 'factory/spec', url, clone);
@@ -205,6 +205,27 @@ describe('extension-access.mjs', () => {
     refuses(/v0\.2\.0 isn't on main, so it doesn't show what the owner approved/);
   });
 
+  it('lists only what the branch has on GitHub, never an older or a newer checkout', () => {
+    commit(settings([ONE]));
+    release('v0.1.0');
+    const clone = join(root, `other-${count}`);
+    const url = pathToFileURL(join(root, `origin-${count}.git`)).href;
+    gitIn(root, 'clone', '-q', '--branch', 'factory/spec', url, clone);
+    // Another session, or the owner on GitHub, adds a site to the PR.
+    commit(settings([ONE, TWO]));
+    refuses(/factory\/spec on GitHub isn't at the commit checked out here/, clone);
+    gitIn(clone, 'pull', '-q');
+    assert.deepEqual(marked(run(clone).out), [TWO]);
+    git('commit', '-q', '--allow-empty', '-m', 'not pushed');
+    refuses(/isn't at the commit checked out here/);
+    gitIn(clone, 'switch', '-q', 'main');
+    refuses(/main is checked out/, clone);
+    gitIn(clone, 'switch', '-q', '--detach');
+    refuses(/no branch is checked out/, clone);
+    git('switch', '-q', '-c', 'mine');
+    refuses(/mine on GitHub isn't at/);
+  });
+
   it('takes no arguments', () => {
     assert.equal(run(dir, '--quiet').code, 2);
   });
@@ -222,6 +243,7 @@ describe('Define, for an extension', () => {
     assert.match(text, /above "Merging this PR is Gate 1"/);
     assert.match(text, /scripts\/extension-access\.mjs" ```/);
     assert.match(text, /the first spec PR and every later one/);
+    assert.match(text, /on `<branch>`, once everything is committed \*\*and pushed\*\*/);
     assert.match(text, /Never write or mend that list by hand/);
     assert.match(text, /On exit 1 it printed no list/);
     assert.match(text, /When a comment changes the sites or the permissions\*\*, .* run it again/);

@@ -7,7 +7,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   ADOPT_BRANCH,
-  branchKey,
+  branchExtension,
   commitAdoption,
   gitIn,
   ignoreIntent,
@@ -19,6 +19,7 @@ import { openAdoption } from './lib/adopt-pr.mjs';
 import { GitHubUnavailableError } from './lib/gh.mjs';
 import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
 import {
+  PRODUCT_FILE,
   ProductError,
   extensionSettings,
   mobileSettings,
@@ -104,7 +105,18 @@ function main(argv) {
       ...{ intent: fromRoot(values.intent), env },
     });
     // The extension's ID comes from its key, so a second run keeps the first one's.
-    if (extension && repo) extension.key = branchKey(repo, env) ?? extension.key;
+    const before = extension && repo ? branchExtension(repo, env) : null;
+    if (extension && before) {
+      extension.key = before.key;
+      const access = (/** @type {typeof before} */ { sites, permissions }) =>
+        [[...sites].sort(), [...permissions].sort()].flat().join(', ');
+      // That branch isn't made again, so it would go on with access that nobody asked for just now.
+      if ((repo?.started || repo?.kept) && access(before) !== access(extension))
+        problems.push({
+          problem: `the branch ${ADOPT_BRANCH} has other sites or permissions than these: ${access(before)}`,
+          fix: `run it with those, or change ${PRODUCT_FILE} on that branch, or delete the branch to start again`,
+        });
+    }
     const [owner, name] = (repo?.name ?? 'owner/product').split('/');
     const product = templateValues({
       ...{ name: productName(name), title: values.title, description: values.description },

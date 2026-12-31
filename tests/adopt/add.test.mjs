@@ -426,6 +426,15 @@ describe('adopt-repo', () => {
     assert.deepEqual([key(repo.dir), key(repo.origin)], [first, first]);
     assert.equal(adopt(repo, [], { platform: EXTENSION }).status, 0);
     assert.equal(key(repo.origin), first);
+    // That branch stays as it is, so it can't take other access without a word.
+    const other = ['--platforms', 'extension', '--sites', 'https://other.example.net/*'];
+    const refused = adopt(repo, [], { platform: other });
+    assert.equal(refused.status, 1);
+    assert.match(
+      refused.json.problems[0].problem,
+      /has other sites or permissions than these: .*www\.example\.com/,
+    );
+    assert.equal(key(repo.origin), first);
   });
 });
 

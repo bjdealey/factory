@@ -6,7 +6,8 @@
 // pending. It refuses a result with a blocking finding: the release PR never opens with one.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { releasedAccess, sameKey } from './extension-access.mjs';
@@ -142,28 +143,59 @@ function readExtension(previousTag) {
   const { name, extension } = parseProduct(git(['show', `origin/develop:${PRODUCT_FILE}`]));
   if (!extension)
     throw new ProductError(`${PRODUCT_FILE} on develop has no settings of an extension`);
+  // The release ships the two together, so what main has and develop doesn't would be missing from the list.
+  const main = ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main'];
+  if (
+    spawnSync('git', main).status === 0 &&
+    spawnSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'origin/develop']).status !== 0
+  )
+    throw new ProductError(
+      "main has commits that develop doesn't, so the new access can't be listed. Run /factory:verify again: it starts with bringing them together",
+    );
   if (!previousTag) return { name, added: addedAccess(null, extension) };
   const released = releasedAccess(process.cwd(), previousTag);
   sameKey(extension, released);
   return { name, added: addedAccess(released.access, extension) };
 }
 
-/** The text without a folder of this machine in it: the PR is public. @param {string} text @param {unknown} folder */
-function withoutFolder(text, folder) {
-  if (typeof folder !== 'string' || !folder) return text;
-  const forward = folder.replaceAll('\\', '/').replace(/\/$/, '');
-  return [
-    forward,
-    forward.replaceAll('/', '\\'),
-    forward.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`),
-  ].reduce(
-    (out, path) =>
-      out
-        .replaceAll(`${path}/`, '')
-        .replaceAll(`${path}\\`, '')
-        .replaceAll(path, "the preview's folder"),
-    text,
-  );
+/**
+ * The text without the folders of this machine, since the PR is public: a path in the preview or in this checkout becomes
+ * the file's path in the repo, and the home folder, which has the user's name in it, becomes ~.
+ * @param {string} text
+ * @param {any} preview  what preview-extension.mjs printed: only `dist` is a full path there
+ */
+function withoutFolders(text, preview) {
+  const root = process.cwd();
+  const { path, dist } = preview ?? {};
+  const folders = [
+    typeof dist === 'string' ? dist.replace(/[\\/]+apps[\\/]extension[\\/]dist[\\/]*$/, '') : '',
+    typeof path === 'string' && path ? resolve(root, path) : '',
+    root,
+    git(['rev-parse', '--show-toplevel']).trim(),
+  ];
+  const clean = (
+    /** @type {string} */ out,
+    /** @type {string} */ folder,
+    /** @type {string} */ name,
+    within = '',
+  ) => {
+    const parts = folder.split(/[\\/]+/).filter(Boolean);
+    // Not the root of a disk.
+    if (parts.length < 2) return out;
+    const drive = /^([A-Za-z]):$/.exec(parts[0])?.[1];
+    const words = (drive ? parts.slice(1) : parts).map((p) =>
+      p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'),
+    );
+    // C:\a, C:/a, c:\\a in JSON, and Git Bash's /c/a.
+    const start = drive ? `(?:${drive}:|/${drive}(?=/))[\\\\/]+` : '/';
+    const all = `${start}${words.join('[\\\\/]+')}`;
+    const flags = drive ? 'gi' : 'g';
+    return out
+      .replace(new RegExp(`${all}[\\\\/]+(?=[\\w.@~-])`, flags), within)
+      .replace(new RegExp(`${all}(?![\\w-])`, flags), name);
+  };
+  const inside = folders.reduce((out, folder) => clean(out, folder, "the product's folder"), text);
+  return clean(inside, homedir(), '~', '~/');
 }
 
 /**
@@ -417,8 +449,8 @@ function main(argv) {
   }
   try {
     const input = gather(result, repo, values.files);
-    const preview = result.platform === 'extension' ? result.preview?.path : '';
-    const body = withoutFolder(renderDossier(input), preview);
+    const text = renderDossier(input);
+    const body = result.platform === 'extension' ? withoutFolders(text, result.preview) : text;
     const problems = checkDossier(body);
     if (problems.length) {
       print({ ok: false, version: input.version, problems });

@@ -1,5 +1,5 @@
 // Runs the flows, for `pnpm e2e`. `pnpm e2e -- settings` runs those whose file, in e2e/, has that in its name, and fails when
-// there are none. The options are Playwright's.
+// there are none. The options are Playwright's, but only those below.
 //
 // Playwright would do neither: it ignores what comes after a `--`, which pnpm passes on, and it looks for a name in the whole
 // path, where the folder that the repo is in has it too. So every flow would run, and pass for one that isn't there.
@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const app = fileURLToPath(new URL('..', import.meta.url));
-/** The options whose value is the next word. Another's value is taken for a flow's name, so it fails. */
-const WITH_VALUE =
-  /^(?:-[cgj]|--(?:config|grep|grep-invert|output|project|repeat-each|reporter|timeout|trace|workers))$/;
+/** The options that it takes, with a value and without. With others, such as --list or --shard, no flow may run, and it would still pass. */
+const WITH_VALUE = /^(?:-[cgj]|--(?:config|grep|output|reporter|timeout|trace|workers))$/;
+const ALONE = /^(?:-x|--headed)$/;
 
 const flows = readdirSync(join(app, 'e2e'), { recursive: true, encoding: 'utf8' })
   .map((file) => file.replaceAll('\\', '/'))
@@ -32,10 +32,16 @@ function named(word) {
 
 function main() {
   const args = process.argv.slice(2).filter((arg) => arg !== '--');
-  if (args.includes('--pass-with-no-tests')) throw new Error('--pass-with-no-tests proves nothing');
-  const given = args.flatMap((arg, i) =>
-    arg.startsWith('-') || WITH_VALUE.test(args[i - 1] ?? '') ? [arg] : named(arg),
-  );
+  /** @type {string[]} */
+  const given = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const [option, ...value] = args[i].split('=');
+    if (!option.startsWith('-')) given.push(...named(args[i]));
+    else if (WITH_VALUE.test(option) && value.length) given.push(args[i]);
+    else if (WITH_VALUE.test(option) && i + 1 < args.length) given.push(args[i], args[(i += 1)]);
+    else if (ALONE.test(args[i])) given.push(args[i]);
+    else throw new Error(`pnpm e2e doesn't take ${args[i]}: it could pass without running a flow`);
+  }
   const run = spawnSync(
     process.execPath,
     [createRequire(import.meta.url).resolve('@playwright/test/cli'), 'test', ...given],

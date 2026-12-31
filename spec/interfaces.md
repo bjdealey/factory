@@ -261,7 +261,7 @@ don't change. The release PR's evidence line is ``- Preview: <run> (sha <7>)`` i
 
 `node extension-access.mjs`, in the product repo, prints the lines that start an extension's spec PR: every site and permission in the checkout's
 settings, with those added since the newest release tag marked as new. Before the first release, all are new. A site made wider counts as new. Exit 0
-printed them, 1 the settings of either can't be read, aren't committed, or differ in the key, or the tag isn't on `main`, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
+printed them, 1 the settings of either can't be read, aren't committed, or differ in the key, or the tag isn't on `main`, or the checkout isn't at the head of its own branch on GitHub, or is on `main` or `develop`, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
 
 ## The extension's files
 
@@ -274,7 +274,7 @@ printed them, 1 the settings of either can't be read, aren't committed, or diffe
 | `apps/extension/manifest.base.json` | name, description, icons and which file does what. No sites, permissions, version, key or policy: the build refuses one that has them |
 | `apps/extension/scripts/build.mjs` | writes `dist/`; protected |
 | `apps/extension/scripts/check-package.mjs` | protected |
-| `apps/extension/scripts/e2e.mjs` | protected; runs the flows, or those named, which it looks for in the names of the files in `e2e/`, as Playwright itself doesn't. A name that no flow has fails. The checks run it by its path |
+| `apps/extension/scripts/e2e.mjs` | protected; runs the flows, or those named, which it looks for in the names of the files in `e2e/`, as Playwright itself doesn't. A name that no flow has fails, and so does any option but the few that can't make it pass without running a flow. The checks run it by its path |
 | `apps/extension/scripts/zip.mjs` | protected; the same input gives the same bytes |
 | `apps/extension/playwright.config.ts` | which flows run, and how; protected |
 | `apps/extension/e2e/factory/extension.ts` | the Playwright fixture that loads the extension; protected |

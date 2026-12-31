@@ -99,7 +99,7 @@ site takes in. A path limits only where the script runs: the service worker can 
 drop what's no longer needed.
 
 On `<branch>`, change only `extension.sites` and `extension.permissions` in `.factory/product.json`. Never change `extension.key`: with another key it's another
-extension, and what people saved is gone. Commit it, then run the command in [pr-body.md](pr-body.md), under "An extension": it refuses what
+extension, and what people saved is gone. Commit and push it, then run the command in [pr-body.md](pr-body.md), under "An extension": it refuses what
 `new-repo.mjs` refuses, and a changed key. If it refuses a site or a permission, don't look for a way round: tell the user, and leave that out of the feature.
 
 ## Steps 4 to 10
