@@ -59,7 +59,32 @@ export async function webRuns() {
     ['e2e', 'docs'].includes(call.check)
       ? { blocking: [finding()], warnings: ['slow'], evidence: [] }
       : undefined;
-  const runs = [await runVerify(), await runVerify(release), await runVerify(release, found)];
+  return recorded([await runVerify(), await runVerify(release), await runVerify(release, found)]);
+}
+
+/** The same for a mobile product: tests/fixtures/mobile-verify-0.12.1.json holds what 0.12.1 did. */
+export async function mobileRuns() {
+  const flows = [
+    { platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 },
+    { platform: 'android', name: 'home', ok: false, screens: ['home', 'player'], errors: 2 },
+  ];
+  const url = 'https://github.com/o/r/actions/runs/7';
+  const app = { platform: 'mobile', stagingUrl: undefined, preview: { url, flows } };
+  const clean = flows.map((flow) => ({ ...flow, ok: true, errors: 0 }));
+  const later = { ...{ previousTag: 'v0.1.0', migrations: ['a.sql'] }, loop: 1, warnings: ['x'] };
+  return recorded([
+    await runVerify({ ...app, preview: { url, flows: clean } }),
+    await runVerify({ ...app, ...later }),
+    await runVerify({ ...app, ...later }, (call) =>
+      ['e2e', 'docs'].includes(call.check)
+        ? { blocking: [finding({ area: 'mobile' })], warnings: ['slow'], evidence: [] }
+        : undefined,
+    ),
+  ]);
+}
+
+/** @param {Awaited<ReturnType<typeof runVerify>>[]} runs */
+function recorded(runs) {
   return runs.map(({ result, calls, logs }) => ({
     result,
     logs,

@@ -123,6 +123,10 @@ describe('found-in-verify issues', () => {
     assert.match(app.body, /Verify's e2e check passes in the mobile preview/);
     assert.doesNotMatch(app.body, /staging/i);
     assert.ok(app.labels.includes('area:mobile'));
+    const extension = findingIssue(finding({ area: 'extension' }), 1, 0, 'extension');
+    assert.match(extension.body, /check passes against the extension built from `develop`/);
+    assert.doesNotMatch(extension.body, /staging|sentry|phone/i);
+    assert.ok(extension.labels.includes('area:extension'));
   });
 
   it('count loops from their markers, ignoring an earlier build-out', () => {

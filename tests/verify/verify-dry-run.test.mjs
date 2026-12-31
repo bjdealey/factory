@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { finding, runVerify, STAGING, webRuns } from './harness.mjs';
+import { finding, mobileRuns, runVerify, STAGING, webRuns } from './harness.mjs';
 
 const ALWAYS = ['e2e', 'browser-sweep', 'observability', 'security-performance', 'docs'];
 
@@ -263,6 +263,14 @@ describe('verify.js', () => {
 });
 
 describe('verify.js for a mobile product', () => {
+  it('does exactly what 0.12.1 did', async () => {
+    const before = new URL('../fixtures/mobile-verify-0.12.1.json', import.meta.url);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(await mobileRuns())),
+      JSON.parse(readFileSync(before, 'utf8')),
+    );
+  });
+
   const flows = [
     { platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 },
     { platform: 'android', name: 'home', ok: false, screens: ['home', 'player'], errors: 2 },
@@ -351,5 +359,68 @@ describe('verify.js for a mobile product', () => {
       await assert.rejects(runVerify({ ...app, preview: bad }), /needs args .*preview/);
     await assert.rejects(runVerify({ ...app, platform: undefined }), /stagingUrl/);
     await assert.rejects(runVerify({ ...app, platform: 'web' }), /stagingUrl/);
+  });
+});
+
+describe('verify.js for an extension', () => {
+  const preview = { path: '.factory/preview/abc', dist: 'C:/p/.factory/preview/abc/dist' };
+  const args = { platform: 'extension', preview, stagingUrl: undefined };
+  /** @param {{ calls: { check: string, prompt: string }[] }} run @param {string} id */
+  const prompt = (run, id) => run.calls.find((c) => c.check === id)?.prompt ?? '';
+
+  it('runs its checks from the preview folder, with no word of staging, Sentry or a phone', async () => {
+    const passed = await runVerify(args);
+    assert.equal(passed.result.status, 'pass');
+    assert.deepEqual(
+      passed.calls.map((c) => c.check),
+      [...ALWAYS, 'release'],
+    );
+    const later = await runVerify({ ...args, previousTag: 'v0.1.0' }, (call) =>
+      ['e2e', 'docs'].includes(call.check)
+        ? { blocking: [finding({ area: 'extension' })], warnings: [], evidence: [] }
+        : undefined,
+    );
+    assert.ok(later.calls.some((c) => c.check === 'group findings'));
+    for (const { check, prompt: text } of [...passed.calls, ...later.calls]) {
+      assert.doesNotMatch(text, /staging|sentry|phone|emulator|simulator|mobile|undefined/i, check);
+      if (ALWAYS.includes(check)) assert.ok(text.includes(preview.path), check);
+    }
+    const { result } = later;
+    assert.deepEqual([result.platform, result.preview], ['extension', preview]);
+    assert.ok(!('stagingUrl' in result));
+    assert.equal(result.blocking[0].area, 'extension');
+  });
+
+  it('runs every flow, and opens each key screen, with the built extension', async () => {
+    const run = await runVerify(args);
+    for (const id of ['e2e', 'browser-sweep'])
+      assert.ok(prompt(run, id).includes(`EXTENSION_DIR="${preview.dist}"`), id);
+    assert.match(prompt(run, 'e2e'), /every flow[\s\S]*blocks the release: Any failing flow/);
+    assert.match(
+      prompt(run, 'browser-sweep'),
+      /each key screen listed in spec\/SPEC\.md[\s\S]*blocks the release: An error or a refused request .*no sample page/,
+    );
+    const devtools = await runVerify({ ...args, devtools: true });
+    assert.equal(prompt(devtools, 'browser-sweep'), prompt(run, 'browser-sweep'));
+  });
+
+  it('blocks on a hidden failure, and after the first release on settings either version cannot read', async () => {
+    const first = prompt(await runVerify(args), 'observability');
+    assert.match(
+      first,
+      /blocks the release: A failure in this release that is hidden from the user \(/,
+    );
+    const next = prompt(await runVerify({ ...args, previousTag: 'v0.1.0' }), 'observability');
+    assert.match(
+      next,
+      /hidden from the user; settings saved by v0\.1\.0 that this version can't read; or settings saved by this version that v0\.1\.0 can't work with/,
+    );
+  });
+
+  it('needs a preview with its folder and what was built there', async () => {
+    const { path, dist } = preview;
+    for (const bad of [undefined, {}, { path }, { dist }, { path, dist: '' }, { path, dist: 1 }])
+      await assert.rejects(runVerify({ ...args, preview: bad }), /needs args .*preview/);
+    await assert.rejects(runVerify({ ...args, sha: '' }), /needs args .*preview/);
   });
 });

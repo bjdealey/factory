@@ -15,7 +15,7 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  * @property {string} fix
  * @property {'build' | 'you'} fixBy
  * @property {'low' | 'medium' | 'high'} risk
- * @property {'web' | 'api' | 'mobile' | 'shared'} area
+ * @property {'web' | 'api' | 'mobile' | 'extension' | 'shared'} area
  * @property {string} verify
  * @property {string[]} files
  *
@@ -108,12 +108,18 @@ export function decide(result, loop, maxLoops = MAX_LOOPS) {
   };
 }
 
+/** What a check ran against, for a platform without staging. @type {Record<string, string>} */
+const WHERE = {
+  mobile: 'in the mobile preview',
+  extension: 'against the extension built from `develop`',
+};
+
 /**
  * The issue for a finding: the task-issue format, with a found-in-verify marker.
  * @param {Finding} finding
  * @param {number} loop
  * @param {number} index
- * @param {string} [platform]  mobile for an app, which has no staging
+ * @param {string} [platform]  mobile or extension, which have no staging
  */
 export function findingIssue(finding, loop, index, platform) {
   // A finding several checks saw (the workflow merged them) names them all: e2e+observability.
@@ -130,7 +136,7 @@ export function findingIssue(finding, loop, index, platform) {
       goal: finding.problem,
       acceptance: [
         finding.fix,
-        `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} ${platform === 'mobile' ? 'in the mobile preview' : 'against staging'}`,
+        `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} ${WHERE[platform ?? ''] ?? 'against staging'}`,
       ],
       verify: finding.verify || 'pnpm factory:check',
       likelyFiles: finding.files.slice(0, 5),

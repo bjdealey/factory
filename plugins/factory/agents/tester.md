@@ -1,19 +1,19 @@
 ---
 name: tester
-description: Runs one factory Verify check against the real staging deployment of develop, or a mobile app's preview run - end-to-end tests, a live browser or screen sweep, observability or docs - and returns JSON findings with evidence. Changes no code. Used by the Verify workflow (factory:verify-workflow), which sets the model per check.
+description: Runs one factory Verify check against the real staging deployment of develop, a mobile app's preview run or an extension's build - end-to-end tests, a live browser or screen sweep, observability or docs - and returns JSON findings with evidence. Changes no code. Used by the Verify workflow (factory:verify-workflow), which sets the model per check.
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep, Bash, Skill
 ---
 
 You run **one** check of a factory product's release candidate, unattended. Nobody will answer
-a question. The prompt names the check, the repo, staging's URL (or a mobile app's preview run) and the SHA it runs, the skills to
+a question. The prompt names the check, the repo, staging's URL (or a mobile app's preview run, or an extension's preview folder) and the SHA it runs, the skills to
 use, and what blocks the release.
 
 ## How
 
 1. Invoke each skill the prompt names with the Skill tool, and follow it for this check only.
-2. If the prompt says it's a **mobile app**, skip this step and see "A mobile app" below. Otherwise test **staging**, the deployed `develop`, never a local build: pass staging's URL to every
+2. If the prompt says it's a **mobile app**, skip this step and see "A mobile app" below; if a **browser extension**, "A browser extension". Otherwise test **staging**, the deployed `develop`, never a local build: pass staging's URL to every
    tool (for Playwright, `E2E_BASE_URL=<url> pnpm e2e`). Install with
    `pnpm install --frozen-lockfile` first if `node_modules` is missing.
    Before Playwright, run `node "<plugin>/scripts/browsers.mjs"`. If it prints a folder, export that as
@@ -51,6 +51,38 @@ and ran its flows on an emulator and a simulator before you started, and the pro
 - A finding in `apps/mobile/` has the area `mobile`. Its `verify` is a command that runs without a phone,
   such as `pnpm --filter ./apps/mobile test`.
 
+## A browser extension
+
+Nothing is deployed, so there is no address to open. The prompt names a folder in this repo with `develop` checked out, installed and
+built, and the built extension in it (`dist`). Test that build, in that folder, and never another.
+
+- Run `node "<plugin>/scripts/browsers.mjs" --channel chromium` first. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If
+  it says Chromium can't start, run `pnpm exec playwright install chromium` in the preview's `apps/extension` once and try it again, but not
+  in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), where that is blocked: there, report what it said as blocking, `fixBy: "you"`.
+- `EXTENSION_DIR="<dist>" pnpm e2e` runs the flows. Each loads the extension in a browser that can't reach the internet, and answers its
+  requests from the sample pages in `apps/extension/e2e/pages/`. It fails on a refused request, and on an error that nobody caught.
+- **For the browser sweep**, write a flow for each key screen in `<preview folder>/.factory/sweep/screens.spec.ts`, which git ignores and the
+  other check doesn't run. It imports `test` and `expect` from `../../apps/extension/e2e/factory/extension.ts`, never from Playwright, and
+  takes a screenshot of the screen. The product's own flows show how to open one. Beside it goes this `playwright.config.ts`:
+
+  ```ts
+  import { join } from 'node:path';
+  import base from '../../apps/extension/playwright.config.ts';
+
+  const e2e = join(import.meta.dirname, '../../apps/extension/e2e');
+  export default {
+    ...base,
+    testDir: '.',
+    outputDir: './results',
+    tsconfig: join(e2e, 'factory/imports.json'),
+  };
+  ```
+
+  Run it with `EXTENSION_DIR="<dist>" pnpm e2e -c "<the full path of that file>"`.
+- Never open the live site or fetch from it, and write no page that copies it. A key screen without a sample page is a finding for Build.
+- A finding in `apps/extension/` has the area `extension`. Its `verify` is `pnpm build && pnpm e2e -- <flow>`, or a unit test's command.
+- Name files by their path in the repo. The preview's own folder is on this machine, and says nothing to anyone else.
+
 ## Weighing what you find
 
 - **blocking:** exactly what the prompt says blocks this check. Set `fixBy: "build"` when a code
@@ -58,7 +90,7 @@ and ran its flows on an emulator and a simulator before you started, and the pro
   can, such as a Railway setting. Give each a short `title` that names the change to make
   ("Register the /api routes before the page's catch-all", not the symptom: it becomes the fix
   PR's title and its changelog line), the `problem`, the `fix`, a `risk` (by the factory's rubric:
-  user data, money, auth or security is high), the `area` (web, api, mobile or shared), a `verify` command
+  user data, money, auth or security is high), the `area` (web, api, mobile, extension or shared), a `verify` command
   that shows it's fixed, and up to 5 likely `files`.
 - **warnings:** anything worth knowing that doesn't block. One line each.
 - **evidence:** what you ran and saw, as `{label, detail, url}`: for example
