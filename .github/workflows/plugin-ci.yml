@@ -140,10 +140,10 @@ jobs:
         run: |
           pm=$(node -p 'require("./plugins/factory/templates/extension/package.json").packageManager')
           npm install -g "${pm}"
-      - name: Render, install, check and build (extension.test.mjs)
+      - name: Render, check, build and run the flows, whole and broken
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
-        run: node --test tests/templates/extension.test.mjs
+        run: node --test tests/templates/extension.test.mjs tests/ship-extension/flows.test.mjs
 
   # A phone whose machine never came counts as cancelled, which a PR shows as neither red nor green.
   mobile:

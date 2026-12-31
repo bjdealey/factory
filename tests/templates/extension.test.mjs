@@ -65,7 +65,9 @@ describe('templates/extension', () => {
   it('has nothing of a site in it', () => {
     for (const [file, contents] of plan) {
       if (typeof contents !== 'string') continue;
-      assert.doesNotMatch(contents, /railway|staging|\bserver\b|database|sentry/i, file);
+      // Playwright's own option for a proxy.
+      const words = contents.replace("'--no-proxy-server'", '');
+      assert.doesNotMatch(words, /railway|staging|\bserver\b|database|sentry/i, file);
       assert.doesNotMatch(contents, /apps\/(web|api|mobile)/, file);
       assert.doesNotMatch(contents, /(?<!\$)\{\{/, file);
     }
@@ -206,6 +208,13 @@ export async function build({ build: b }) {
     );
     assert.equal(r.status, 0, r.out);
     assert.equal(manifest().description.length, 132);
+    // An emoji is two of what a string counts, and Chrome doesn't load a manifest with half of one.
+    const emoji = buildWith(
+      'apps/extension/manifest.base.json',
+      (m) => (m.description = `${'x'.repeat(130)}😀${'x'.repeat(50)}`),
+    );
+    assert.equal(emoji.status, 0, emoji.out);
+    assert.equal(manifest().description, `${'x'.repeat(130)}…`);
   });
 
   it('refuses a manifest.base.json that decides what the owner approves', () => {
@@ -232,6 +241,14 @@ export async function build({ build: b }) {
       });
       assert.equal(r.status, 1, String(name));
       assert.match(r.out, /** @type {RegExp} */ (message));
+    }
+  });
+
+  it('refuses an extension without a worker, or with a classic one', () => {
+    for (const background of [undefined, { service_worker: 'worker.js' }]) {
+      const r = buildWith('apps/extension/manifest.base.json', (m) => (m.background = background));
+      assert.equal(r.status, 1);
+      assert.match(r.out, /background\./);
     }
   });
 
@@ -321,6 +338,28 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       const page = read('settings.html');
       const src = page.match(/<script type="module"[^>]* src="\.\/([^"]+)"/)?.[1];
       assert.ok(src && existsSync(join(dist, src)), page);
+
+      // What a library may do: read NODE_ENV, and load a part of itself later.
+      const source = (/** @type {string} */ file) => join(dir, 'apps', 'extension', 'src', file);
+      const sources = ['worker.ts', 'content.ts'].map((f) => [
+        source(f),
+        readFileSync(source(f), 'utf8'),
+      ]);
+      const library = `
+if (process.env.NODE_ENV !== 'production') console.log('development');
+void import('./stored.ts').then((m) => console.log(m.defaults));`;
+      for (const [file, was] of sources) writeFileSync(file, `${was}${library}`);
+      const whole = run('pnpm -s build');
+      assert.equal(whole.status, 0, whole.out);
+      for (const file of ['worker.js', 'content.js'])
+        assert.doesNotMatch(read(file), /process\.env|\bimport\s*\(/, file);
+      writeFileSync(source('late.css'), 'p { color: red; }\n');
+      writeFileSync(source('content.ts'), `import './late.css';\n${sources[1][1]}`);
+      const styled = run('pnpm -s build');
+      assert.notEqual(styled.status, 0, 'styles that nothing would load');
+      assert.match(styled.out, /content\.js also made .*\.css/);
+      for (const [file, was] of sources) writeFileSync(file, was);
+      rmSync(source('late.css'));
 
       failsWith(
         'apps/extension/src/worker.ts',

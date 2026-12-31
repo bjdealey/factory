@@ -23,6 +23,13 @@ test('shows what was saved, and saves a change', async () => {
   expect(set).toHaveBeenCalledWith({ settings: { showTitle: true } });
 });
 
+test('says so when the settings can not be read, and takes no change', async () => {
+  get.mockRejectedValue(new Error('broken'));
+  await setUp(document);
+  expect(status()).toMatch(/couldn't be read/);
+  expect(box().disabled).toBe(true);
+});
+
 test('says so when a change is not saved, and puts it back', async () => {
   get.mockResolvedValue({});
   set.mockRejectedValue(new Error('full'));

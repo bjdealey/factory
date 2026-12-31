@@ -6,7 +6,13 @@ export async function setUp(page: Document): Promise<void> {
   const status = page.querySelector('#status');
   if (!box || !status) throw new Error('settings.html has no #show-title or no #status');
 
-  box.checked = (await readSettings()).showTitle;
+  try {
+    box.checked = (await readSettings()).showTitle;
+  } catch {
+    box.disabled = true;
+    status.textContent = "Your settings couldn't be read. Reload this page to try again.";
+    return;
+  }
   box.addEventListener('change', async () => {
     const showTitle = box.checked;
     status.textContent = '';

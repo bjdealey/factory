@@ -4,6 +4,6 @@
     "types": ["node", "chrome"],
     "typeRoots": ["./node_modules/@types", "./apps/extension/node_modules/@types"]
   },
-  "include": ["apps/*/src", "packages/*/src", "*.config.ts"],
+  "include": ["apps/*/src", "apps/*/e2e", "apps/*/*.config.ts", "packages/*/src", "*.config.ts"],
   "exclude": ["**/node_modules", "**/dist"]
 }

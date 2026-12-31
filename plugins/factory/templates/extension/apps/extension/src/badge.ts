@@ -1,6 +1,6 @@
 import { productName } from '@{{name}}/shared';
 
-const ID = 'extension-title';
+const ID = '{{name}}-title';
 
 /** Shows or removes the product's title on a page. */
 export function showBadge(page: Document, visible: boolean): void {

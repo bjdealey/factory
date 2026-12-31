@@ -4,7 +4,8 @@
 //   node apps/extension/scripts/build.mjs
 //
 // What it builds is what manifest.base.json names: `x.js` comes from src/x.ts and `x.css` from src/x.css.
-// Every src/*.html is a page, and public/ is copied as it is. What the extension may reach is never in
+// Every src/*.html is a page, and public/ is copied as it is. src/factory/recorder.ts goes first in the worker and in
+// each page. What the extension may reach is never in
 // that file. It comes from .factory/product.json, which the owner approves, and this script writes it
 // into the manifest: the sites, the permissions, the ID's key and the content security policy.
 //
@@ -16,6 +17,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -23,7 +25,8 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
-const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
+// The long form of the path: Vite takes a Windows short one, C:\Users\RUNNER~1, for another folder.
+const APP = realpathSync.native(join(dirname(fileURLToPath(import.meta.url)), '..'));
 const ROOT = join(APP, '..', '..');
 const SRC = join(APP, 'src');
 const DIST = join(APP, 'dist');
@@ -70,6 +73,9 @@ const { version } = readJson(join(ROOT, 'package.json'));
 if (!access?.key || !access.sites?.length || !Array.isArray(access.permissions)) {
   stop('.factory/product.json has no extension with a key, sites and permissions');
 }
+// The flows start from the worker, and so does the check that a browser can run what was built.
+if (!base.background?.service_worker) stop('manifest.base.json has no background.service_worker');
+if (base.background.type !== 'module') stop('manifest.base.json: background.type must be module');
 const written = ['version', 'key', 'permissions', 'host_permissions', 'content_security_policy'];
 const own = [
   ...written.filter((field) => field in base),
@@ -96,7 +102,7 @@ function source(name, ending) {
 /** @type {import('vite').InlineConfig} */
 const common = {
   configFile: false,
-  envFile: false,
+  envDir: false,
   root: SRC,
   publicDir: false,
   logLevel: 'warn',
@@ -111,10 +117,41 @@ const output = {
   target: 'chrome120',
 };
 
+/**
+ * Starts the worker with the recorder. Imports run in order and before the file's own code, so the first
+ * one sees every error after it.
+ * @param {string} entry @returns {import('vite').Plugin}
+ */
+const recorded = (entry) => ({
+  name: 'factory-recorder',
+  enforce: 'pre',
+  transform: (code, id) =>
+    relative(entry, id) === ''
+      ? { code: `import './factory/recorder.ts'; ${code}`, map: null }
+      : null,
+});
+/** @type {import('vite').Plugin} */
+const recordedPages = {
+  name: 'factory-recorder-pages',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: () => [
+      {
+        tag: 'script',
+        attrs: { type: 'module', src: './factory/recorder.ts' },
+        injectTo: 'head-prepend',
+      },
+    ],
+  },
+};
+
 /** One script, whole, in one file. @param {string} name @param {'iife' | 'es'} format */
-const script = (name, format) =>
-  build({
+const script = async (name, format) => {
+  const built = await build({
     ...common,
+    // For a page Vite does this itself. Many libraries read it, and a browser has no `process`.
+    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    plugins: format === 'es' ? [recorded(source(name, '.ts'))] : [],
     build: {
       ...output,
       lib: {
@@ -123,8 +160,18 @@ const script = (name, format) =>
         name: 'extension',
         fileName: () => name,
       },
+      // A worker can't load another file with import() while it runs.
+      rollupOptions: { output: { codeSplitting: false } },
     },
   });
+  const files = [built].flat().flatMap((b) => (b && 'output' in b ? b.output : []));
+  const others = files.map((f) => f.fileName).filter((file) => file !== name);
+  if (others.length) {
+    stop(
+      `${name} also made ${others.join(', ')}, which nothing would load. Name styles under css in manifest.base.json`,
+    );
+  }
+};
 
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
@@ -143,11 +190,16 @@ for (const name of new Set(scripts.flatMap((s) => s.js ?? []))) {
 for (const name of new Set(scripts.flatMap((s) => s.css ?? []))) {
   cpSync(source(String(name), '.css'), join(DIST, String(name)));
 }
-if (base.background?.service_worker) await script(base.background.service_worker, 'es');
+await script(base.background.service_worker, 'es');
 const pages = readdirSync(SRC).filter((file) => file.endsWith('.html'));
 if (pages.length) {
   const input = pages.map((page) => join(SRC, page));
-  await build({ ...common, base: './', build: { ...output, rollupOptions: { input } } });
+  await build({
+    ...common,
+    plugins: [recordedPages],
+    base: './',
+    build: { ...output, rollupOptions: { input } },
+  });
 }
 const publicDir = join(APP, 'public');
 if (existsSync(publicDir)) cpSync(publicDir, DIST, { recursive: true });
@@ -155,8 +207,10 @@ if (existsSync(publicDir)) cpSync(publicDir, DIST, { recursive: true });
 const { sites, permissions, key } = access;
 const manifest = {
   ...base,
-  // Chrome refuses a longer one.
-  ...(base.description?.length > 132 && { description: `${base.description.slice(0, 131)}…` }),
+  // Chrome refuses a longer one, and half an emoji.
+  ...(base.description?.length > 132 && {
+    description: `${base.description.slice(0, 131).replace(/[\uD800-\uDBFF]$/, '')}…`,
+  }),
   // Nothing is released at 0.0.0, and Chrome refuses a version that is all zeros.
   version: version === '0.0.0' ? '0.0.0.1' : version,
   key,

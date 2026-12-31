@@ -13,6 +13,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "e2e": "pnpm --filter ./apps/extension exec playwright test",
     "build": "node apps/extension/scripts/build.mjs",
     "factory:check": "node scripts/factory-check.mjs"
   },

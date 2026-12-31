@@ -3,7 +3,7 @@ import { productName } from '@{{name}}/shared';
 import { expect, test } from 'vitest';
 import { showBadge } from './badge.ts';
 
-const badges = () => document.querySelectorAll('#extension-title');
+const badges = () => document.querySelectorAll('#{{name}}-title');
 
 test('shows the title once, and takes it away', () => {
   showBadge(document, true);

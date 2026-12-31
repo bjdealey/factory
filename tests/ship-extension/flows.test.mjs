@@ -1,0 +1,239 @@
+// @ts-check
+// Cycle 4, R3: a rendered extension's flows pass, and fail for each thing the extension can do wrong,
+// saying what it was. They need the network, pnpm and Chromium, so they run only with
+// FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `extension` job, on Linux and Windows.
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
+
+const RENDER = fileURLToPath(new URL('../../scripts/render-product.mjs', import.meta.url));
+/** A stopped worker starts again for an event that it listens to. */
+const WAKES = `chrome.runtime.onMessage.addListener(() => {});`;
+const OTHER = 'https://other.example/x';
+
+/**
+ * One way each to break the extension: code added to a file before the build, or a change to the built manifest.
+ * @type {Record<string, { file?: string, code?: string, manifest?: Record<string, unknown>, flow?: string, says?: RegExp }>}
+ */
+const CHANGED = {
+  // The one that isn't broken.
+  'nothing: it only starts again': { file: 'worker.ts', code: WAKES, flow: 'restart' },
+
+  'a content script that asks a host with no sample': {
+    file: 'content.ts',
+    code: `fetch('${OTHER}').catch(() => {});`,
+    says: /nothing answers GET https:\/\/other\.example\/x: add a sample for it/,
+  },
+  'a content script that sends a beacon': {
+    file: 'content.ts',
+    code: `navigator.sendBeacon('${OTHER}', 'x');`,
+    says: /nothing answers POST https:\/\/other\.example\/x/,
+  },
+  'a content script that opens a WebSocket': {
+    file: 'content.ts',
+    code: `new WebSocket('wss://other.example/x').onerror = () => {};`,
+    says: /nothing answers the WebSocket wss:\/\/other\.example\/x/,
+  },
+  'a worker that asks an approved site with no sample': {
+    file: 'worker.ts',
+    code: `fetch('https://www.example.com/api').catch(() => {});`,
+    says: /nothing answers GET https:\/\/www\.example\.com\/api/,
+  },
+  'a worker that asks a host the policy stops': {
+    file: 'worker.ts',
+    code: `fetch('${OTHER}').catch(() => {});`,
+    says: /the worker: the policy stopped https:\/\/other\.example\/x \(connect-src\)/,
+  },
+  'a worker that opens a WebSocket to an approved site': {
+    file: 'worker.ts',
+    code: `new WebSocket('wss://www.example.com/x').onerror = () => {};`,
+    says: /the worker: the policy stopped wss:\/\/www\.example\.com\/x/,
+  },
+  'a settings page that asks a host the policy stops': {
+    file: 'settings.ts',
+    code: `fetch('${OTHER}').catch(() => {});`,
+    flow: 'settings',
+    says: /settings\.html: the policy stopped https:\/\/other\.example\/x \(connect-src\)/,
+  },
+  "an extension that doesn't load": {
+    manifest: { manifest_version: 1 },
+    says: /The extension didn't load: Chromium started no service worker/,
+  },
+  'an error in the content script': {
+    file: 'content.ts',
+    code: `setTimeout(() => { throw new Error('broken in the page'); });`,
+    says: /www\.example\.com\/: uncaught broken in the page/,
+  },
+  'a rejection in the content script': {
+    file: 'content.ts',
+    code: `void Promise.reject(new Error('refused in the page'));`,
+    says: /www\.example\.com\/: uncaught refused in the page/,
+  },
+  'an error in the settings page': {
+    file: 'settings.ts',
+    code: `setTimeout(() => { throw new Error('broken settings'); });`,
+    flow: 'settings',
+    says: /settings\.html: uncaught (Error: )?broken settings/,
+  },
+  'a worker that throws while it starts': {
+    file: 'worker.ts',
+    code: `if (Date.now() > 0) throw new Error('broken at start');`,
+    says: /the worker: uncaught Error: broken at start/,
+  },
+  'a worker that rejects while it starts': {
+    file: 'worker.ts',
+    code: `void Promise.reject(new Error('refused at start'));`,
+    says: /the worker: unhandled rejection: Error: refused at start/,
+  },
+  'a worker that throws later': {
+    file: 'worker.ts',
+    code: `setTimeout(() => { throw new Error('broken later'); }, 200);`,
+    says: /the worker: uncaught Error: broken later/,
+  },
+  'a worker that threw before it was restarted': {
+    file: 'worker.ts',
+    code: `${WAKES}
+void chrome.storage.session.get('ran').then(async ({ ran }) => {
+  await chrome.storage.session.set({ ran: true });
+  if (!ran) setTimeout(() => { throw new Error('broken before the restart'); });
+});`,
+    flow: 'restart',
+    says: /the worker: uncaught Error: broken before the restart/,
+  },
+  'a worker that throws only once it was restarted': {
+    file: 'worker.ts',
+    code: `${WAKES}
+void chrome.storage.session.get('ran').then(async ({ ran }) => {
+  await chrome.storage.session.set({ ran: true });
+  if (ran) setTimeout(() => { throw new Error('broken after the restart'); });
+});`,
+    flow: 'restart',
+    says: /the worker: uncaught Error: broken after the restart/,
+  },
+};
+
+/** Stops the worker as the browser does when it's idle, then wakes it. */
+const RESTART = `import { expect, test } from './factory/extension.ts';
+
+test('works after the worker was stopped', async ({ extension }) => {
+  const { context } = extension;
+  const settings = await extension.open('settings.html');
+  const worker = context.serviceWorkers()[0]!;
+  await worker.evaluate(() => Object.assign(globalThis, { first: true }));
+  await settings.waitForTimeout(500);
+  const cdp = await context.newCDPSession(settings);
+  let running = true;
+  cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+    for (const { runningStatus } of versions) running = runningStatus !== 'stopped';
+  });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.stopAllWorkers');
+  await expect.poll(() => running).toBe(false);
+  await settings.evaluate(() => void chrome.runtime.sendMessage('wake').catch(() => {}));
+  expect(await worker.evaluate(() => 'first' in globalThis)).toBe(false);
+  await settings.waitForTimeout(500);
+});
+`;
+
+describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1' }, () => {
+  let dir = '';
+  /** @type {Map<string, Promise<{ status: number, out: string }>>} */
+  const runs = new Map();
+  const at = (/** @type {string} */ path) => join(dir, ...path.split('/'));
+
+  /** @param {string} command */
+  const run = (command) => {
+    const r = spawnSync(command, {
+      cwd: dir,
+      shell: true,
+      encoding: 'utf8',
+      timeout: 300_000,
+      env: { ...process.env, FACTORY_SHA: '' },
+    });
+    assert.equal(r.status, 0, `${command}\n${r.stdout}\n${r.stderr}`);
+  };
+  /** @param {string} name  a folder in built/ @param {string} flows */
+  const flow = (name, flows) =>
+    new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [
+          at('apps/extension/node_modules/@playwright/test/cli.js'),
+          ...['test', ...flows.split(' '), '--workers', '1', '--output', at(`results/${name}`)],
+        ],
+        {
+          cwd: at('apps/extension'),
+          env: { ...process.env, EXTENSION_DIR: at(`built/${name}`) },
+          timeout: 120_000,
+        },
+        (error, stdout, stderr) =>
+          resolve({
+            status: error ? 1 : 0,
+            out: stripVTControlCharacters(`${stdout}\n${stderr}`),
+          }),
+      );
+    });
+
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'factory-flows-'));
+    const rendered = spawnSync(process.execPath, [RENDER, 'extension', dir], { encoding: 'utf8' });
+    assert.equal(rendered.status, 0, rendered.stderr);
+    run('git init -q -b main');
+    run('pnpm install --no-frozen-lockfile');
+    const deps = process.platform === 'linux' && process.env.CI ? '--with-deps ' : '';
+    run(`pnpm --filter ./apps/extension exec playwright install ${deps}--no-shell chromium`);
+    writeFileSync(at('apps/extension/e2e/restart.spec.ts'), RESTART);
+    mkdirSync(at('built'));
+
+    /** @type {{ name: string, id: string, flows: string }[]} */
+    const queue = [{ name: 'whole', id: 'whole', flows: 'content settings' }];
+    run('pnpm -s build');
+    cpSync(at('apps/extension/dist'), at('built/whole'), { recursive: true });
+    for (const [i, [name, { file, code, manifest, flow: spec }]] of Object.entries(
+      CHANGED,
+    ).entries()) {
+      const id = `broken-${i}`;
+      if (file) {
+        const path = at(`apps/extension/src/${file}`);
+        const was = readFileSync(path, 'utf8');
+        writeFileSync(path, `${was}\n${code}\n`);
+        run('pnpm -s build');
+        writeFileSync(path, was);
+        cpSync(at('apps/extension/dist'), at(`built/${id}`), { recursive: true });
+      } else {
+        cpSync(at('built/whole'), at(`built/${id}`), { recursive: true });
+        const path = at(`built/${id}/manifest.json`);
+        const built = JSON.parse(readFileSync(path, 'utf8'));
+        writeFileSync(path, JSON.stringify({ ...built, ...manifest }));
+      }
+      queue.push({ name, id, flows: spec ?? 'content' });
+    }
+    // Three browsers at a time: each flow has its own, and a busy machine would make them slow.
+    const lanes = [0, 1, 2].map(() => Promise.resolve());
+    queue.forEach(({ name, id, flows }, i) => {
+      const result = lanes[i % 3].then(() => flow(id, flows));
+      lanes[i % 3] = result.then(() => undefined);
+      runs.set(name, result);
+    });
+    await Promise.all(lanes);
+  });
+  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }));
+
+  it('pass as rendered', async () => {
+    const { status, out } = /** @type {any} */ (await runs.get('whole'));
+    assert.equal(status, 0, out);
+    assert.match(out, /2 passed/);
+  });
+
+  for (const [name, { says }] of Object.entries(CHANGED))
+    it(says ? `fail for ${name}` : 'pass when a sound worker starts again', async () => {
+      const { status, out } = /** @type {any} */ (await runs.get(name));
+      assert.equal(status, says ? 1 : 0, out);
+      assert.match(out, says ?? /1 passed/);
+    });
+});
