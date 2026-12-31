@@ -113,6 +113,8 @@ describe('renderDossier', () => {
       factoryFiles([
         '.factory/hooks/guard.mjs',
         '.github/workflows/release.yml',
+        'apps/extension/e2e/factory/extension.ts',
+        'apps/extension/scripts/check-package.mjs',
         '.github/workflows/sentry-issues.yml',
         '.github/workflows/ci.yml',
         'spec/SPEC.md',
@@ -128,6 +130,8 @@ describe('renderDossier', () => {
       [
         '.factory/hooks/guard.mjs',
         '.github/workflows/release.yml',
+        'apps/extension/e2e/factory/extension.ts',
+        'apps/extension/scripts/check-package.mjs',
         '.github/workflows/sentry-issues.yml',
         'spec/SPEC.md',
         'CONSTRAINTS.md',

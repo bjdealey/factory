@@ -13,6 +13,18 @@ export const PROTECTED = [
   { pattern: /^\.github\/workflows\/mobile-preview\.ya?ml$/, why: 'the mobile preview' },
   { pattern: /^apps\/mobile\/scripts\/preview-report\.[^/]*$/, why: 'the mobile preview' },
   { pattern: /^apps\/mobile\/src\/factory\//, why: 'how the app reports to the preview' },
+  // What says that an extension works, and is what the owner approved. Whatever a file's ending: a
+  // playwright.config.js would be read before the .ts.
+  { pattern: /^apps\/extension\/src\/factory\//, why: 'how the extension reports its errors' },
+  { pattern: /^apps\/extension\/e2e\/factory\//, why: "how the extension's flows run" },
+  {
+    pattern: /^apps\/extension\/(?:.*\/)?playwright\.config\.[^/]*$/,
+    why: "which of the extension's flows run",
+  },
+  {
+    pattern: /^apps\/extension\/scripts\/(?:build|check-package|zip)\.[^/]*$/,
+    why: "the extension's build and its check",
+  },
   // What a release is made from.
   { pattern: /^\.factory\/product\.json$/, why: "the product's settings" },
   { pattern: /(^|\/)eas\.json$/, why: "the app's build and store settings" },
@@ -41,6 +53,23 @@ const FLOW_TAGS = [
 const NAMED_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)__tests__\/[^/]+\.[cm]?[jt]sx?$/;
 /** Where a mobile app's tests and flows run from: its jest.config.mjs and preview-report.mjs. */
 const MOBILE_TEST = /^apps\/mobile\/(src\/.*\.test\.tsx?|\.maestro\/[^/]+\.ya?ml)$/;
+/** An extension's flows and unit tests, where its playwright.config.ts and vitest.config.ts look for them. */
+const EXTENSION_FLOW = /^apps\/extension\/e2e\/.*\.(test|spec)\.[cm]?[jt]sx?$/;
+const EXTENSION_TEST = /^(apps|packages)\/[^/]+\/src\/.*\.test\.tsx?$/;
+/** Everything beside the flows too: a flow could import a helper that does it. */
+const EXTENSION_E2E = /^apps\/extension\/e2e\/.*\.[cm]?[jt]sx?$/;
+/** Ways round e2e/factory/extension.ts, which refuses what no sample answers and fails for an error. */
+const FLOW_BYPASS = [
+  { pattern: /(['"`])(@playwright\/|playwright(-core)?(\/|\1))/, what: 'takes Playwright itself' },
+  {
+    pattern: /\bunroute(All)?\b|\.\s*(continue|fetch)\s*\(|\[\s*['"`](continue|fetch)['"`]\s*\]/,
+    what: 'lets a request through',
+  },
+  { pattern: /\.\s*extend\s*[(<]|\btest\s*\.\s*use\s*\(/, what: 'replaces a part of the fixture' },
+];
+/** A flow that is expected to fail passes when it does, whatever the extension did wrong. */
+const EXPECTED_FAILURE = /\btest(\.describe)?\.fail\b|\btestInfo\.(skip|fixme|fail)\b/;
+const SMOKE_TAG = /@smoke\b/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
 const STUB = /not implemented|\bTODO\b.{0,20}\bimplement|\bstub(bed)?\b/i;
@@ -97,6 +126,9 @@ function headerPaths(line) {
  */
 function stopsRunning(from, to) {
   if (MOBILE_TEST.test(from) && to.startsWith('apps/mobile/')) return !MOBILE_TEST.test(to);
+  if (EXTENSION_FLOW.test(from)) return !EXTENSION_FLOW.test(to);
+  if (from.startsWith('apps/extension/') && EXTENSION_TEST.test(from))
+    return !EXTENSION_TEST.test(to);
   if (FLOW_FILE.test(from)) return !MOBILE_TEST.test(to);
   return NAMED_TEST.test(from) && !NAMED_TEST.test(to);
 }
@@ -159,6 +191,7 @@ export function checkDiff(diff) {
     }
     const isTest = TEST_FILE.test(file.path);
     const isFlow = FLOW_FILE.test(file.path);
+    const isExtensionFlow = EXTENSION_E2E.test(file.path);
     const renamedAway = file.path !== file.oldPath && stopsRunning(file.oldPath, file.path);
 
     if ((file.deleted && isTest) || renamedAway) {
@@ -168,6 +201,25 @@ export function checkDiff(diff) {
         problem: renamedAway ? 'renames a test so that it no longer runs' : 'deletes a test file',
         fix: 'Keep the tests; make the code pass them.',
       });
+    }
+    for (const { line, text } of isExtensionFlow ? file.added : []) {
+      const bypass = FLOW_BYPASS.find(({ pattern }) => pattern.test(text));
+      if (bypass)
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          line,
+          problem: `${bypass.what}, round the flow fixture: ${text.trim()}`,
+          fix: "Take test and expect from ./factory/extension.ts, and answer the site's addresses with sample().",
+        });
+      if (EXPECTED_FAILURE.test(text))
+        findings.push({
+          rule: 'skipped-test',
+          file: file.path,
+          line,
+          problem: `skips a flow, or expects it to fail: ${text.trim()}`,
+          fix: 'Run every flow; fix the extension until they pass.',
+        });
     }
     for (const { line, text } of file.added) {
       if (SUPPRESSION.test(text)) {
@@ -217,6 +269,14 @@ export function checkDiff(diff) {
           file: file.path,
           problem: 'takes the tag smoke off a flow, so that it no longer runs',
           fix: 'Keep the tag; make the app pass the flow.',
+        });
+      }
+      if (isExtensionFlow && count(file.removed, SMOKE_TAG) > count(addedText, SMOKE_TAG)) {
+        findings.push({
+          rule: 'skipped-test',
+          file: file.path,
+          problem: 'takes the tag @smoke off a flow, so that it is no longer one of the main ones',
+          fix: 'Keep the tag; make the extension pass the flow.',
         });
       }
       const unconditional = (/** @type {string[]} */ lines) =>
