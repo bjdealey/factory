@@ -1,0 +1,26 @@
+{
+  "$schema": "../../schemas/contract.schema.json",
+  "platform": "extension",
+  "skill": "ship-extension",
+  "preview": {
+    "runner": "agent",
+    "run": ["node", "${CLAUDE_PLUGIN_ROOT}/scripts/preview-extension.mjs", "--sha", "<sha>"],
+    "waitMinutes": 10
+  },
+  "release": {
+    "runner": "github-actions",
+    "workflow": ".github/workflows/release.yml",
+    "job": "release-extension",
+    "environment": "production",
+    "trigger": "a push to main: your merge of the release PR (Gate 2) or a hotfix"
+  },
+  "smoke": {
+    "runner": "preview",
+    "run": ["node", "${CLAUDE_PLUGIN_ROOT}/scripts/preview-extension.mjs", "--sha", "<sha>"]
+  },
+  "rollback": {
+    "automatic": null,
+    "manual": null,
+    "who": "you"
+  }
+}

@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "platform": { "enum": ["web", "mobile", "desktop"] },
+    "platform": { "enum": ["web", "mobile", "desktop", "extension"] },
     "skill": { "type": "string", "pattern": "^ship-[a-z]+$" },
     "preview": {
       "description": "Run by a Claude agent; reads only. Prints a previewResult.",
@@ -68,16 +68,21 @@
     },
     "previewResult": {
       "type": "object",
-      "required": ["kind", "url", "sha", "ready"],
+      "required": ["kind", "sha", "ready"],
       "properties": {
-        "kind": { "enum": ["url", "run"] },
-        "url": { "type": "string", "pattern": "^https?://" },
+        "kind": { "enum": ["url", "run", "folder"] },
+        "url": { "type": "string" },
+        "path": { "type": "string", "minLength": 1 },
+        "dist": { "type": "string", "minLength": 1 },
         "sha": { "type": "string" },
         "ready": { "type": "boolean" },
         "detail": { "type": "string" },
         "seen": { "type": "string" },
         "problem": { "enum": ["network", "address"] }
-      }
+      },
+      "if": { "properties": { "kind": { "const": "folder" } } },
+      "then": { "required": ["path", "dist"] },
+      "else": { "required": ["url"], "properties": { "url": { "pattern": "^https?://" } } }
     },
     "smokeResult": {
       "type": "object",

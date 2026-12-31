@@ -63,15 +63,15 @@ are in `skills/build/references/`.
 
 1. Implement, in its own worktree: `agent-skills:context-engineering`,
    `agent-skills:source-driven-development`, `agent-skills:test-driven-development`,
-   `agent-skills:incremental-implementation`, `agent-skills:frontend-ui-engineering` (web
-   and mobile issues only), then `factory:verification-before-completion`.
+   `agent-skills:incremental-implementation`, `agent-skills:frontend-ui-engineering` (web,
+   mobile and extension issues only), then `factory:verification-before-completion`.
 2. Open the PR with `agent-skills:git-workflow-and-versioning`.
 3. Review, scaled by risk:
    - low: `agent-skills:code-review-and-quality` and `agent-skills:code-simplification`;
    - medium: the low panel plus `agent-skills:security-and-hardening`;
    - high: `agent-skills:code-review-and-quality` with `agent-skills:constraint-driven-development`
      (lead), `agent-skills:security-and-hardening`, `agent-skills:performance-optimization`, and
-     `agent-skills:accessibility-engineering` for web and mobile issues.
+     `agent-skills:accessibility-engineering` for web, mobile and extension issues.
 4. Fix review findings and CI failures with `agent-skills:debugging-and-error-recovery`.
 5. Merge into `develop` once CI is green.
 
@@ -79,7 +79,8 @@ are in `skills/build/references/`.
 
 1. Wait until staging runs `develop`'s HEAD, through the platform's ship contract
    (`factory:ship-web` preview). A mobile product has no staging: wait for GitHub's run of the app built
-   from that commit (`factory:ship-mobile` preview), which takes the place of staging in every check. For a web product check that Sentry is set up and gets a test
+   from that commit (`factory:ship-mobile` preview), which takes the place of staging in every check. An extension has
+   neither: build that commit here and start it in Chromium (`factory:ship-extension` preview), and check that build. For a web product check that Sentry is set up and gets a test
    error from staging (where the product has `staging-sentry.yml`). Then run the checks against it, in parallel: end-to-end tests
    with `factory:webapp-testing`; a live browser sweep
    (`agent-skills:browser-testing-with-devtools` only when the chrome-devtools MCP is configured);
@@ -92,7 +93,7 @@ are in `skills/build/references/`.
    with `agent-skills:shipping-and-launch`, then open the release PR (`factory:release`).
 4. Wait for Gate 2, then watch `release.yml` read-only and record the release (stage `operate`)
    or the rollback (stage `blocked`, with release.yml's issue). A mobile release goes to testers, and one
-   that fails is `blocked` with nothing rolled back.
+   that fails is `blocked` with nothing rolled back. An extension's release is a zip on GitHub, and one that fails publishes nothing.
 
 The checks run in `workflows/verify.js`; what follows each run is decided by
 `scripts/fix-loop.mjs`, and the release PR's body by `scripts/dossier.mjs`. See the verify skill's
@@ -105,6 +106,8 @@ fix the cause with `agent-skills:debugging-and-error-recovery`. Releases and aut
 follow the ship contract (`factory:ship-web`); a rollback issue is triaged like any other bug.
 A mobile product (`factory:ship-mobile`) has no rollback: a hotfix reaches testers as a newer version,
 and only you can stop a bad build, in the store.
+An extension (`factory:ship-extension`) has none either, and reports no errors: Operate works from the issues labelled `bug`,
+and a hotfix is a new version that people install by hand.
 
 ## Skills
 
@@ -121,6 +124,7 @@ yet. `/factory:doctor` reports those as planned rather than missing.
 | `factory:webapp-testing`                        | verify                | required | T11b     |
 | `factory:ship-web`                              | verify, operate       | required | T30      |
 | `factory:ship-mobile`                           | verify, operate       | required | #90      |
+| `factory:ship-extension`                        | verify, operate       | required | #116     |
 | `agent-skills:interview-me`                     | define                | required | -        |
 | `agent-skills:idea-refine`                      | define                | required | -        |
 | `agent-skills:spec-driven-development`          | define                | required | -        |

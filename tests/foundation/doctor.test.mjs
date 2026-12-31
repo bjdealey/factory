@@ -346,7 +346,7 @@ describe('doctor: the command', () => {
     assert.equal(result.code, 0, result.stdout + result.stderr);
     for (const skill of PIPELINE) assert.ok(result.stdout.includes(skill.name), skill.name);
     assert.match(result.stdout, /ok +gh is signed in to github\.com/);
-    assert.match(result.stdout, /Result: ready\. 32 found, 0 missing, 0 planned/);
+    assert.match(result.stdout, /Result: ready\. 33 found, 0 missing, 0 planned/);
   });
 
   test('in a cloud session, a read of GitHub proves access, and no account name is shown', () => {
