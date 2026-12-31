@@ -143,7 +143,9 @@ jobs:
       - name: Render, check, build and run the flows, whole and broken
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
-        run: node --test tests/templates/extension.test.mjs tests/ship-extension/flows.test.mjs
+        run: >-
+          node --test tests/templates/extension.test.mjs tests/ship-extension/flows.test.mjs
+          tests/ship-extension/preview-extension.test.mjs
 
   # A phone whose machine never came counts as cancelled, which a PR shows as neither red nor green.
   mobile:
