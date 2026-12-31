@@ -22,7 +22,7 @@ import { GUARD_DIR } from './hooks.mjs';
 import { pluginVersion } from './plugin.mjs';
 import { pnpmInstall } from './pnpm.mjs';
 import { PRODUCT_FILE, factoryPlaces, platformProblem } from './product.mjs';
-import { TEMPLATES_DIR, planRender } from './templates.mjs';
+import { TEMPLATES_DIR, operateSources, planRender } from './templates.mjs';
 
 export const ADOPT_BRANCH = 'factory/adopt';
 /** In the message of every commit the script makes: how it knows its own branch. */
@@ -314,10 +314,13 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
 
   const wrong = platformProblem(platforms);
   if (wrong) no(wrong, 'choose web, or web and api, or mobile');
-  const sources = ['common', ...(wrong ? [] : platforms), 'operate']
-    // The api is part of web's template.
-    .filter((name) => name !== 'api')
-    .map((name) => join(TEMPLATES_DIR, name));
+  const sources = [
+    ...['common', ...(wrong ? [] : platforms)]
+      // The api is part of web's template.
+      .filter((name) => name !== 'api')
+      .map((name) => join(TEMPLATES_DIR, name)),
+    ...operateSources(wrong ? [] : platforms),
+  ];
   const files = planRender(sources, join(tmpdir(), 'factory-no-such-folder'), values);
   for (const file of filesUnder(GUARD_DIR))
     files.set(`.factory/hooks/${file}`, readFileSync(join(GUARD_DIR, file)));

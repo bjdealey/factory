@@ -11,6 +11,7 @@ import {
   PRODUCT_FILE,
 } from '../plugins/factory/scripts/lib/product.mjs';
 import {
+  operateSources,
   renderTemplates,
   templateValues,
   TEMPLATES_DIR,
@@ -24,10 +25,8 @@ if (!['web', 'mobile', 'extension'].includes(platform) || !folder) {
 const product = { name: 'ci-check', owner: 'o', factoryRepo: 'o/factory' };
 const mobile = mobileSettings('com.example.cicheck', ['ios', 'android']);
 const values = templateValues({ ...product, mobile });
-// An extension's Operate files come with its own release.
-const parts = ['common', platform, ...(platform === 'extension' ? [] : ['operate'])];
 renderTemplates(
-  parts.map((name) => join(TEMPLATES_DIR, name)),
+  [...['common', platform].map((name) => join(TEMPLATES_DIR, name)), ...operateSources([platform])],
   folder,
   values,
 );

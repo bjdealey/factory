@@ -34,8 +34,8 @@ describe("the extension's ship contract", () => {
     const folder = { kind: 'folder', url: '', path: 'a', dist: 'b', sha: 'c', ready: true };
     assert.deepEqual(problems(folder), []);
     for (const key of ['path', 'dist', 'sha', 'ready']) {
-      const { [key]: _, ...rest } = /** @type {any} */ (folder);
-      assert.notDeepEqual(problems(rest), [], key);
+      const less = Object.fromEntries(Object.entries(folder).filter(([name]) => name !== key));
+      assert.notDeepEqual(problems(less), [], key);
     }
     for (const kind of ['url', 'run']) {
       const other = { kind, url: 'https://x.example', sha: 'c', ready: true };

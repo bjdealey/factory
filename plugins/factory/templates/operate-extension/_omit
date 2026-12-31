@@ -1,0 +1,3 @@
+# An extension reports its errors nowhere, so nothing polls for them.
+.github/workflows/sentry-issues.yml
+scripts/sentry-issues.mjs

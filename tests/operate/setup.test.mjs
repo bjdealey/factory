@@ -10,7 +10,12 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { allSteps, checkStep, selectSteps } from '../../plugins/factory/scripts/lib/checklist.mjs';
 import { addOperate, operateStatus } from '../../plugins/factory/scripts/add-operate.mjs';
-import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
+import { extensionSettings, newExtensionKey } from '../../plugins/factory/scripts/lib/product.mjs';
+import {
+  operateSources,
+  planRender,
+  templateValues,
+} from '../../plugins/factory/scripts/lib/templates.mjs';
 
 const TASKS = fileURLToPath(new URL('../../plugins/factory/skills/triage/tasks/', import.meta.url));
 const BIN = fileURLToPath(
@@ -147,6 +152,28 @@ describe('the cloud task docs', () => {
   });
 });
 
+describe('the cloud task docs, for an extension', () => {
+  it('say what it leaves out', () => {
+    const part = (/** @type {string} */ file) =>
+      /For a browser extension[^]*?(?=\n## |$)/.exec(
+        readFileSync(join(TASKS, file), 'utf8'),
+      )?.[0] ?? '';
+    assert.match(
+      part('environment.md'),
+      /the allowed domains, the variables and the network secret/,
+    );
+    assert.match(part('daily.md'), /it has no Sentry/);
+    assert.match(
+      part('issue.md'),
+      /Labels _is one of_ `bug`: it has no Sentry, and no label for it/,
+    );
+    assert.match(
+      readFileSync(join(TASKS, '..', 'SKILL.md'), 'utf8'),
+      /A browser extension \(`apps\/extension\/`\) has no\s+Sentry: skip this step/,
+    );
+  });
+});
+
 describe('the cloud task prompts', () => {
   it('follow TRIAGE.md exactly, as the spec words it, and say which run it is', () => {
     for (const [file, kind] of [
@@ -163,8 +190,8 @@ describe('the cloud task prompts', () => {
 });
 
 describe('add-operate.mjs', () => {
-  /** @param {(dir: string) => void} body */
-  function inProduct(body) {
+  /** @param {(dir: string) => void} body @param {string[]} [platforms] */
+  function inProduct(body, platforms = ['web']) {
     const dir = mkdtempSync(join(tmpdir(), 'factory-add-operate-'));
     try {
       mkdirSync(join(dir, '.factory', 'hooks', 'lib'), { recursive: true });
@@ -172,7 +199,12 @@ describe('add-operate.mjs', () => {
       const values = templateValues({ name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' });
       writeFileSync(
         join(dir, '.factory', 'product.json'),
-        JSON.stringify({ ...values, platforms: ['web'] }),
+        JSON.stringify({
+          ...{ ...values, platforms },
+          ...(platforms.includes('extension') && {
+            extension: extensionSettings(['https://www.example.com/*'], [], newExtensionKey()),
+          }),
+        }),
       );
       writeFileSync(join(dir, '.gitignore'), '.factory/*\n!.factory/hooks/\n!.factory/operate/\n');
       body(dir);
@@ -198,6 +230,34 @@ describe('add-operate.mjs', () => {
       assert.deepEqual(again.added, []);
       assert.equal(again.same.length, 6);
     });
+  });
+
+  it('gives an extension what a new one gets, also with update, and says nothing of a poller', () => {
+    inProduct(
+      (dir) => {
+        // Not even that the guard's file for it is missing.
+        rmSync(join(dir, '.factory', 'hooks'), { recursive: true });
+        const values = templateValues({ name: 'demo', owner: 'acme', factoryRepo: 'acme/factory' });
+        const fresh = planRender(operateSources(['extension']), '/nowhere', values);
+        const added = addOperate(dir);
+        assert.deepEqual(added.added.sort(), [
+          '.claude/agents/hotfixer.md',
+          '.claude/agents/triager.md',
+          '.factory/operate/TRIAGE.md',
+          '.factory/operate/operate-log.mjs',
+        ]);
+        assert.deepEqual(added.warnings, []);
+        const triage = join(dir, '.factory', 'operate', 'TRIAGE.md');
+        writeFileSync(triage, 'an older one');
+        assert.deepEqual(addOperate(dir, { update: true }).updated, ['.factory/operate/TRIAGE.md']);
+        for (const [file, contents] of fresh)
+          assert.equal(readFileSync(join(dir, file), 'utf8'), String(contents), file);
+        assert.deepEqual(operateStatus(dir), { behind: [] });
+        const out = spawnSync(process.execPath, [BIN, '--dir', dir], { encoding: 'utf8' });
+        assert.doesNotMatch(out.stdout, /sentry|poller/i);
+      },
+      ['extension'],
+    );
   });
 
   it('never overwrites, and a dry run writes nothing', () => {

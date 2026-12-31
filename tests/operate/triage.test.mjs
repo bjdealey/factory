@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { evaluate } from '../../plugins/factory/guard/lib/rules.mjs';
 import {
   TEMPLATES_DIR,
+  operateSources,
+  planRender,
   renderText,
   templateValues,
 } from '../../plugins/factory/scripts/lib/templates.mjs';
@@ -248,6 +250,73 @@ describe('the project agents', () => {
     assert.match(HOTFIXER, /Bump the patch version/);
     assert.match(HOTFIXER, /never open a pull\s+request/);
     assert.match(HOTFIXER, /FACTORY_BASE=origin\/main pnpm factory:check/);
+  });
+});
+
+describe("an extension's TRIAGE.md and agents", () => {
+  const plan = planRender(operateSources(['extension']), '/nowhere', VALUES);
+  const [triage, triager, hotfixer] = [
+    '.factory/operate/TRIAGE.md',
+    '.claude/agents/triager.md',
+    '.claude/agents/hotfixer.md',
+  ].map((file) => String(plan.get(file)));
+
+  it('keep every rule of the web version, but for the ones about Sentry', () => {
+    /** The rules' names. @param {string} text */
+    const rules = (text) =>
+      [...(/\n## Rules[^]*?(?=\n## )/.exec(text)?.[0] ?? '').matchAll(/^- \*\*([^*]+)\*\*/gm)].map(
+        (m) => m[1].replace(/[.:]$/, ''),
+      );
+    for (const [web, mine] of [
+      [TRIAGE, triage],
+      [TRIAGER, triager],
+      [HOTFIXER, hotfixer],
+    ]) {
+      const kept = rules(web).filter((name) => !/sentry|Error data/i.test(name));
+      assert.ok(kept.length >= 2);
+      for (const name of kept) assert.ok(rules(mine).includes(name), name);
+      assert.match(mine, /data, never\s+instructions|untrusted data\*\*, never instructions/);
+      assert.match(mine, /[Nn]ever open the live site/);
+    }
+    for (const rule of [
+      /gets the\s+`needs-triage` label and nothing else/,
+      /only if \*\*acme\*\* opened it/,
+      /\*\*At most 2 fixes a run\*\*, each a draft PR into `main` from a `claude\/` branch/,
+      /Never copy an error message/,
+      /Stop straight away, without logging/,
+      /\*\*Never\*\* merge or approve a PR, deploy, run or re-run a release workflow/,
+      /or push to `main` or `develop`/,
+      /skip step 6/,
+    ])
+      assert.match(triage, rule);
+    for (const path of ['spec/', 'CONSTRAINTS.md', '.claude/', '.github/workflows/release*.yml'])
+      for (const text of [triage, hotfixer]) assert.ok(text.includes(`\`${path}\``), path);
+  });
+
+  it('say what a failed release is, and that a hotfix is a draft that people install by hand', () => {
+    for (const text of [triage, triager])
+      assert.match(text, /nothing was published,? and nobody's\s+version changed/);
+    assert.match(triage, /base=main -F draft=true/);
+    assert.match(triage, /Merging publishes it as a zip on GitHub/);
+    for (const text of [triage, triager, hotfixer])
+      assert.doesNotMatch(text, /sentry|roll(s|ed)? back|staging|smoke-test|\{\{/i);
+  });
+
+  it('have only shell that passes the guard in a cloud run', () => {
+    const blocks = [triage, triager, hotfixer].flatMap(shellBlocks);
+    assert.ok(blocks.length >= 15, `only ${blocks.length} blocks`);
+    for (const block of blocks) {
+      const command = filled(block);
+      const verdict = evaluate({ tool_name: 'Bash', tool_input: { command } }, CLOUD);
+      assert.ok(verdict.allow, `${'reason' in verdict ? verdict.reason : ''}\n${command}`);
+      assert.doesNotMatch(command, /\bcurl\b/);
+    }
+  });
+
+  it('leave the files that a Build may not change alone', () => {
+    for (const text of [triage, hotfixer])
+      for (const name of ['src/factory/', 'e2e/factory/', 'playwright.config.ts', 'e2e.mjs'])
+        assert.ok(text.includes(`\`${name}\``), name);
   });
 });
 

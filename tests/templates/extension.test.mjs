@@ -24,6 +24,7 @@ import {
 } from '../../plugins/factory/scripts/lib/product.mjs';
 import {
   TEMPLATES_DIR,
+  operateSources,
   planRender,
   renderTemplates,
   templateValues,
@@ -31,7 +32,10 @@ import {
 
 const PRODUCT = { name: 'page-helper', owner: 'someone', factoryRepo: 'someone/factory' };
 const VALUES = templateValues({ ...PRODUCT, description: 'Marks what matters on a page.' });
-const SOURCES = ['common', 'extension'].map((name) => join(TEMPLATES_DIR, name));
+const SOURCES = [
+  ...['common', 'extension'].map((name) => join(TEMPLATES_DIR, name)),
+  ...operateSources(['extension']),
+];
 const NOWHERE = join(tmpdir(), 'factory-nonexistent-dir');
 const SITES = ['https://www.example.com/*', 'https://*.example.org/shop/*'];
 const KEY = newExtensionKey();
@@ -74,6 +78,15 @@ describe('templates/extension', () => {
     }
     for (const file of ['e2e/README.md', 'playwright.config.ts', 'scripts/db-migrate.mjs', '_omit'])
       assert.ok(!plan.has(file), file);
+  });
+
+  it('has what Operate needs, but for the Sentry workflow and script', () => {
+    for (const file of [
+      ...['.factory/operate/TRIAGE.md', '.factory/operate/operate-log.mjs'],
+      ...['.claude/agents/triager.md', '.claude/agents/hotfixer.md'],
+    ])
+      assert.ok(plan.has(file), file);
+    for (const file of plan.keys()) assert.doesNotMatch(file, /sentry/i);
   });
 
   it('ignores every file the common .gitignore does, and private keys', () => {

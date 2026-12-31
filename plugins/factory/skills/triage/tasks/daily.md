@@ -18,6 +18,9 @@ reads untrusted issue and Sentry text and needs none of them, so take them all o
 
 Until the product's first release it stops straight away, so it can exist from Define on.
 
+For a browser extension the settings are the same. Its issues are all it knows of, since it has no Sentry, so in the prompt you can
+leave out "and Sentry".
+
 ## Prompt
 
 <!-- prompt -->

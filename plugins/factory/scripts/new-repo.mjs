@@ -24,7 +24,13 @@ import {
   newExtensionKey,
   platformProblem,
 } from './lib/product.mjs';
-import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
+import {
+  TEMPLATES_DIR,
+  TemplateError,
+  operateSources,
+  renderTemplates,
+  templateValues,
+} from './lib/templates.mjs';
 
 const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web|web,api|mobile|extension> [--visibility public|private]
                          [--dir <folder>] [--owner <owner>] [--title "<title>"] [--description "<text>"]
@@ -200,7 +206,7 @@ function main(argv) {
     const sources = [
       join(TEMPLATES_DIR, 'common'),
       ...platforms.map((p) => join(TEMPLATES_DIR, p)),
-      join(TEMPLATES_DIR, 'operate'),
+      ...operateSources(platforms),
     ].filter((s) => existsSync(s));
     const files = renderTemplates(sources, dir, product);
     const hooks = installHooks(dir);
