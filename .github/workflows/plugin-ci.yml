@@ -127,7 +127,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Windows takes 5 to 6 minutes, and Linux less.
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -140,11 +141,12 @@ jobs:
         run: |
           pm=$(node -p 'require("./plugins/factory/templates/extension/package.json").packageManager')
           npm install -g "${pm}"
+      # On Linux one file at a time: each installs the browser's system packages, and apt-get refuses a second at once.
       - name: Render, check, build and run the flows, whole and broken
         env:
           FACTORY_TEST_TOOLCHAIN: '1'
         run: >-
-          node --test tests/templates/extension.test.mjs tests/ship-extension/flows.test.mjs
+          node --test ${{ runner.os == 'Linux' && '--test-concurrency=1' || '' }} tests/templates/extension.test.mjs tests/ship-extension/flows.test.mjs
           tests/ship-extension/preview-extension.test.mjs tests/ship-extension/release-extension.test.mjs
 
   # A phone whose machine never came counts as cancelled, which a PR shows as neither red nor green.
