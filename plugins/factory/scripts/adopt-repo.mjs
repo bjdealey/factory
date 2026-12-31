@@ -7,6 +7,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   ADOPT_BRANCH,
+  branchKey,
   commitAdoption,
   gitIn,
   ignoreIntent,
@@ -17,12 +18,20 @@ import { finishAdoption } from './lib/adopt-finish.mjs';
 import { openAdoption } from './lib/adopt-pr.mjs';
 import { GitHubUnavailableError } from './lib/gh.mjs';
 import { factoryRepo, pluginVersion } from './lib/plugin.mjs';
-import { ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
+import {
+  ProductError,
+  extensionSettings,
+  mobileSettings,
+  newExtensionKey,
+  platformProblem,
+} from './lib/product.mjs';
 import { TemplateError, templateValues } from './lib/templates.mjs';
 
-const USAGE = `usage: node adopt-repo.mjs --platforms <web|web,api|mobile> --title "<title>" --description "<text>"
+const USAGE = `usage: node adopt-repo.mjs --platforms <web|web,api|mobile|extension> --title "<title>" --description "<text>"
                            --intent <file> [--check]
                            mobile also needs: --app-id <com.example.name> --stores <ios,android>
+                           extension also needs: --sites <https://www.example.com/*,…>, and takes
+                           --permissions <alarms,notifications>. Its repo may have only a README and a licence
        node adopt-repo.mjs --finish
 Run it in the repo to convert.
   --check  only say what stands in the way, or what would change
@@ -58,6 +67,7 @@ function main(argv) {
         ...{ platforms: { type: 'string' }, title: { type: 'string' } },
         ...{ description: { type: 'string' }, intent: { type: 'string' } },
         ...{ 'app-id': { type: 'string' }, stores: { type: 'string' }, check: { type: 'boolean' } },
+        ...{ sites: { type: 'string' }, permissions: { type: 'string' } },
         finish: { type: 'boolean' },
       },
     }));
@@ -71,6 +81,9 @@ function main(argv) {
   const isMobile = platforms.includes('mobile');
   if (!isMobile && (values['app-id'] !== undefined || values.stores !== undefined))
     return usage('--app-id and --stores are only for mobile');
+  const isExtension = platforms.includes('extension');
+  if (!isExtension && (values.sites !== undefined || values.permissions !== undefined))
+    return usage('--sites and --permissions are only for an extension');
 
   const env = process.env;
   let intent;
@@ -84,9 +97,14 @@ function main(argv) {
   let branch;
   try {
     const mobile = isMobile ? mobileSettings(values['app-id'], list(values.stores)) : undefined;
+    const extension = isExtension
+      ? extensionSettings(list(values.sites), list(values.permissions), newExtensionKey())
+      : undefined;
     const { repo, problems } = lookAt(process.cwd(), {
       ...{ intent: fromRoot(values.intent), env },
     });
+    // The extension's ID comes from its key, so a second run keeps the first one's.
+    if (extension && repo) extension.key = branchKey(repo, env) ?? extension.key;
     const [owner, name] = (repo?.name ?? 'owner/product').split('/');
     const product = templateValues({
       ...{ name: productName(name), title: values.title, description: values.description },
@@ -101,7 +119,7 @@ function main(argv) {
         ...{ platforms, values: product, intent },
         settings: {
           ...{ name: product.name, title, owner, repo: product.repo, description },
-          ...{ factoryRepo: product.factoryRepo, platforms, mobile },
+          ...{ factoryRepo: product.factoryRepo, platforms, mobile, extension },
           factoryVersion: pluginVersion(),
           createdAt: env.FACTORY_NOW ?? new Date().toISOString(),
         },
@@ -110,7 +128,8 @@ function main(argv) {
     // With no code to plan for, the platforms are still wrong.
     else {
       const problem = platformProblem(platforms);
-      if (problem) problems.push({ problem, fix: 'choose web, or web and api, or mobile' });
+      if (problem)
+        problems.push({ problem, fix: 'choose web, or web and api, or mobile, or extension' });
     }
     if (!adoption || problems.length) {
       print({ ok: false, problems });

@@ -91,6 +91,11 @@ export function snapshot(dir) {
 
 const MOBILE = ['--platforms', 'mobile', '--app-id', 'com.acme.player', '--stores', 'ios,android'];
 
+export const EXTENSION = [
+  ...['--platforms', 'extension', '--sites', 'https://www.example.com/*,https://*.example.org/*'],
+  ...['--permissions', 'alarms'],
+];
+
 /**
  * Runs the script in a repo.
  * @param {{ dir: string, intent: string }} repo

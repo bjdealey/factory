@@ -254,7 +254,7 @@ don't change. The release PR's evidence line is ``- Preview: <run> (sha <7>)`` i
 `platformProblem` answers `extension with <others>: an extension is a product of its own, so make two`.
 
 `new-repo.mjs` takes `--sites <pattern,…>` (required) and `--permissions <name,…>` (besides `storage`), only with `extension`.
-`adopt-repo.mjs` takes the same, and exits 1 with a problem when the repo has any file other than a README, a licence, `.gitignore` and
+`adopt-repo.mjs` takes the same, keeps the key of a `factory/adopt` that it made before, and exits 1 with a problem when the repo has any file other than a README, a licence, `.gitignore` and
 `.gitattributes`.
 
 ## `scripts/extension-access.mjs`

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cloud, recorded } from '../fixtures/gh-rest/cloud.mjs';
-import { adopt, git, removeAll, repoWith, write } from './harness.mjs';
+import { EXTENSION, adopt, git, removeAll, repoWith, write } from './harness.mjs';
 
 after(removeAll);
 
@@ -25,11 +25,11 @@ const BRANCH = 'factory/adopt';
 /**
  * An adopted repo whose PR the owner merged on GitHub, in one of its three ways.
  * @param {'merge' | 'squash' | 'rebase'} how
- * @param {{ onBranch?: (dir: string) => void }} [options]  the owner's own commit on the PR's branch
+ * @param {{ onBranch?: (dir: string) => void, extension?: boolean }} [options]  the owner's own commit on the PR's branch
  */
-function merged(how, { onBranch } = {}) {
-  const repo = repoWith();
-  assert.equal(adopt(repo).status, 0);
+function merged(how, { onBranch, extension } = {}) {
+  const repo = extension ? repoWith({ 'README.md': '# Mine\n' }) : repoWith();
+  assert.equal(adopt(repo, [], extension ? { platform: EXTENSION } : {}).status, 0);
   const owner = `${repo.dir}-owner`;
   git(repo.dir, 'clone', '-q', repo.origin, owner);
   git(owner, 'config', 'user.name', 'Owner');
@@ -103,6 +103,17 @@ function refused(out, repo, says) {
 }
 
 describe('adopt-repo --finish', () => {
+  it('makes develop, the labels and the ledger for an extension', () => {
+    const { merge, ...repo } = merged('merge', { extension: true });
+    const dir = session(repo);
+    const { status, json } = finish(dir, merge);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(git(repo.origin, 'rev-parse', 'develop'), merge);
+    assert.ok(json.labels.includes('area:extension'));
+    const ledger = JSON.parse(readFileSync(join(dir, '.factory', 'ledger.json'), 'utf8'));
+    assert.deepEqual(ledger.platforms, ['extension']);
+  });
+
   for (const how of /** @type {const} */ (['merge', 'squash', 'rebase']))
     it(`makes develop, the labels and the ledger after a ${how}, in a full and a shallow clone`, () => {
       const extra = (/** @type {string} */ dir) => write(dir, { 'apps/mine.md': 'x\n' });
