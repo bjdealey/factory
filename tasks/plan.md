@@ -42,53 +42,53 @@ an issue that has to be split.
 
 ### Phase 1: The extension runs (R1.1 to R1.3, R2.2 to R2.4, R3.1 to R3.4)
 
-1. `extension-app` (high)
-2. `extension-flows` (high), after 1
-3. `check-package` (high), after 1
+1. #104 (high)
+2. #105 (high), after 1
+3. #106 (high), after 1
 
 **Checkpoint 1, done by the main session itself:** step M1 below, after issue 2. Don't start issue 3 until it passes.
 
 ### Phase 2: What the owner approves, and what proves it (R1.4, R2.1, R2.5, R3.5, R3.8)
 
-4. `extension-settings` (high), after 1
-5. `extension-evidence` (high), after 2, 3 and 4
-6. `preview-extension` (high), after 2, 3 and 4
+4. #107 (high), after 1
+5. #108 (high), after 2, 3 and 4
+6. #109 (high), after 2, 3 and 4
 
 **Checkpoint 2:** success criteria 2 and 3 hold in tests. Every existing case of the constraint check keeps its result.
 
 ### Phase 3: Release on GitHub (R4)
 
-7. `extension-release` (high), after 2, 3 and 4
-8. `extension-release-failure` (high), after 7
+7. #110 (high), after 2, 3 and 4
+8. #111 (high), after 7
 
 **Checkpoint 3:** success criteria 4 and 5 hold in tests. The main session reads the rendered `release.yml` once more
 against R4.1 and R4.3: nothing is public before the unpacked zip has passed.
 
 ### Phase 4: Build and Verify (R1.5, R3.6, R3.7, R3.9)
 
-9. `extension-issues` (medium), after 4
-10. `extension-review` (medium), after 5 and 9
-11. `extension-verify-checks` (medium), after 6 and 9
-12. `extension-verify-plan` (high), after 11
+9. #112 (medium), after 4
+10. #113 (medium), after 5 and 9
+11. #114 (medium), after 6 and 9
+12. #115 (high), after 11
 
 **Checkpoint 4:** success criterion 6 holds, and Verify's existing tests for web and mobile pass unchanged.
 
 ### Phase 5: The rest of the pipeline (R2.5, R4.4, R4.7, R5)
 
-13. `ship-extension` (medium), after 6 and 8
-14. `extension-operate` (medium), after 4 and 8
-15. `extension-checklist` (medium), after 14
-16. `extension-access` (high), after 4
-17. `release-pr-extension` (medium), after 12, 13 and 16
-18. `extension-adopt` (high), after 4 and 14
-19. `extension-define` (medium), after 9, 15, 16 and 18
+13. #116 (medium), after 6 and 8
+14. #117 (medium), after 4 and 8
+15. #118 (medium), after 14
+16. #119 (high), after 4
+17. #120 (medium), after 12, 13 and 16
+18. #121 (high), after 4 and 14
+19. #122 (medium), after 9, 15, 16 and 18
 
 **Checkpoint 5:** the skill evals pass. The main session follows `/factory:start` for an extension on paper, once on a
 computer and once in a cloud session, and finds no step that asks for a server, an account or a store.
 
 ### Phase 6: Ship (R6)
 
-20. `release-0-13-0` (medium), after 10, 17 and 19
+20. #123 (medium), after 10, 17 and 19
 
 **Checkpoint, before Gate 2:** every success criterion holds, CI and the evals pass on the PR, and the PR
 says what the spec lists as not proved before release.
