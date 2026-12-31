@@ -27,8 +27,8 @@ export const PROTECTED = [
     why: "what the imports of the extension's flows mean",
   },
   {
-    pattern: /^apps\/extension\/scripts\/(?:build|check-package|zip)\.[^/]*$/,
-    why: "the extension's build and its check",
+    pattern: /^apps\/extension\/scripts\/(?:build|check-package|e2e|zip)\.[^/]*$/,
+    why: "the extension's build, its check and its flows",
   },
   // What a release is made from.
   { pattern: /^\.factory\/product\.json$/, why: "the product's settings" },

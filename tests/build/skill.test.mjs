@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseCommand } from '../../plugins/factory/scripts/gh.mjs';
+import { PROTECTED } from '../../plugins/factory/scripts/lib/constraint-check.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const read = (/** @type {string} */ path) =>
@@ -32,14 +33,49 @@ describe('Build agents', () => {
 
   it('treat mobile screens as they do web ones', () => {
     const implementer = read('agents/implementer.md');
-    assert.match(implementer, /frontend-ui-engineering` \(only for `area:web` and `area:mobile`/);
     assert.match(
       implementer,
-      /`apps\/mobile\/`, has no staging address: don't look for one\. Otherwise/,
+      /frontend-ui-engineering` \(only for `area:web`, `area:mobile` and `area:extension`/,
+    );
+    assert.match(
+      implementer,
+      /`apps\/mobile\/`, has no staging address: don't look for one\. Neither has an extension, .*Otherwise/,
     );
     assert.match(implementer, /each new key screen a `testID` and a flow/);
     const panel = read('skills/build/references/review-panel.md');
-    assert.match(panel, /accessibility-engineering` for `area:web` and `area:mobile` issues/);
+    assert.match(
+      panel,
+      /accessibility-engineering` for `area:web`, `area:mobile` and `area:extension` issues/,
+    );
+  });
+
+  it('keep an extension to its sample pages and its service worker', () => {
+    const implementer = read('agents/implementer.md');
+    const part = implementer.split('## A browser extension')[1]?.split('\n## ')[0] ?? '';
+    assert.match(part, /each new key screen a flow .* and a sample page/);
+    assert.match(part, /All contact with a site goes through the service worker/);
+    assert.match(part, /never a copy of the\s+site's page/);
+    const never = implementer.split('## Never')[1] ?? '';
+    // What it says is what the constraint check refuses.
+    for (const [said, path] of [
+      ['`apps/extension/src/factory/`', 'src/factory/recorder.ts'],
+      ['`apps/extension/e2e/factory/`', 'e2e/factory/extension.ts'],
+      ['`apps/extension/playwright.config.ts`', 'playwright.config.ts'],
+      ['`tsconfig*.json` in `apps/extension/`', 'tsconfig.json'],
+      ['`build.mjs`', 'scripts/build.mjs'],
+      ['`check-package.mjs`', 'scripts/check-package.mjs'],
+      ['`e2e.mjs`', 'scripts/e2e.mjs'],
+      ['`zip.mjs`', 'scripts/zip.mjs'],
+    ]) {
+      assert.ok(never.includes(said), said);
+      assert.ok(
+        PROTECTED.some(({ pattern }) => pattern.test(`apps/extension/${path}`)),
+        path,
+      );
+    }
+    const panel = read('skills/build/references/review-panel.md');
+    for (const text of [/network call in a content script/, /an element that/, /a link or a form/])
+      assert.match(panel, text);
   });
 
   it('give the reviewer no way to change files', () => {
@@ -234,7 +270,7 @@ describe('/factory:build', () => {
     const rules = new Set(
       [...read('scripts/lib/constraint-check.mjs').matchAll(/rule: '([\w-]+)'/g)].map((m) => m[1]),
     );
-    assert.equal(rules.size, 7);
+    assert.equal(rules.size, 8);
     for (const rule of rules) assert.ok(panel.includes(`| \`${rule}\` |`), rule);
   });
 });

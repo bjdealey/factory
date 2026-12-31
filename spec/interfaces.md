@@ -274,6 +274,7 @@ printed them, 1 the settings of either can't be read, and then it prints no list
 | `apps/extension/manifest.base.json` | name, description, icons and which file does what. No sites, permissions, version, key or policy: the build refuses one that has them |
 | `apps/extension/scripts/build.mjs` | writes `dist/`; protected |
 | `apps/extension/scripts/check-package.mjs` | protected |
+| `apps/extension/scripts/e2e.mjs` | protected; runs the flows, or those named after `--`, which Playwright itself ignores. One that names no flow fails |
 | `apps/extension/scripts/zip.mjs` | protected; the same input gives the same bytes |
 | `apps/extension/playwright.config.ts` | which flows run, and how; protected |
 | `apps/extension/e2e/factory/extension.ts` | the Playwright fixture that loads the extension; protected |

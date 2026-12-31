@@ -328,6 +328,7 @@ describe('constraint check', () => {
         'apps/extension/scripts/build.mjs',
         'apps/extension/scripts/check-package.mjs',
         'apps/extension/scripts/zip.mjs',
+        'apps/extension/scripts/e2e.mjs',
         '.factory/product.json',
         '.github/workflows/release.yml',
       ]) {

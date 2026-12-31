@@ -175,7 +175,7 @@ function planWaves(issues, { done = [], blocked = [] } = {}) {
  * @param {{ risk: string, areas: string[], pr?: number }} issue
  */
 function leastCalls({ risk, areas, pr }) {
-  const hasScreens = areas.includes('web') || areas.includes('mobile');
+  const hasScreens = ['web', 'mobile', 'extension'].some((area) => areas.includes(area));
   const reviewers = risk === 'low' ? 1 : risk === 'medium' ? 2 : hasScreens ? 4 : 3;
   return (pr ? 0 : 1) + reviewers + 2;
 }
@@ -268,7 +268,7 @@ const ACCESSIBILITY = {
 function panelFor(issue) {
   if (issue.risk === 'low') return [QUALITY];
   if (issue.risk === 'medium') return [QUALITY, SECURITY];
-  const hasScreens = issue.areas.includes('web') || issue.areas.includes('mobile');
+  const hasScreens = ['web', 'mobile', 'extension'].some((area) => issue.areas.includes(area));
   return [LEAD, SECURITY, PERFORMANCE, ...(hasScreens ? [ACCESSIBILITY] : [])];
 }
 

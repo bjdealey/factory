@@ -293,6 +293,20 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
     assert.match(out, /2 passed/);
   });
 
+  it('run by name through pnpm e2e, which fails for one that is not there', () => {
+    const list = (/** @type {string} */ name) => {
+      const command = `pnpm e2e -- ${name} --list`;
+      const r = spawnSync(command, { cwd: dir, shell: true, encoding: 'utf8', timeout: 60_000 });
+      return { status: r.status, out: stripVTControlCharacters(`${r.stdout}\n${r.stderr}`) };
+    };
+    const one = list('settings');
+    assert.equal(one.status, 0, one.out);
+    assert.match(one.out, /Total: 1 test in 1 file/);
+    const none = list('no-such-flow');
+    assert.notEqual(none.status, 0, none.out);
+    assert.match(none.out, /No tests found/);
+  });
+
   for (const [name, { says }] of Object.entries(CHANGED))
     it(says ? `fail for ${name}` : `pass for ${name}`, async () => {
       const { status, out } = /** @type {any} */ (await runs.get(name));

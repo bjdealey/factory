@@ -8,7 +8,7 @@ in parallel; each is the `factory:reviewer` agent with its model set per call.
 | --- | --- |
 | low | Sonnet: `agent-skills:code-review-and-quality`, `agent-skills:code-simplification` |
 | medium | the low reviewer, plus Sonnet: `agent-skills:security-and-hardening` |
-| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web` and `area:mobile` issues |
+| high | **Opus lead**: `agent-skills:code-review-and-quality`, `agent-skills:constraint-driven-development`; Sonnet: `agent-skills:security-and-hardening`; Sonnet: `agent-skills:performance-optimization`; plus Sonnet: `agent-skills:accessibility-engineering` for `area:web`, `area:mobile` and `area:extension` issues |
 
 An issue without a valid risk label is reviewed as high.
 
@@ -25,7 +25,19 @@ it again just before merging. Each finding is **blocking**:
 | `deleted-test` | a deleted test file, one moved to where it no longer runs, or one losing more tests than it gains |
 | `stub` | "not implemented", a TODO to implement, or a stub left in source |
 | `lowered-threshold` | a coverage or other threshold lowered or removed, or a warning limit raised |
-| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.*`, `apps/mobile/src/factory/`, `.factory/product.json`, `eas.json`, `spec/` or `CONSTRAINTS.md` |
+| `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.*`, `apps/mobile/src/factory/`, in `apps/extension/` the folders `src/factory/` and `e2e/factory/`, `playwright.config.*`, `tsconfig*.json` and the scripts `build`, `check-package`, `e2e` and `zip`, `.factory/product.json`, `eas.json`, `spec/` or `CONSTRAINTS.md` |
+| `flow-bypass` | an extension's flow, or a file beside it, that goes round `e2e/factory/extension.ts`: it imports Playwright itself, lets a request through, answers one itself or replaces a part of the fixture |
+
+## An extension's network
+
+The package check and the flows find an ordinary request in an extension's content script. They can't find one written to be
+hidden, or one that only happens on a path that no flow takes. So for a PR that changes `apps/extension/src/`, every reviewer also
+looks for these. Each is **blocking**:
+
+- a network call in a content script under another name, such as one built from strings or reached through `window[...]`;
+- an element that a content script adds to the page and that loads something from an address, such as an image, a frame, a style or a script;
+- a link or a form that it adds, or changes, and that carries what the extension knows to another address;
+- a request from the service worker or a page with more in it than the feature needs.
 
 ## Weighing findings
 

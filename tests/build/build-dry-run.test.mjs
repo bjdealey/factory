@@ -209,7 +209,7 @@ describe('build.js, a run', () => {
     ]);
   });
 
-  it('sizes the review panel by risk, with an Opus lead and accessibility for high-risk web and mobile issues', async () => {
+  it('sizes the review panel by risk, with an Opus lead and accessibility for high-risk issues with screens', async () => {
     const { calls } = await run({
       issues: [
         issue(1, { risk: 'low' }),
@@ -218,6 +218,8 @@ describe('build.js, a run', () => {
         issue(4, { risk: 'high', areas: ['api'] }),
         issue(5, { risk: 'high', areas: ['mobile', 'shared'] }),
         issue(6, { risk: 'medium', areas: ['mobile'] }),
+        issue(7, { risk: 'high', areas: ['extension'] }),
+        issue(8, { risk: 'low', areas: ['extension'] }),
       ],
     });
     /** @param {number} n */
@@ -232,6 +234,8 @@ describe('build.js, a run', () => {
     assert.deepEqual(lenses(4), ['lead', 'performance', 'security']);
     assert.deepEqual(lenses(5), lenses(3));
     assert.deepEqual(lenses(6), lenses(2));
+    assert.deepEqual(lenses(7), lenses(3));
+    assert.deepEqual(lenses(8), lenses(1));
     assert.equal(calls.find((c) => c.lens === 'lead')?.opts.model, 'opus');
     assert.match(
       calls.find((c) => c.lens === 'lead')?.prompt ?? '',
@@ -744,7 +748,13 @@ describe('build.js, limits', () => {
 
   it('builds an issue with the least build-plan.mjs asks for it, and starts none with less', async () => {
     for (const risk of ['low', 'medium', 'high']) {
-      for (const areas of [['web'], ['api'], ['mobile'], ['web', 'mobile']]) {
+      for (const areas of [
+        ['web'],
+        ['api'],
+        ['mobile'],
+        ['web', 'mobile'],
+        ['extension', 'shared'],
+      ]) {
         const one = issue(1, { risk, areas });
         const least = leastCalls({ risk, areas });
         const { result, calls } = await run({ issues: [one], maxAgentCalls: least });

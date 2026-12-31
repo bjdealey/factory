@@ -1,7 +1,8 @@
 # Flows
 
 Each `*.spec.ts` here is a flow: it loads the built extension into Chromium, opens a page at one of the site's real addresses and
-checks what the extension does. Run them with `pnpm build && pnpm e2e`; `pnpm e2e --grep @smoke` runs the main ones. The first time, get the
+checks what the extension does. Run them with `pnpm build && pnpm e2e`; `pnpm e2e -- settings` runs one, by its file's name, and
+`pnpm e2e --grep @smoke` the main ones. The first time, get the
 browser: `pnpm --filter ./apps/extension exec playwright install chromium`.
 
 Nothing reaches the live site. `sample(address, page)` answers one address, with its query, from `pages/`. Any other request is refused and
