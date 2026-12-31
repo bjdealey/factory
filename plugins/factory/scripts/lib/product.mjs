@@ -249,6 +249,18 @@ export function extensionSettings(sites, permissions, key) {
   return { key, sites: [...sites], permissions: inOrder };
 }
 
+/**
+ * What an extension may reach that it couldn't before. A site is compared as it's written: a wider one is new, and so
+ * is one that was made narrower.
+ * @param {{ sites: string[], permissions: string[] } | null} before  null when nothing was released
+ * @param {{ sites: string[], permissions: string[] }} now
+ */
+export function addedAccess(before, now) {
+  const added = (/** @type {'sites' | 'permissions'} */ kind) =>
+    now[kind].filter((one) => !before?.[kind].includes(one));
+  return { sites: added('sites'), permissions: added('permissions') };
+}
+
 /** The public half of a new key. The other half is never written, or returned: nothing needs it. */
 export function newExtensionKey() {
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });

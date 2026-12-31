@@ -261,7 +261,7 @@ don't change. The release PR's evidence line is ``- Preview: <run> (sha <7>)`` i
 
 `node extension-access.mjs`, in the product repo, prints the lines that start an extension's spec PR: every site and permission in the checkout's
 settings, with those added since the newest release tag marked as new. Before the first release, all are new. A site made wider counts as new. Exit 0
-printed them, 1 the settings of either can't be read, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
+printed them, 1 the settings of either can't be read, aren't committed, or differ in the key, or the tag isn't on `main`, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
 
 ## The extension's files
 

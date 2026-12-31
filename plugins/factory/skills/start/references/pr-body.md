@@ -4,8 +4,25 @@
   `Spec: <feature>` for a feature.
 - **Files:** `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`,
   `docs/adr/*.md`, a feature's `spec/features/<slug>.md`, `tasks/plan.md` and `spec/cycles/<slug>/` (`doubt.json`, `plan.json`,
-  `approval.json`). For a mobile product also `.factory/product.json`, with Expo's and Apple's IDs. Nothing else: the release workflow ignores these paths,
+  `approval.json`). For a mobile product also `.factory/product.json`, with Expo's and Apple's IDs, and for an extension with a feature's new sites
+  and permissions. Nothing else: the release workflow ignores these paths,
   so merging it deploys nothing.
+
+## An extension: what it can reach comes first
+
+For a product with the platform `extension`, the first spec PR and every later one, the body starts with what this prints, above
+"Merging this PR is Gate 1". Run it in the product repo, once `.factory/product.json` is committed:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/extension-access.mjs"
+```
+
+- Put its lines in unchanged, all of them. Never write or mend that list by hand: it's what the owner approves.
+- On exit 1 it printed no list. Put right what it says and run it again. Until it prints one, the PR stays a draft, or isn't opened.
+- **When a comment changes the sites or the permissions**, change them in `.factory/product.json`, commit, run it again and put the new lines in the
+  body, before the wait starts again.
+
+A web or mobile product's body has no such part.
 
 ## Body
 

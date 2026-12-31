@@ -91,6 +91,17 @@ will be marked ready for review."
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
 ```
 
+### An extension that needs another site or permission
+
+Only for a product with the platform `extension`. What it can reach changes here, in Define, or not at all: Build can't change it. If the feature
+needs another site or permission, the restated feature in step 1 names it, so that the user's yes covers it, and says what a `*.` in a
+site takes in. A path limits only where the script runs: the service worker can read the whole host, as the signed-in user. Ask for the least that works, and
+drop what's no longer needed.
+
+On `<branch>`, change only `extension.sites` and `extension.permissions` in `.factory/product.json`. Never change `extension.key`: with another key it's another
+extension, and what people saved is gone. Commit it, then run the command in [pr-body.md](pr-body.md), under "An extension": it refuses what
+`new-repo.mjs` refuses, and a changed key. If it refuses a site or a permission, don't look for a way round: tell the user, and leave that out of the feature.
+
 ## Steps 4 to 10
 
 Do steps 4 to 7 only for the files the table says the feature changes, and change only what the feature
