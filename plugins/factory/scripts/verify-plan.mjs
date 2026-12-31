@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
+import { untried } from './lib/dossier.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
@@ -211,13 +212,6 @@ function previewFix(app) {
     return `Check that .github/workflows/mobile-preview.yml is on develop, and merge a PR into develop, which starts it. Then ${again}.`;
   return `Look at the run (${app.url}). If the app is at fault, fix it in a PR into develop, which starts a new run. If GitHub's machine was, re-run the failed jobs there. Then ${again}.`;
 }
-
-/**
- * Always in an extension's release PR: no check opens the site itself, so its owner has to.
- * @param {string} ciUrl
- */
-const untried = (ciUrl) =>
-  `The live site wasn't tested: the flows run on sample pages. Before merging, try this build on it: download the artifact "extension" at the bottom of ${ciUrl} (GitHub keeps it for 14 days), unzip it and load the folder, in a browser profile made for this. It has the same ID as the installed version and would share its settings. Try it in Edge too.`;
 
 /**
  * What preview-extension.mjs said about a commit. Whatever isn't clearly ready isn't.

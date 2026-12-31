@@ -29,12 +29,24 @@ There is no staging, no production and no way back to an earlier build, so four 
 - in a repo that existed before the factory, "What ships" lists every file of the user's that the release changes, since
   merging also publishes those to whatever site `main` serves.
 
+## For a browser extension
+
+There is no staging, no production and nothing to roll back, so five parts differ:
+
+- the Gate 2 line says that merging publishes the version as a zip on GitHub, and that browsers don't update by themselves;
+- the short list at the top says that no check opened the live site, how the user can try this build on it before merging, and that everyone installs
+  it by hand;
+- the evidence is `- Preview: built from \`develop\` and run in Chromium (sha <7>)`;
+- "Risks and how they're handled" lists the sites and permissions that the previous release didn't have, or says that there are none. If
+  the settings of either can't be read, there is no dossier;
+- "If it goes wrong" says how to install the version before by hand.
+
 ## The format check
 
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dossier.mjs" --check <file>` passes when:
 
 - the first line is `**Merging this PR is Gate 2.** It deploys v<x.y.z> to production.`
-  or, for a mobile product, `… It sends v<x.y.z> to testers on <stores>.`;
+  or, for a mobile product, `… It sends v<x.y.z> to testers on <stores>.`, or, for an extension, `… It publishes v<x.y.z> as a zip on GitHub.`;
 - every section heading appears exactly once, in the order above;
 - it contains no token, key, Sentry DSN or email address (other than a GitHub noreply one). The
   repo is public.

@@ -53,23 +53,23 @@ function byVersion(a, b) {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 
+/** The newest release's tag. @param {string} cwd */
+function newestTag(cwd) {
+  const what = "the releases can't be read";
+  const listed = mustGit(cwd, what, 'ls-remote', '--tags', '--refs', 'origin');
+  const tags = listed.split('\n').map((line) => line.split('refs/tags/')[1]?.trim() ?? '');
+  return tags.filter(version).sort(byVersion).at(-1);
+}
+
 /**
  * The last release's settings, read from GitHub's tags and not from those in this clone, which can be behind.
  * `access` is null when nothing was released, or when what was released wasn't an extension.
  * @param {string} cwd
+ * @param {string} [known]  the last release's tag, when GitHub has said which it is
  * @returns {{ tag: string | null, access: Access | null, key?: unknown }}
  */
-export function releasedAccess(cwd) {
-  const listed = mustGit(
-    cwd,
-    "the releases can't be read",
-    'ls-remote',
-    '--tags',
-    '--refs',
-    'origin',
-  );
-  const tags = listed.split('\n').map((line) => line.split('refs/tags/')[1]?.trim() ?? '');
-  const tag = tags.filter(version).sort(byVersion).at(-1);
+export function releasedAccess(cwd, known) {
+  const tag = known ?? newestTag(cwd);
   if (!tag) return { tag: null, access: null };
 
   const cant = `${tag}'s settings can't be read`;
@@ -154,14 +154,19 @@ export function accessLines(now, { tag, access }) {
   ];
 }
 
-/** @param {string} cwd */
-export function specAccess(cwd) {
-  const now = committedAccess(cwd);
-  const released = releasedAccess(cwd);
+/** Refuses a key that isn't the released one's. @param {{ key: string }} now @param {ReturnType<typeof releasedAccess>} released */
+export function sameKey(now, released) {
   if (released.access && released.key !== now.key)
     throw new AccessError(
       `the key in ${PRODUCT_FILE} isn't ${released.tag}'s: with another key the browser takes it for another extension, and what people saved is gone. Put the old one back`,
     );
+}
+
+/** @param {string} cwd */
+export function specAccess(cwd) {
+  const now = committedAccess(cwd);
+  const released = releasedAccess(cwd);
+  sameKey(now, released);
   return accessLines(now, released);
 }
 

@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { releasedAccess, sameKey } from './extension-access.mjs';
 import { ESTIMATES } from './budget.mjs';
 import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import {
@@ -22,7 +23,7 @@ import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { PRODUCT_FILE, ProductError, parseProduct } from './lib/product.mjs';
+import { PRODUCT_FILE, ProductError, addedAccess, parseProduct } from './lib/product.mjs';
 import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
@@ -132,6 +133,40 @@ function readMobile(result) {
 }
 
 /**
+ * What the dossier says about an extension, from the settings on develop and the previous release's. It throws when either
+ * can't be read: a list that misses something new would be worse than no release PR.
+ * @param {string} previousTag
+ * @returns {import('./lib/dossier.mjs').ExtensionRelease}
+ */
+function readExtension(previousTag) {
+  const { name, extension } = parseProduct(git(['show', `origin/develop:${PRODUCT_FILE}`]));
+  if (!extension)
+    throw new ProductError(`${PRODUCT_FILE} on develop has no settings of an extension`);
+  if (!previousTag) return { name, added: addedAccess(null, extension) };
+  const released = releasedAccess(process.cwd(), previousTag);
+  sameKey(extension, released);
+  return { name, added: addedAccess(released.access, extension) };
+}
+
+/** The text without a folder of this machine in it: the PR is public. @param {string} text @param {unknown} folder */
+function withoutFolder(text, folder) {
+  if (typeof folder !== 'string' || !folder) return text;
+  const forward = folder.replaceAll('\\', '/').replace(/\/$/, '');
+  return [
+    forward,
+    forward.replaceAll('/', '\\'),
+    forward.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`),
+  ].reduce(
+    (out, path) =>
+      out
+        .replaceAll(`${path}/`, '')
+        .replaceAll(`${path}\\`, '')
+        .replaceAll(path, "the preview's folder"),
+    text,
+  );
+}
+
+/**
  * Everything the dossier needs, read from GitHub, git and the ledger.
  * @param {any} result
  * @param {string} repo
@@ -201,6 +236,7 @@ function gather(result, repo, filesPath) {
       .filter(Boolean);
   }
   const mobile = result.platform === 'mobile' ? readMobile(result) : null;
+  const extension = result.platform === 'extension' ? readExtension(previousTag) : null;
   const version =
     result.release?.version || JSON.parse(git(['show', 'origin/develop:package.json'])).version;
   const migrations = Array.isArray(result.migrations) ? result.migrations : [];
@@ -227,6 +263,7 @@ function gather(result, repo, filesPath) {
     budget: budgetFromRuns(state?.runs ?? [], since, ESTIMATES),
     deferred,
     ...(mobile && { mobile }),
+    ...(extension && { extension }),
   };
 }
 
@@ -380,7 +417,8 @@ function main(argv) {
   }
   try {
     const input = gather(result, repo, values.files);
-    const body = renderDossier(input);
+    const preview = result.platform === 'extension' ? result.preview?.path : '';
+    const body = withoutFolder(renderDossier(input), preview);
     const problems = checkDossier(body);
     if (problems.length) {
       print({ ok: false, version: input.version, problems });
