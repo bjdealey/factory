@@ -29,6 +29,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      # By its path: a script in package.json could be changed.
+      - run: node apps/extension/scripts/check-package.mjs apps/extension/dist --sha "$(git rev-parse HEAD)"
       - run: pnpm --filter ./apps/extension exec playwright install --with-deps --no-shell chromium
       - run: pnpm e2e
       # To look at what develop builds. No check reads it: Verify builds the commit again itself.

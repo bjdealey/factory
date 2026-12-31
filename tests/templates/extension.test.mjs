@@ -329,6 +329,11 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       const dist = join(dir, 'apps', 'extension', 'dist');
       const read = (/** @type {string} */ file) => readFileSync(join(dist, file), 'utf8');
       assert.equal(JSON.parse(read('build-info.json')).sha, run('git rev-parse HEAD').out.trim());
+      const checked = run(
+        'node apps/extension/scripts/check-package.mjs apps/extension/dist --sha ' +
+          run('git rev-parse HEAD').out.trim(),
+      );
+      assert.equal(checked.status, 0, checked.out);
       const files = readdirSync(dist, { recursive: true }).map(String);
       assert.ok(!files.some((f) => f.endsWith('.map')), files.join(' '));
       // A content script is a classic script, so it can neither import nor export.
