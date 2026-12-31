@@ -62,7 +62,9 @@ describe('setup.json files', () => {
         ...{ scope: 'product', platforms: [platform] },
         values: { repo: 'o/r', name: 'demo', owner: 'o', pluginRoot: '/plugin' },
       });
-    const operate = steps.filter((s) => s.module === 'operate').map((s) => s.id);
+    const operate = steps
+      .filter((s) => s.module === 'operate' && s.platforms?.includes('web'))
+      .map((s) => s.id);
     assert.ok(operate.length >= 5);
     for (const platform of ['web', 'mobile'])
       assert.deepEqual(
@@ -72,6 +74,39 @@ describe('setup.json files', () => {
         operate,
       );
     assert.doesNotMatch(JSON.stringify(ids('mobile')), /railway/i);
+  });
+
+  it("ask an extension's owner for the repo's protection and Operate, and for no account", () => {
+    const pick = (/** @type {'machine' | 'product'} */ scope) =>
+      selectSteps(steps, {
+        ...{ scope, platforms: ['extension'] },
+        values: { repo: 'o/r', name: 'demo', owner: 'o', pluginRoot: '/plugin' },
+      });
+    const product = pick('product');
+    assert.deepEqual(
+      product.map((s) => s.id).sort(),
+      [
+        ...[
+          'develop-branch',
+          'labels',
+          'protect-repo',
+          'production-environment',
+          'secret-scanning',
+        ],
+        ...['operate-extension-files', 'operate-log-issue', 'operate-extension-cloud-environment'],
+        ...['operate-daily-task', 'operate-extension-issue-task'],
+      ].sort(),
+    );
+    for (const s of [...product, ...pick('machine')])
+      assert.doesNotMatch(JSON.stringify(s), /sentry|railway|expo|testers|staging|apple/i, s.id);
+    // Each in a browser too, for a cloud session.
+    for (const s of product) if (s.who === 'you' && s.command) assert.ok(s.browser, s.id);
+    const env = product.find((s) => s.id === 'operate-extension-cloud-environment');
+    for (const text of [env?.do, env?.browser])
+      assert.match(text ?? '', /package managers allowed, and no other domain, variable or secret/);
+    const issue = product.find((s) => s.id === 'operate-extension-issue-task');
+    for (const text of [issue?.do, issue?.browser])
+      assert.match(text ?? '', /filtered to label bug and not factory:triaged or needs-triage/);
   });
 
   it('say for every mobile step how to do it in a browser, but for signing for iOS', () => {

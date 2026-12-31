@@ -15,6 +15,7 @@ import {
 } from '../../plugins/factory/scripts/lib/doctor-core.mjs';
 import { GUARD_DIR, installHooks, readVersion } from '../../plugins/factory/scripts/lib/hooks.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
+import { extensionSettings, newExtensionKey } from '../../plugins/factory/scripts/lib/product.mjs';
 import { templateValues } from '../../plugins/factory/scripts/lib/templates.mjs';
 import { COMMANDS } from '../../plugins/factory/scripts/lib/summary.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
@@ -453,6 +454,12 @@ describe('doctor: the command', () => {
       allowed = true;
       assert.doesNotMatch((await run()).out, /Expo/);
       allowed = false;
+      // Nor has an extension, and it has no Expo either.
+      const extension = extensionSettings(['https://www.example.com/*'], [], newExtensionKey());
+      save({ platforms: ['extension'], extension });
+      const helper = await run();
+      assert.equal(helper.code, 0, helper.out);
+      assert.doesNotMatch(helper.out, /staging|Expo|network|settings can't be used/);
       save({ platforms: ['web'] });
       assert.match((await run()).out, /network doesn't allow staging/);
       rmSync(settings);
