@@ -5,7 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { recorded } from '../fixtures/gh-rest/cloud.mjs';
-import { PLAYER, adopt, git, removeAll, repoWith, snapshot, write } from './harness.mjs';
+import { EXTENSION, PLAYER, adopt, git, removeAll, repoWith, snapshot, write } from './harness.mjs';
 
 after(removeAll);
 
@@ -318,6 +318,50 @@ describe('adopt-repo --check', () => {
     assert.equal(all.length, 6, all.join('\n'));
   });
 
+  it('takes a repo without code for an extension', () => {
+    /** @type {Record<string, string>[]} */
+    const repos = [
+      { 'README.md': '# Helper\n' },
+      {
+        'readme.txt': '',
+        'LICENCE.md': '',
+        '.gitignore': '*.tmp\n',
+        '.gitattributes': '*.svg -text\n',
+      },
+    ];
+    for (const files of repos) {
+      const { status, json, stdout } = check(repoWith(files), { platform: EXTENSION });
+      assert.equal(status, 0, stdout);
+      assert.deepEqual(json.existing, []);
+      for (const file of ['apps/extension/src/worker.ts', '.factory/operate/TRIAGE.md'])
+        assert.ok(json.added.includes(file), file);
+      for (const file of json.added) assert.doesNotMatch(file, /sentry|railway|^e2e\//i);
+    }
+  });
+
+  it('refuses an extension in a repo with any other file, names them, and changes nothing', () => {
+    says(
+      refused(repoWith(), { platform: EXTENSION }),
+      /can't be added to a repo that has code: .*This one has docs\/img\/front\.svg, .* and \d more$/,
+    );
+    for (const file of [
+      'readme.js',
+      'docs/README.md',
+      '.prettierignore',
+      'package.json',
+      'LICENSE/x',
+    ]) {
+      const repo = repoWith({ 'README.md': '', [file]: '{}' });
+      says(
+        refused(repo, { platform: EXTENSION }),
+        new RegExp(`This one has ${file.replace('.', '\\.')}$`),
+      );
+      const before = [snapshot(repo.dir), snapshot(repo.origin)];
+      assert.equal(adopt(repo, [], { platform: EXTENSION }).status, 1);
+      assert.deepEqual([snapshot(repo.dir), snapshot(repo.origin)], before, file);
+    }
+  });
+
   it('is not for a repo that is a product already', () => {
     says(
       refused(repoWith({ ...PLAYER, '.factory/product.json': '{}' })),
@@ -342,5 +386,14 @@ describe('adopt-repo --check', () => {
     assert.equal(check(repo, { platform: ['--platforms', 'mobile'] }).status, 2);
     assert.equal(check(repo, { platform: ['--platforms', 'web', '--stores', 'ios'] }).status, 2);
     assert.equal(check({ ...repo, intent: `${repo.dir}/none.md` }).status, 2);
+    const bare = repoWith({ 'README.md': '' });
+    for (const platform of [
+      ['--platforms', 'extension'],
+      ['--platforms', 'extension', '--sites', 'https://*.co.uk/*'],
+      [...EXTENSION.slice(0, 4), '--permissions', 'tabs'],
+      [...EXTENSION, '--stores', 'ios'],
+      ['--platforms', 'web', '--sites', 'https://www.example.com/*'],
+    ])
+      assert.equal(check(bare, { platform }).status, 2, platform.join(' '));
   });
 });

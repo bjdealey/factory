@@ -29,6 +29,22 @@ in kind, and the others leave out what needs a deployment or a phone:
 `verify-plan.mjs` blocks before the checks when the run failed, tested another commit or can't be read.
 It never blocks on Sentry for a mobile product, but warns in the release PR that no test error was sent.
 
+## A browser extension
+
+Nothing is deployed. `preview-extension.mjs` builds `develop` HEAD in a folder of its own, checks the package and starts it in Chromium, and
+the workflow gets that folder as `preview: {path, dist}` with `platform: "extension"`. All six checks keep their names, agents and
+models, and `migrations` never has anything to do. These differ:
+
+| Check | What it does | What blocks the release |
+| --- | --- | --- |
+| `e2e` | runs every flow in `apps/extension/e2e/` against the built extension (`EXTENSION_DIR=<dist> node apps/extension/scripts/e2e.mjs`) | Any failing flow |
+| `browser-sweep` | opens each key screen in `spec/SPEC.md`, on its sample page or as the extension's own page | An error or a refused request; a key screen on the site without a sample page |
+| `observability` | reads the code, since nothing reports an error anywhere | A failure hidden from the user; after the first release, settings saved by the last version that this one can't read, or the other way round |
+| `security-performance` | as above | Also a hidden request in a content script, as [review-panel.md](../../build/references/review-panel.md) lists them |
+
+`verify-plan.mjs` blocks before the checks when that build isn't ready. It always adds a warning for the release PR: the live site wasn't
+tested, and how the user can try `develop`'s build on it, and in Edge.
+
 ## Weighing findings
 
 - **Blocking, `fixBy: "build"`:** a code change fixes it. It becomes a `found-in-verify` issue

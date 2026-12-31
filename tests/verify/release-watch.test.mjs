@@ -43,10 +43,18 @@ describe('outcomeOf', () => {
 
   it("says that an app's release is with the stores, not live", () => {
     const releases = [{ tagName: 'v0.2.0', isDraft: false, publishedAt: '2026-12-16T12:15:00Z' }];
-    const out = outcomeOf(run(), releases, [], MERGED, true);
+    const out = outcomeOf(run(), releases, [], MERGED, 'mobile');
     assert.equal(out.outcome, 'released');
     assert.match(out.detail, /with the stores for your testers, not public/);
     assert.doesNotMatch(out.detail, /live/);
+  });
+
+  it("says that an extension's release is on GitHub, and nothing of a deploy or a store", () => {
+    const releases = [{ tagName: 'v0.2.0', isDraft: false, publishedAt: '2026-12-16T12:15:00Z' }];
+    const out = outcomeOf(run(), releases, [], MERGED, 'extension');
+    assert.equal(out.outcome, 'released');
+    assert.match(out.detail, /^v0\.2\.0 is published on GitHub, to install or update by hand/);
+    assert.doesNotMatch(out.detail, /live|production|tester|store/);
   });
 
   it('a successful run with no new release is a failure to look at', () => {
@@ -151,7 +159,7 @@ describe('release-watch.mjs', () => {
     assert.match(JSON.parse(later.stdout).detail, /with the stores for your testers/);
     assert.equal(ledger().stage, 'operate');
     const source = readFileSync(join(BIN, 'release-watch.mjs'), 'utf8');
-    assert.match(source, /number\(values\.timeout, mobile \? 110 : 45\)/);
+    assert.match(source, /number\(values\.timeout, platform === 'mobile' \? 110 : 45\)/);
   });
 
   it('rolled back: blocks the stage with the rollback issue for Operate', () => {

@@ -21,6 +21,12 @@ new one, such as `factory-operate-cloud`. GitHub won't show `SENTRY_READ_TOKEN`'
 a separate token can be revoked on its own. The proxy adds it to every request for that host, so
 TRIAGE.md's `curl` calls leave out the `Authorization` header.
 
+## For a browser extension
+
+It reports its errors nowhere, so leave out all that is about Sentry: the allowed domains, the variables and the network secret. Network access is
+Limited, with package managers allowed, and the setup script is the same. The live site isn't an allowed domain either: Operate never
+opens it.
+
 ## Setup script
 
 The script runs from the folder above the repo and can't read the environment's variables.

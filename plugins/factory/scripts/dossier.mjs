@@ -6,9 +6,11 @@
 // pending. It refuses a result with a blocking finding: the release PR never opens with one.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { releasedAccess, sameKey } from './extension-access.mjs';
 import { ESTIMATES } from './budget.mjs';
 import { ApprovalError, readApproval } from './lib/cycle.mjs';
 import {
@@ -22,7 +24,8 @@ import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { ledger } from './lib/ledger-cli.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
-import { PRODUCT_FILE, ProductError, parseProduct } from './lib/product.mjs';
+import { PRODUCT_FILE, ProductError, addedAccess, parseProduct } from './lib/product.mjs';
+import { withoutFolders } from './lib/local-paths.mjs';
 import { SHIPPED_TAG } from './lib/rebuild.mjs';
 
 const USAGE = `usage: node dossier.mjs --result <verify-result.json> [--repo <owner/name>] [--out <file>]
@@ -132,6 +135,48 @@ function readMobile(result) {
 }
 
 /**
+ * What the dossier says about an extension, from the settings on develop and the previous release's. It throws when either
+ * can't be read: a list that misses something new would be worse than no release PR.
+ * @param {string} previousTag
+ * @returns {import('./lib/dossier.mjs').ExtensionRelease}
+ */
+function readExtension(previousTag) {
+  const { name, extension } = parseProduct(git(['show', `origin/develop:${PRODUCT_FILE}`]));
+  if (!extension)
+    throw new ProductError(`${PRODUCT_FILE} on develop has no settings of an extension`);
+  // The release ships the two together, so what main has and develop doesn't would be missing from the list.
+  const main = ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main'];
+  if (
+    spawnSync('git', main).status === 0 &&
+    spawnSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'origin/develop']).status !== 0
+  )
+    throw new ProductError(
+      "main has commits that develop doesn't, so the new access can't be listed. Run /factory:verify again: it starts with bringing them together",
+    );
+  if (!previousTag) return { name, added: addedAccess(null, extension) };
+  const released = releasedAccess(process.cwd(), previousTag);
+  sameKey(extension, released);
+  return { name, added: addedAccess(released.access, extension) };
+}
+
+/**
+ * The folders of this machine that hold the product's files.
+ * @param {any} preview  what preview-extension.mjs printed: only `dist` is a full path there
+ */
+function itsFolders(preview) {
+  const { path, dist } = preview ?? {};
+  const shared = git(['rev-parse', '--path-format=absolute', '--git-common-dir']).trim();
+  return [
+    typeof dist === 'string' ? dist.replace(/[\\/]+apps[\\/]extension[\\/]dist[\\/]*$/, '') : '',
+    typeof path === 'string' && path ? resolve(path) : '',
+    process.cwd(),
+    git(['rev-parse', '--show-toplevel']).trim(),
+    // The main checkout, when this is a worktree of it.
+    dirname(shared),
+  ];
+}
+
+/**
  * Everything the dossier needs, read from GitHub, git and the ledger.
  * @param {any} result
  * @param {string} repo
@@ -201,6 +246,7 @@ function gather(result, repo, filesPath) {
       .filter(Boolean);
   }
   const mobile = result.platform === 'mobile' ? readMobile(result) : null;
+  const extension = result.platform === 'extension' ? readExtension(previousTag) : null;
   const version =
     result.release?.version || JSON.parse(git(['show', 'origin/develop:package.json'])).version;
   const migrations = Array.isArray(result.migrations) ? result.migrations : [];
@@ -227,6 +273,7 @@ function gather(result, repo, filesPath) {
     budget: budgetFromRuns(state?.runs ?? [], since, ESTIMATES),
     deferred,
     ...(mobile && { mobile }),
+    ...(extension && { extension }),
   };
 }
 
@@ -380,7 +427,12 @@ function main(argv) {
   }
   try {
     const input = gather(result, repo, values.files);
-    const body = renderDossier(input);
+    const text = renderDossier(input);
+    // The PR is public, and its text goes in the release's notes too.
+    const body =
+      result.platform === 'extension'
+        ? withoutFolders(text, itsFolders(result.preview), homedir())
+        : text;
     const problems = checkDossier(body);
     if (problems.length) {
       print({ ok: false, version: input.version, problems });

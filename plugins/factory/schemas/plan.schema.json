@@ -77,7 +77,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "enum": ["web", "api", "mobile", "shared"] }
+          "items": { "enum": ["web", "api", "mobile", "extension", "shared"] }
         }
       }
     }

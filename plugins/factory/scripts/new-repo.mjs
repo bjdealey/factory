@@ -16,12 +16,26 @@ import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs'
 import { installHooks } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, factoryRepo, pluginVersion } from './lib/plugin.mjs';
 import { pnpmInstall } from './lib/pnpm.mjs';
-import { PRODUCT_FILE, ProductError, mobileSettings, platformProblem } from './lib/product.mjs';
-import { TEMPLATES_DIR, TemplateError, renderTemplates, templateValues } from './lib/templates.mjs';
+import {
+  PRODUCT_FILE,
+  ProductError,
+  extensionSettings,
+  mobileSettings,
+  newExtensionKey,
+  platformProblem,
+} from './lib/product.mjs';
+import {
+  TEMPLATES_DIR,
+  TemplateError,
+  operateSources,
+  renderTemplates,
+  templateValues,
+} from './lib/templates.mjs';
 
-const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web|web,api|mobile> [--visibility public|private]
+const USAGE = `usage: node new-repo.mjs --name <name> --platforms <web|web,api|mobile|extension> [--visibility public|private]
                          [--dir <folder>] [--owner <owner>] [--title "<title>"] [--description "<text>"]
                          mobile also needs: --app-id <com.example.name> --stores <ios,android>
+                         extension also needs: --sites <https://www.example.com/*,…>, and takes --permissions <alarms,notifications>
   --dir    where to create it (default: ./<name>; must not be inside another git repo)
 exit codes: 0 created, 1 failed (the output says how far it got), 2 bad usage, 4 GitHub unreachable`;
 
@@ -91,6 +105,8 @@ function main(argv) {
         description: { type: 'string' },
         'app-id': { type: 'string' },
         stores: { type: 'string' },
+        sites: { type: 'string' },
+        permissions: { type: 'string' },
       },
     }));
   } catch (err) {
@@ -118,6 +134,11 @@ function main(argv) {
     process.stderr.write(`--app-id and --stores are only for mobile\n${USAGE}\n`);
     return 2;
   }
+  const isExtension = platforms.includes('extension');
+  if (!isExtension && (values.sites !== undefined || values.permissions !== undefined)) {
+    process.stderr.write(`--sites and --permissions are only for an extension\n${USAGE}\n`);
+    return 2;
+  }
   if (values.owner !== undefined && !/^[\w.-]+$/.test(values.owner)) {
     process.stderr.write(`--owner must be a GitHub user or organisation name\n${USAGE}\n`);
     return 2;
@@ -131,10 +152,17 @@ function main(argv) {
 
   try {
     let mobile;
+    let extension;
     /** @type {Record<string, string>} */
     let product;
     try {
       if (isMobile) mobile = mobileSettings(values['app-id'], list(values.stores));
+      if (isExtension)
+        extension = extensionSettings(
+          list(values.sites),
+          list(values.permissions),
+          newExtensionKey(),
+        );
       product = templateValues({
         name: values.name,
         title: values.title,
@@ -178,7 +206,7 @@ function main(argv) {
     const sources = [
       join(TEMPLATES_DIR, 'common'),
       ...platforms.map((p) => join(TEMPLATES_DIR, p)),
-      join(TEMPLATES_DIR, 'operate'),
+      ...operateSources(platforms),
     ].filter((s) => existsSync(s));
     const files = renderTemplates(sources, dir, product);
     const hooks = installHooks(dir);
@@ -190,6 +218,7 @@ function main(argv) {
           ...{ name, title, owner, repo, description, factoryRepo: factory },
           platforms,
           mobile,
+          extension,
           visibility: values.visibility,
           factoryVersion: pluginVersion(),
           createdAt: env.FACTORY_NOW ?? new Date().toISOString(),

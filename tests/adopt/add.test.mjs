@@ -18,7 +18,13 @@ import { fileURLToPath } from 'node:url';
 import { mergePackage } from '../../plugins/factory/scripts/lib/adopt.mjs';
 import { readProduct } from '../../plugins/factory/scripts/lib/product.mjs';
 import { plan } from '../../plugins/factory/templates/common/scripts/release-plan.mjs';
-import { PLAYER, adopt, git, removeAll, repoWith, snapshot, write } from './harness.mjs';
+import {
+  TEMPLATES_DIR,
+  operateSources,
+  planRender,
+  templateValues,
+} from '../../plugins/factory/scripts/lib/templates.mjs';
+import { EXTENSION, PLAYER, adopt, git, removeAll, repoWith, snapshot, write } from './harness.mjs';
 
 after(removeAll);
 
@@ -367,9 +373,90 @@ describe('adopt-repo', () => {
     assert.equal(readFileSync(join(dir, 'README.md'), 'utf8'), '# Mine\n');
     assert.deepEqual(out.merged, {});
   });
+
+  it('makes a repo with only a README the extension that new-repo makes', () => {
+    const { clone: dir } = added(repoWith({ 'README.md': '# Mine\n' }), { platform: EXTENSION });
+    const product = readProduct(dir);
+    assert.deepEqual([product?.platforms, product?.existing], [['extension'], []]);
+    assert.deepEqual(product?.extension, {
+      key: product?.extension?.key,
+      sites: ['https://www.example.com/*', 'https://*.example.org/*'],
+      permissions: ['storage', 'alarms'],
+    });
+    const values = templateValues({
+      ...{ name: 'todo-app', title: 'Player', description: 'A music player.' },
+      ...{ owner: 'octo', factoryRepo: product?.factoryRepo ?? '' },
+    });
+    const sources = [
+      ...['common', 'extension'].map((name) => join(TEMPLATES_DIR, name)),
+      ...operateSources(['extension']),
+    ];
+    // What adopting changes: the README it leaves out of the checks, and how the lines end.
+    const adapted = [
+      'README.md',
+      '.prettierignore',
+      '.prettierrc.json',
+      '.github/workflows/release.yml',
+    ];
+    for (const [file, contents] of planRender(sources, '/nowhere', values))
+      if (!adapted.includes(file))
+        assert.equal(readFileSync(join(dir, file), 'utf8').trim(), String(contents).trim(), file);
+    assert.match(
+      readFileSync(join(dir, '.github/workflows/release.yml'), 'utf8'),
+      /paths-ignore:[^]*README\.md[^]*release-extension/,
+    );
+  });
+
+  it("keeps an extension's key when it runs again, also when it makes the commit again", () => {
+    const repo = repoWith({ 'README.md': '# Mine\n' });
+    const key = (/** @type {string} */ dir) =>
+      JSON.parse(git(dir, 'show', `${BRANCH}:.factory/product.json`)).extension.key;
+    const hook = join(repo.origin, 'hooks', 'update');
+    writeFileSync(hook, '#!/bin/sh\ntest "$1" != refs/heads/factory/adopt\n', { mode: 0o755 });
+    assert.equal(adopt(repo, [], { platform: EXTENSION }).status, 4);
+    const first = key(repo.dir);
+    const commit = git(repo.dir, 'rev-parse', BRANCH);
+    write(repo.dir, { LICENSE: 'MIT\n' });
+    git(repo.dir, 'add', 'LICENSE');
+    git(repo.dir, 'commit', '-q', '-m', 'A licence');
+    git(repo.dir, 'push', '-q', 'origin', 'main');
+    writeFileSync(hook, '#!/bin/sh\n', { mode: 0o755 });
+    assert.equal(adopt(repo, [], { platform: EXTENSION }).status, 0);
+    assert.notEqual(git(repo.dir, 'rev-parse', BRANCH), commit);
+    assert.deepEqual([key(repo.dir), key(repo.origin)], [first, first]);
+    assert.equal(adopt(repo, [], { platform: EXTENSION }).status, 0);
+    assert.equal(key(repo.origin), first);
+    // That branch stays as it is, so it can't take other access without a word.
+    const other = ['--platforms', 'extension', '--sites', 'https://other.example.net/*'];
+    const refused = adopt(repo, [], { platform: other });
+    assert.equal(refused.status, 1);
+    assert.match(
+      refused.json.problems[0].problem,
+      /has other sites or permissions than these: .*www\.example\.com/,
+    );
+    assert.equal(key(repo.origin), first);
+  });
 });
 
 describe('an adopted repo', { skip: !TOOLCHAIN }, () => {
+  it('passes factory:check and builds as an extension, with the settings of the PR', () => {
+    const repo = repoWith({ 'README.md': '# Mine\n\n*  a list\n', '.gitignore': '*.tmp\n' });
+    const { clone } = added(repo, { platform: EXTENSION, env: { FACTORY_PNPM_BIN: '' } });
+    const env = { ...process.env, FACTORY_BASE: '' };
+    delete (/** @type {NodeJS.ProcessEnv} */ (env).NODE_TEST_CONTEXT);
+    for (const command of [
+      ...['pnpm install --frozen-lockfile', 'pnpm factory:check', 'pnpm build'],
+      'node apps/extension/scripts/check-package.mjs apps/extension/dist',
+    ]) {
+      const r = spawnSync(command, { cwd: clone, env, shell: true, encoding: 'utf8' });
+      assert.equal(r.status, 0, `${command}\n${r.stdout}${r.stderr}`);
+    }
+    const built = JSON.parse(
+      readFileSync(join(clone, 'apps/extension/dist/manifest.json'), 'utf8'),
+    );
+    assert.deepEqual(built.host_permissions, readProduct(clone)?.extension?.sites);
+  });
+
   it('passes factory:check, keeps its own tests, and has new code checked', () => {
     // One of the owner's packages runs an install script, which pnpm must be told to allow.
     const pkg = { ...JSON.parse(PLAYER['package.json']), dependencies: { esbuild: '0.28.2' } };

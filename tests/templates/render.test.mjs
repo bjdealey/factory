@@ -119,6 +119,7 @@ describe("a web product, against 0.11.3's", () => {
       ],
       'labels.json': [
         '  { "name": "area:mobile", "color": "BFD4F2", "description": "apps/mobile" },',
+        '  { "name": "area:extension", "color": "BFD4F2", "description": "apps/extension" },',
       ],
     };
     // 0.12.1 corrects one example: the old command passes when no test runs.

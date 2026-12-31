@@ -1,0 +1,480 @@
+name: release
+
+# Merging the release PR into main (Gate 2) publishes the extension as a zip on GitHub, and only here. The zip is
+# built from the merge commit, unpacked, and checked and tried as it was unpacked. Then it becomes a GitHub Release,
+# with its files or not at all. Nobody's browser updates by itself.
+#
+# Every version stays on the Releases page, so going back is installing an earlier one. There is nothing to redeploy.
+#
+# The factory's own file: a pull request can't change it.
+on:
+  push:
+    branches: [main]
+    # Gate 1 (spec), the product's settings and other planning-only merges release nothing.
+    paths-ignore: ['spec/**', 'docs/**', 'tasks/**', 'CONSTRAINTS.md', '.factory/product.json']
+  # Refused, with the link to that release.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: There is nothing to redeploy. Install a version from its release instead.
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - name: Refuse a run started by hand
+        id: by-hand
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ inputs.ref }}
+          RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
+        shell: node {0}
+        run: |
+          const { REF, RELEASES } = process.env;
+          const link = /^v\d+\.\d+\.\d+$/.test(REF) ? `${RELEASES}/tag/${REF}` : RELEASES;
+          console.log(`::error title=Nothing to redeploy::An extension isn't deployed. To go back to a version, install it from ${link}`);
+          process.exitCode = 1;
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Decide what to release
+        id: plan
+        env:
+          RELEASE_EVENT: ${{ github.event_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/release-plan.mjs
+
+  release-extension:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # It holds no secret. Its branch policy (set by protect-repo) allows only main.
+    environment:
+      name: production
+    permissions:
+      contents: write # the tag and the GitHub Release
+      pull-requests: read # what's new, from the merged PR
+    outputs:
+      # How each step ended, for the issue.
+      steps: ${{ toJSON(steps) }}
+    env:
+      SHA: ${{ github.sha }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the previous release's settings
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The plan can be from an earlier try of this run, so look at the releases as they are now.
+      - name: Look at what is released already
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: node {0}
+        run: |
+          const { appendFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, SHA, TAG } = process.env;
+          const github = async (path) => {
+            const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+              headers: { authorization: `Bearer ${GH_TOKEN}` },
+            });
+            // 422 is its answer for a tag that isn't there.
+            if (path.startsWith('commits/tags/') && [404, 422].includes(res.status)) return null;
+            if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${path}`);
+            return res.json();
+          };
+          const parts = (tag) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag)?.slice(1).map(Number);
+          const newer = (a, b) => (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
+          (async () => {
+            const releases = [];
+            for (let page = 1; ; page += 1) {
+              const some = await github(`releases?per_page=100&page=${page}`);
+              releases.push(...some);
+              if (some.length < 100) break;
+            }
+            const tagged = await github(`commits/tags/${TAG}`);
+            if (tagged && tagged.sha !== SHA) throw new Error(`${TAG} is another commit, ${tagged.sha.slice(0, 7)}`);
+            const later = releases.find((r) => !r.draft && parts(r.tag_name) && newer(parts(r.tag_name), parts(TAG)));
+            const mine = releases.filter((r) => r.tag_name === TAG);
+            const published = mine.find((r) => !r.draft);
+            if (published) {
+              const files = published.assets.map((a) => a.name);
+              if (![/\.zip$/, /\.zip\.sha256$/].every((end) => files.some((name) => end.test(name))))
+                throw new Error(`${TAG} is published without its files: ${published.html_url}`);
+              console.log(`::notice::${TAG} is published already, so there is nothing to do: ${published.html_url}`);
+              appendFileSync(GITHUB_OUTPUT, 'published=true\n');
+              return;
+            }
+            if (later) throw new Error(`${later.tag_name} is released already, so ${TAG} would be older than the newest`);
+            // This workflow deletes only its own drafts.
+            const other = mine.find((r) => r.author?.login !== 'github-actions[bot]');
+            if (other) throw new Error(`somebody made a draft for ${TAG} by hand. Delete it, then run this again: ${other.html_url}`);
+          })().catch((error) => {
+            console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
+            process.exitCode = 1;
+          });
+
+      - name: Install the packages and the browser
+        id: install
+        if: steps.look.outputs.published != 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter ./apps/extension exec playwright install --with-deps --no-shell chromium
+
+      # By their paths from here on: a script in package.json could be changed.
+      - name: Build the extension
+        id: build
+        if: steps.look.outputs.published != 'true'
+        run: FACTORY_SHA="$SHA" node apps/extension/scripts/build.mjs
+
+      - name: Zip it, and unpack that zip
+        id: zip
+        if: steps.look.outputs.published != 'true'
+        run: |
+          made=$(node apps/extension/scripts/zip.mjs apps/extension/dist "$RUNNER_TEMP/release")
+          zip=$(jq -r .zip <<< "$made")
+          mkdir "$RUNNER_TEMP/unpacked"
+          unzip -q "$RUNNER_TEMP/release/$zip" -d "$RUNNER_TEMP/unpacked"
+          {
+            echo "zip=$zip"
+            echo "sha256=$(jq -r .sha256 <<< "$made")"
+            echo "folder=$(jq -r .folder <<< "$made")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the unpacked extension
+        id: check
+        if: steps.look.outputs.published != 'true'
+        env:
+          FOLDER: ${{ steps.zip.outputs.folder }}
+        run: node apps/extension/scripts/check-package.mjs "$RUNNER_TEMP/unpacked/$FOLDER" --sha "$SHA"
+
+      - name: Try the unpacked extension in Chromium
+        id: smoke
+        if: steps.look.outputs.published != 'true'
+        env:
+          FOLDER: ${{ steps.zip.outputs.folder }}
+        run: EXTENSION_DIR="$RUNNER_TEMP/unpacked/$FOLDER" pnpm --filter ./apps/extension exec playwright test --grep @smoke
+
+      - name: Write the release's notes
+        id: notes
+        if: steps.look.outputs.published != 'true'
+        env:
+          FOLDER: ${{ steps.zip.outputs.folder }}
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.zip.outputs.zip }}
+        shell: node {0}
+        run: |
+          const { execFileSync } = require('node:child_process');
+          const { writeFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { FOLDER, GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PREVIOUS, RUNNER_TEMP, SHA, ZIP } =
+            process.env;
+          const access = (commit) => {
+            const text = execFileSync('git', ['show', `${commit}:.factory/product.json`], { encoding: 'utf8' });
+            const { sites, permissions } = JSON.parse(text).extension;
+            if (![sites, permissions].every(Array.isArray)) throw new Error('no list');
+            return { sites, permissions };
+          };
+          const now = access(SHA);
+          let before = { sites: [], permissions: [] };
+          let title = PREVIOUS ? `New access since ${PREVIOUS}` : 'What it can reach';
+          try {
+            if (PREVIOUS) before = access(PREVIOUS);
+          } catch {
+            // More than needed, and never less.
+            title = `What it can reach (${PREVIOUS}'s settings can't be read, so this is all of it)`;
+          }
+          const added = (kind) => now[kind].filter((one) => !before[kind].includes(one));
+          const list = (name, all) => (all.length ? [`- ${name}: ${all.map((one) => `\`${one}\``).join(', ')}`] : []);
+          const lines = [...list('Sites', added('sites')), ...list('Permissions', added('permissions'))];
+          (async () => {
+            let news = '';
+            try {
+              const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/commits/${SHA}/pulls`, {
+                headers: { authorization: `Bearer ${GH_TOKEN}` },
+              });
+              news = res.ok ? ((await res.json()).find((pr) => pr.merge_commit_sha === SHA)?.body ?? '') : '';
+            } catch {
+              console.log("::notice::The merged PR can't be read, so the notes don't say what is new.");
+            }
+            const notes = [
+              '## Install',
+              '',
+              `1. Download \`${ZIP}\` below and unpack it, somewhere it can stay: the browser runs it from there.`,
+              '2. Open `chrome://extensions` (in Edge, `edge://extensions`) and turn on Developer mode.',
+              `3. Choose "Load unpacked" and pick the folder \`${FOLDER}\`.`,
+              '',
+              '## Update',
+              '',
+              `1. Delete the folder \`${FOLDER}\` that you installed from, and put the new one in the same place.`,
+              '2. On `chrome://extensions` (or `edge://extensions`), choose Reload on the extension. What you saved in it stays.',
+              '',
+              `## ${title}`,
+              '',
+              ...(lines.length ? lines : ['Nothing: the same sites and permissions as before.']),
+              // GitHub takes 125,000 characters.
+              ...(news ? ['', "## What's new", '', news.slice(0, 100_000)] : []),
+            ];
+            writeFileSync(join(RUNNER_TEMP, 'notes.md'), `${notes.join('\n')}\n`);
+          })();
+
+      # A draft has no tag, and only people who can write to the repo see it.
+      - name: Upload it as a draft
+        id: upload
+        if: steps.look.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ steps.zip.outputs.sha256 }}
+          ZIP: ${{ steps.zip.outputs.zip }}
+        shell: node {0}
+        run: |
+          const { createHash } = require('node:crypto');
+          const { appendFileSync, readFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, RUNNER_TEMP, SHA, SHA256, TAG, ZIP } =
+            process.env;
+          const github = async (method, url, body, type = 'application/json') => {
+            const res = await fetch(url, {
+              method,
+              headers: { authorization: `Bearer ${GH_TOKEN}`, 'content-type': type },
+              body,
+            });
+            if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${method} ${new URL(url).pathname}`);
+            return res.status === 204 ? null : res.json();
+          };
+          const releases = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases`;
+          (async () => {
+            const zip = readFileSync(join(RUNNER_TEMP, 'release', ZIP));
+            // The product's own code ran since the zip was made.
+            if (createHash('sha256').update(zip).digest('hex') !== SHA256)
+              throw new Error('the zip changed after it was made');
+            for (let page = 1, some; page === 1 || some.length === 100; page += 1) {
+              some = await github('GET', `${releases}?per_page=100&page=${page}`);
+              for (const old of some)
+                if (old.draft && old.tag_name === TAG && old.author?.login === 'github-actions[bot]')
+                  await github('DELETE', `${releases}/${old.id}`);
+            }
+            const draft = await github(
+              'POST',
+              releases,
+              JSON.stringify({
+                ...{ tag_name: TAG, target_commitish: SHA, name: TAG, draft: true },
+                body: readFileSync(join(RUNNER_TEMP, 'notes.md'), 'utf8'),
+              }),
+            );
+            const upload = draft.upload_url.replace(/\{.*$/, '');
+            await github('POST', `${upload}?name=${ZIP}`, zip, 'application/zip');
+            await github('POST', `${upload}?name=${ZIP}.sha256`, `${SHA256}  ${ZIP}\n`, 'text/plain');
+            appendFileSync(GITHUB_OUTPUT, `id=${draft.id}\n`);
+          })().catch((error) => {
+            console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
+            process.exitCode = 1;
+          });
+
+      - name: Compare the draft's files with what was tried
+        id: compare
+        if: steps.look.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.upload.outputs.id }}
+          SHA256: ${{ steps.zip.outputs.sha256 }}
+          ZIP: ${{ steps.zip.outputs.zip }}
+        shell: node {0}
+        run: |
+          const { createHash } = require('node:crypto');
+          const { appendFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, ID, SHA256, ZIP } = process.env;
+          const get = async (path, accept) => {
+            const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/${path}`, {
+              headers: { authorization: `Bearer ${GH_TOKEN}`, accept },
+            });
+            if (!res.ok) throw new Error(`GitHub answered ${res.status} for the draft`);
+            return res;
+          };
+          (async () => {
+            const { assets } = await (await get(ID, 'application/json')).json();
+            const names = assets.map((a) => a.name).sort();
+            if (names.join() !== [ZIP, `${ZIP}.sha256`].join())
+              throw new Error(`the draft has other files: ${names.join(', ') || 'none'}`);
+            const read = async (name) => {
+              const { id } = assets.find((a) => a.name === name);
+              return Buffer.from(await (await get(`assets/${id}`, 'application/octet-stream')).arrayBuffer());
+            };
+            if (createHash('sha256').update(await read(ZIP)).digest('hex') !== SHA256)
+              throw new Error("the draft's zip isn't the one that was tried");
+            if ((await read(`${ZIP}.sha256`)).toString() !== `${SHA256}  ${ZIP}\n`)
+              throw new Error("the draft's checksum isn't the zip's");
+          })().catch((error) => {
+            console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
+            process.exitCode = 1;
+          });
+
+      # This makes the tag.
+      - name: Publish the release
+        id: publish
+        if: steps.look.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.upload.outputs.id }}
+        shell: node {0}
+        run: |
+          const { appendFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, ID } = process.env;
+          const github = async (method, body) => {
+            const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/${ID}`, {
+              method,
+              headers: { authorization: `Bearer ${GH_TOKEN}` },
+              ...(body && { body: JSON.stringify(body) }),
+            });
+            if (!res.ok) throw new Error(`GitHub answered ${res.status} for publishing it`);
+            return res.json();
+          };
+          (async () => {
+            // An answer that got lost isn't a release that failed.
+            const release = await github('PATCH', { draft: false }).catch(async (error) => {
+              const now = await github('GET').catch(() => null);
+              if (now?.draft === false) return now;
+              throw error;
+            });
+            if (release.draft !== false) throw new Error('GitHub left it a draft');
+            console.log(`::notice::Published ${release.html_url}`);
+          })().catch((error) => {
+            console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
+            process.exitCode = 1;
+          });
+
+  report:
+    needs: [plan, release-extension]
+    # A job that runs out of time counts as cancelled.
+    if: always() && needs.plan.result == 'success' && (needs.release-extension.result == 'failure' || needs.release-extension.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # whether it was published after all
+      issues: write
+    steps:
+      - name: Open an issue about the failed release
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          STEPS: ${{ needs.release-extension.outputs.steps }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: node {0}
+        run: |
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PREVIOUS, RELEASES, RUN_URL, SHA, STEPS, TAG } =
+            process.env;
+          const NAMES = {
+            look: 'looking at what is released already',
+            install: 'installing the packages and the browser',
+            build: 'the build',
+            zip: 'making the zip',
+            check: 'the package check',
+            smoke: 'a main flow (@smoke) in Chromium',
+            notes: "writing the release's notes",
+            upload: 'the upload to GitHub',
+            compare: 'comparing the uploaded files',
+            publish: 'publishing the release',
+          };
+          // Only the steps with a name of their own are in it, and nothing when the machine was lost.
+          const steps = JSON.parse(STEPS || '{}');
+          const failed = Object.keys(NAMES).find((id) => ['failure', 'cancelled'].includes(steps[id]?.outcome));
+          const step = failed ? NAMES[failed] : STEPS ? 'setting up the machine' : '';
+          /** Text from outside, as code: it can't then mention anyone or add a marker. */
+          const quote = (text) => `\`${String(text).replace(/[`\s]+/g, ' ').trim().slice(0, 300)}\``;
+          const problem = steps[failed]?.outputs?.problem;
+
+          (async () => {
+            const github = async (method, path, data) => {
+              const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+                method,
+                headers: { authorization: `Bearer ${GH_TOKEN}` },
+                ...(data && { body: JSON.stringify(data) }),
+              });
+              if (res.status === 404 && method === 'GET') return null;
+              if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+              return res.json();
+            };
+            // Drafts aren't in this answer.
+            const published = await github('GET', `releases/tags/${TAG}`).then(Boolean, () => 'unknown');
+            const state =
+              published === 'unknown'
+                ? `GitHub couldn't be asked whether ${TAG} was published after all. The Releases page shows it.`
+                : published
+                  ? `${TAG} is on the Releases page all the same. Look at whether it has its zip and its .sha256 file.`
+                  : `${TAG} isn't published: there is no release of it.`;
+            const previous = PREVIOUS
+              ? `The version to install until then is [${PREVIOUS}](${RELEASES}/tag/${PREVIOUS}).`
+              : 'There is no earlier version.';
+            const marker = `<!-- factory:release-rollback ${TAG} -->`;
+            const commit = `Release: ${TAG} (${SHA.slice(0, 7)}).`;
+            const title = step
+              ? `Release ${TAG} wasn't finished: ${step} failed`
+              : `Release ${TAG} wasn't finished: its machine was lost`;
+            const body = [
+              marker,
+              `${step ? `This step failed: **${step}**.` : 'The run ended without saying at which step.'} ${state}`,
+              '',
+              `Nobody's installed version is affected: browsers don't update by themselves. ${previous}`,
+              '',
+              `${commit} Run: ${RUN_URL}`,
+              ...(problem ? ['', `- ❌ ${quote(problem)}`] : []),
+              '',
+              '## What to do',
+              '',
+              '1. If GitHub or the network was down, open the run above and choose "Re-run failed jobs". That is safe at any point: it deletes the draft that this try may have left, and publishes one release.',
+              `2. If the cause is in the repo's files, fix it in a PR into main. Until ${TAG} is published, its version number can stay.`,
+            ].join('\n');
+
+            // Anyone can write a marker, so only this workflow's own issue about this commit counts.
+            const open = await github('GET', 'issues?labels=bug&state=open&per_page=100').catch(() => null);
+            const mine = (open ?? []).find(
+              (i) => i.user?.login === 'github-actions[bot]' && i.body?.startsWith(marker) && i.body.includes(commit),
+            );
+            if (!mine) {
+              await github('POST', 'issues', { title, body, labels: ['bug'] });
+              return;
+            }
+            await github('PATCH', `issues/${mine.number}`, { title, body });
+            await github('POST', `issues/${mine.number}/comments`, {
+              body: `It was tried again, and failed at ${step || 'an unknown step'}. The text above is about ${RUN_URL}.`,
+            });
+          })();

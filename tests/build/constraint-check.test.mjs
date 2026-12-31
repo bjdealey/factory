@@ -3,7 +3,7 @@
 // clean one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -310,6 +310,161 @@ describe('constraint check', () => {
       warnings.map((f) => f.problem),
       ['changes max-warnings from 0 to 10'],
     );
+  });
+
+  describe('an extension', () => {
+    const FLOW = 'apps/extension/e2e/list.spec.ts';
+    const rules = (/** @type {string} */ text) => checkDiff(text).map((f) => f.rule);
+
+    it('protects what it is built and checked by, and what would take its place', () => {
+      for (const path of [
+        'apps/extension/src/factory/recorder.ts',
+        'apps/extension/e2e/factory/extension.ts',
+        'apps/extension/playwright.config.ts',
+        'apps/extension/playwright.config.js',
+        'apps/extension/e2e/playwright.config.mts',
+        'apps/extension/tsconfig.json',
+        'apps/extension/e2e/tsconfig.json',
+        'apps/extension/scripts/build.mjs',
+        'apps/extension/scripts/check-package.mjs',
+        'apps/extension/scripts/zip.mjs',
+        'apps/extension/scripts/e2e.mjs',
+        '.factory/product.json',
+        '.github/workflows/release.yml',
+      ]) {
+        assert.deepEqual(rules(diff(path, ['+x'])), ['protected-path'], path);
+        assert.ok(rules(diff(path, ['-x'], { deleted: true })).includes('protected-path'), path);
+        const away = `diff --git a/${path} b/docs/old.md\nsimilarity index 100%\n`;
+        assert.ok(rules(away).includes('protected-path'), path);
+      }
+      for (const path of [
+        ...['apps/extension/src/worker.ts', 'apps/extension/manifest.base.json'],
+        ...['apps/extension/e2e/pages/list.html', 'apps/extension/scripts/icons.mjs'],
+      ])
+        assert.deepEqual(rules(diff(path, ['+x'])), [], path);
+    });
+
+    it('finds a flow, or a helper of one, that goes round the fixture', () => {
+      for (const line of [
+        "import { test } from '@playwright/test';",
+        "} from 'playwright';",
+        'const p = await import("playwright-core");',
+        "const { chromium } = require('playwright/test');",
+        "export * from '@playwright/test'",
+        'await route.continue();',
+        'const answer = await r.fetch();',
+        "route['continue']();",
+        "await context.unroute('**/*');",
+        'await page.unrouteAll();',
+        'const { unrouteAll } = context;',
+        'const mine = test.extend({ context: async ({}, use) => {} });',
+        'const mine = test.extend<{ a: string }>({});',
+        'test.use({ context: other });',
+        "} from '../node_modules/@playwright/test/index.mjs';",
+        "  '@playwright/test',",
+        "await context.route('**/*', (r) => r.abort());",
+        "await page.routeFromHAR('x.har');",
+        "await page.routeWebSocket('wss://x', () => {});",
+        "  .route('**/*', answer);",
+        'const { route } = context;',
+        'await page.route.call(page, all, answer);',
+        "await page /* x */ .route('**/*', answer);",
+        "  route('**/*', answer);",
+      ])
+        for (const path of [FLOW, 'apps/extension/e2e/helpers/open.ts'])
+          assert.deepEqual(rules(diff(path, [`+${line}`])), ['flow-bypass'], line);
+      for (const line of [
+        "import { expect, test } from './factory/extension.ts';",
+        "test('plays a playwright', async ({ page, sample }) => {",
+        "await sample(address, 'plain', { status: 500 });",
+        "await expect(page.getByText('playwright')).toBeVisible();",
+        "await page.getByRole('button', { name: 'Continue' }).click();",
+        "await page.locator('.skip-link').click();",
+        "await page.locator('a.skip-link').click();",
+        "test('shows the route (A to B)', async ({ page }) => {",
+        "await sample('https://www.example.com/route(1)', 'plain');",
+      ])
+        assert.deepEqual(rules(diff(FLOW, [`+${line}`])), [], line);
+      assert.deepEqual(rules(diff('apps/extension/src/worker.ts', ['+await api.fetch(x);'])), []);
+      assert.deepEqual(rules(diff('e2e/smoke.spec.ts', ["+import '@playwright/test';"])), []);
+    });
+
+    it('finds a change to the script that runs the flows, but not to its comma', () => {
+      const was = '"e2e": "node apps/extension/scripts/e2e.mjs"';
+      const changed = (/** @type {string[]} */ ...lines) => rules(diff('package.json', lines));
+      const lists = '+"e2e": "node apps/extension/scripts/e2e.mjs --list",';
+      assert.deepEqual(changed(`-${was},`, lists), ['flow-bypass']);
+      assert.deepEqual(changed(`-${was}`), ['flow-bypass']);
+      assert.deepEqual(changed(`-${was}`, `+${was},`, '+"lint": "eslint ."'), []);
+      assert.deepEqual(changed('-"e2e": "playwright test"', '+"e2e": "playwright test -x"'), []);
+    });
+
+    it("finds a tsconfig that puts another file in Playwright's place", () => {
+      const added = (/** @type {string} */ line) => rules(diff('tsconfig.base.json', [`+${line}`]));
+      for (const name of ['@playwright/test', 'playwright', '*', '@*/test'])
+        assert.deepEqual(added(`"paths": { "${name}": ["./x.ts"] }`), ['flow-bypass'], name);
+      for (const line of ['"@app/*": ["./src/*"]', '"include": ["*.ts"]'])
+        assert.deepEqual(added(line), [], line);
+    });
+
+    it('finds a flow that is deleted, skipped, expected to fail, or proves less', () => {
+      assert.deepEqual(rules(diff(FLOW, ['-x'], { deleted: true })), ['deleted-test']);
+      for (const line of [
+        ...["test.skip('a', async () => {", "test.fixme('a', async () => {", 'test.only('],
+        ...["test.describe.skip('a', () => {", 'test.fail();', "test.fail('a', async () => {"],
+        ...['testInfo.skip();', 'testInfo.fail(true);'],
+        ...[
+          "test.info().skip(true, 'later');",
+          'test.info().fixme();',
+          'info.skip();',
+          '  .skip();',
+        ],
+        ...[
+          "test.describe.fixme('a', () => {",
+          "test['skip']('a')",
+          'const { skip } = test.info();',
+          '  skip,',
+          '  skip: later,',
+        ],
+      ])
+        assert.ok(rules(diff(FLOW, [`+${line}`])).includes('skipped-test'), line);
+      assert.deepEqual(rules(diff(FLOW, ['-  await expect(a).toBeVisible();'])), [
+        'removed-assertion',
+      ]);
+      const test = (/** @type {string} */ title) => `test('${title}', async ({ page }) => {`;
+      assert.deepEqual(rules(diff(FLOW, [`-${test('a @smoke')}`, `+${test('a')}`])), [
+        'skipped-test',
+      ]);
+      assert.deepEqual(rules(diff(FLOW, [`-${test('a @smoke')}`, `+${test('b @smoke')}`])), []);
+    });
+
+    it('finds a rename that takes a flow or a test out of the run', () => {
+      const rename = (/** @type {string} */ from, /** @type {string} */ to) =>
+        rules(`diff --git a/${from} b/${to}\nsimilarity index 100%\n`);
+      const unit = 'apps/extension/src/stored.test.ts';
+      for (const [from, to] of [
+        [FLOW, 'apps/extension/e2e/list.ts'],
+        [FLOW, 'apps/extension/list.spec.ts'],
+        [FLOW, 'apps/extension/src/list.spec.ts'],
+        [unit, 'apps/extension/src/stored.spec.ts'],
+        [unit, 'apps/extension/stored.test.ts'],
+      ])
+        assert.deepEqual(rename(from, to), ['deleted-test'], to);
+      assert.deepEqual(rename(FLOW, 'apps/extension/e2e/more/list.spec.ts'), []);
+      assert.deepEqual(rename(unit, 'packages/shared/src/stored.test.ts'), []);
+    });
+
+    it('finds nothing in the flows of the template', () => {
+      const folder = new URL(
+        '../../plugins/factory/templates/extension/apps/extension/e2e/',
+        import.meta.url,
+      );
+      for (const name of ['content.spec.ts', 'settings.spec.ts', 'site.ts']) {
+        const lines = readFileSync(new URL(name, folder), 'utf8').split(/\r?\n/);
+        const added = lines.map((line) => `+${line}`);
+        assert.deepEqual(rules(diff(`apps/extension/e2e/${name}`, added)), [], name);
+      }
+    });
   });
 
   it('runs as a CLI: exit 0 when clean, 1 with findings, 2 on bad usage', () => {

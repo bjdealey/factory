@@ -146,13 +146,16 @@ async function main(argv) {
       detail: `guard hooks ${hooks.have} in this repo (${hooks.state})`,
     });
   }
-  // Its Operate files (.factory/operate/TRIAGE.md, the triager and hotfixer, the Sentry poller),
+  // Its Operate files (.factory/operate/TRIAGE.md, the triager and hotfixer, and but for an extension the Sentry poller),
   // rendered from this plugin's templates: say if a newer plugin has changed them.
   let operate = null;
   let mobile = false;
+  let extension = false;
   try {
-    // An app has no staging: GitHub builds and runs it.
-    mobile = Boolean(readProduct(projectDir)?.mobile);
+    // An app has no staging: GitHub builds and runs it. Nor has an extension, which is built here.
+    const product = readProduct(projectDir);
+    mobile = Boolean(product?.mobile);
+    extension = Boolean(product?.extension);
     operate = operateStatus(projectDir);
   } catch (err) {
     if (!(err instanceof ProductError)) throw err;
@@ -169,7 +172,7 @@ async function main(argv) {
         : `run in your own terminal: node "${join(PLUGIN_ROOT, 'scripts', 'add-operate.mjs')}" --update --dir "${projectDir}", then open a PR into develop with what it changed`,
     );
   }
-  if (cloud && inRepo && repo.ok && hooks.state !== 'none' && !mobile) {
+  if (cloud && inRepo && repo.ok && hooks.state !== 'none' && !mobile && !extension) {
     const staging = await stagingAccess(projectDir, env);
     if (staging.blocked) {
       warnings.push(

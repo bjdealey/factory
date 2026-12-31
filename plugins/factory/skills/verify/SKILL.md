@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Runs the factory's Verify stage on a product repo - six checks against the staging deployment of develop, or a mobile app's preview run, a fix loop back through Build for anything blocking, then one release PR into main whose body is the release dossier - and waits for Gate 2, then watches the release read-only. Never asks anything. Use when Build hands off, when /factory:resume says verify or gate2, or to refresh the release PR.
+description: Runs the factory's Verify stage on a product repo - six checks against the staging deployment of develop, a mobile app's preview run or an extension's build, a fix loop back through Build for anything blocking, then one release PR into main whose body is the release dossier - and waits for Gate 2, then watches the release read-only. Never asks anything. Use when Build hands off, when /factory:resume says verify or gate2, or to refresh the release PR.
 allowed-tools: Read, Write, Glob, Grep, Skill, Workflow, Bash(node:*), Bash(git fetch:*), Bash(git status:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -22,7 +22,7 @@ These steps are the whole skill: don't invoke it again or search for its files. 
   tell the user to open a new Claude Code session in the product folder and run
   `/factory:verify` there, and stop.
 - **Test the real staging deployment of `develop` HEAD**, never a local build. A mobile product has no
-  staging: its evidence is the run of `mobile-preview.yml` on `develop` HEAD, which GitHub makes.
+  staging: its evidence is the run of `mobile-preview.yml` on `develop` HEAD, which GitHub makes. Nor has a browser extension: see "A browser extension" below before you begin.
 - **Never merge into `main`**, never run or re-run `release.yml`, and never open the release PR
   while a blocking finding stands. The only merge here is the version bump into `develop`, which
   you make in step 4 with `merge-bump.mjs`, never by hand or through an agent.
@@ -169,6 +169,22 @@ It records `gate gate2 passed` and the outcome in the ledger itself:
 | `released`              | `ledger release <tag>`: stage `operate`. Say the tag is live or, for a mobile product, that the stores took it for testers and Apple can still hold it.                                                                                                                                    |
 | `rolled-back`, `failed` | `ledger block` with release.yml's issue. Report `detail` and the issue; Operate triages it. Never re-run `release.yml`: only the user may (`gh workflow run release.yml -f ref=<previous tag>`; for a mobile product, "Re-run failed jobs" on the run). |
 | `timeout`               | Nothing. For a mobile product whose `run` is there, start the watch again and end your turn without a message, but the first time say that Expo's queue can take hours and, in a cloud session, that `/factory:resume` picks it up if nothing happens here. Otherwise say that `release.yml` is still running and that `/factory:verify` picks it up again.                                                                                                        |
+
+## A browser extension
+
+A product with `apps/extension/` goes through the same steps. Where they speak of an address, a deploy or an error report, this holds
+instead:
+
+- **Step 1** waits up to 30 minutes for ci on `develop`, then builds `develop` HEAD in `.factory/preview/<sha>/` in this repo and starts it in
+  Chromium. That build is what's tested. Give the command the same time limit. If the `preview` check failed, its `detail` says why. A
+  missing browser is the one thing you may put right yourself: run the `playwright install chromium` command that it names, in the preview's own folder, then step 1 again, once.
+- **Step 2:** say that the checks run on the extension built from `develop`, on sample pages.
+- **Step 4:** the three lines are the PR link, the version, and **"Merging it is Gate 2: it publishes the extension as a zip on GitHub.
+  Browsers don't update by themselves."** Add that no check opened the live site, and that the PR says how to try this build on it, and
+  in Edge, before merging.
+- **Step 6:** the watch takes up to 45 minutes. `released`: say that the version is on the Releases page, with its link, and that each
+  person installs or updates it by hand, as the notes there say. `failed`: nothing was published, and nobody's version changed. Report the issue, which names the
+  step. Only the user may run the workflow again, with "Re-run failed jobs" on the run. There is no rollback to run: every earlier version stays on the Releases page.
 
 ## Resuming
 

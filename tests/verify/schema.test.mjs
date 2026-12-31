@@ -21,6 +21,7 @@ describe('verify-findings.schema.json', () => {
         finding(),
         finding({ fixBy: 'you', risk: 'high', area: 'api', files: [] }),
         finding({ area: 'mobile' }),
+        finding({ area: 'extension' }),
       ],
       warnings: ['README mentions a script that no longer exists'],
       evidence: [{ label: 'E2E', detail: '41/42 passed against staging', url: '' }],

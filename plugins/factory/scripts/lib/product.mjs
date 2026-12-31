@@ -2,6 +2,7 @@
 // A product's settings, .factory/product.json (spec/interfaces.md, "Product settings"). Everything
 // that reads them does it here. The file is committed from 0.12.0; without it a product made
 // earlier works as it did, so readers get null.
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -13,6 +14,12 @@ import { join } from 'node:path';
  * @property {string} ascApp  App Store Connect's app id; empty until setup
  */
 /**
+ * @typedef {object} Extension
+ * @property {string} key  the public half of its RSA key, which fixes its ID. It isn't secret
+ * @property {string[]} sites  Chrome's match patterns for where it runs and what it may contact
+ * @property {string[]} permissions  storage, and what else the owner approved
+ */
+/**
  * @typedef {object} Product
  * @property {string} name
  * @property {string} owner
@@ -21,10 +28,11 @@ import { join } from 'node:path';
  * @property {string} [description]
  * @property {string[]} [platforms]
  * @property {Mobile} [mobile]
+ * @property {Extension} [extension]
  * @property {string[]} [existing]  an adopted repo's own files, which the factory's checks skip
  */
 
-export const PLATFORMS = ['web', 'api', 'mobile', 'desktop'];
+export const PLATFORMS = ['web', 'api', 'mobile', 'extension', 'desktop'];
 export const PRODUCT_FILE = '.factory/product.json';
 const STORES = ['ios', 'android'];
 /**
@@ -85,6 +93,10 @@ export function platformProblem(platforms) {
   if (unknown.length) return `unknown platform: ${unknown.join(', ')}`;
   if (new Set(platforms).size < platforms.length) return 'each platform goes in once';
   if (platforms.includes('desktop')) return 'desktop: the factory has no template for it yet';
+  if (platforms.includes('extension') && platforms.length > 1) {
+    const others = platforms.filter((p) => p !== 'extension').join(' and ');
+    return `extension with ${others}: an extension is a product of its own, so make two`;
+  }
   if (platforms.includes('mobile') && platforms.length > 1) {
     const others = platforms.filter((p) => p !== 'mobile').join(' and ');
     return `mobile with ${others}: one product is either an app or a site, so make two`;
@@ -130,6 +142,131 @@ function mobileProblem(mobile) {
   return null;
 }
 
+/** What an extension may ask the browser for, besides its sites. */
+const PERMISSIONS = ['storage', 'alarms', 'notifications'];
+/** Why some of the others can't be had: they reach pages that the owner didn't approve. */
+const WIDE_PERMISSIONS = ['activeTab', 'contextMenus'];
+
+/**
+ * Endings that many owners share, where a `*.` would take in strangers' sites. It isn't the whole public suffix
+ * list, so Define explains every `*.` to the owner.
+ */
+const SHARED_ENDINGS = new Set(
+  (
+    'co.uk org.uk me.uk ltd.uk plc.uk net.uk ac.uk gov.uk nhs.uk sch.uk police.uk com.au net.au org.au edu.au gov.au id.au ' +
+    'co.nz net.nz org.nz govt.nz ac.nz co.za org.za co.in net.in org.in co.jp ne.jp or.jp ac.jp co.kr or.kr com.br net.br org.br ' +
+    'com.mx com.ar com.co com.tr com.cn net.cn org.cn com.hk com.tw com.sg com.my co.id co.th com.ph com.vn co.il com.ua com.pl ' +
+    'com.es com.pt uk.com us.com eu.com github.io githubusercontent.com gitlab.io pages.dev workers.dev web.app firebaseapp.com ' +
+    'appspot.com run.app blogspot.com netlify.app vercel.app herokuapp.com onrender.com fly.dev railway.app azurewebsites.net ' +
+    'cloudfront.net amazonaws.com s3.amazonaws.com myshopify.com wordpress.com wixsite.com webflow.io surge.sh ngrok.io glitch.me'
+  ).split(' '),
+);
+
+/** Why an extension can't have this site, or null. @param {unknown} site */
+function siteProblem(site) {
+  if (typeof site !== 'string') return 'each site must be text';
+  const no = (/** @type {string} */ why) => `the site "${site}" ${why}`;
+  const example = 'such as https://www.example.com/*';
+  if (/^(?:<all_urls>|(?:https?|\*):\/\/\*(?:\/.*)?)$/.test(site))
+    return no('would take in every site');
+  if (/^(?:http|\*):\/\//.test(site)) return no('must start with https://');
+  const parts = /^https:\/\/([^/]*)(\/.*)?$/s.exec(site);
+  if (!parts) return no(`must be a pattern for https pages, ${example}`);
+  const [, host, path] = parts;
+  if (/:\d*$/.test(host)) return no("can't have a port");
+  if (path === undefined) return no(`needs a path, ${example}`);
+  if (!/^\/[\w\-.~!$&()*+=:@%/?]*$/.test(path)) return no("has a character that a path can't have");
+  const name = host.replace(/^\*\./, '');
+  if (name.includes('*'))
+    return no('can have a * only at the start of its host, as in *.example.com');
+  const label = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
+  if (!new RegExp(`^${label}(?:\\.${label})*$`).test(name))
+    return no('needs a host of lower-case letters, digits, dots and hyphens');
+  if (!name.includes('.')) return no(`needs a host of at least two parts, ${example}`);
+  if (!/\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(name))
+    return no("needs a name, and can't be an address of numbers");
+  if (SHARED_ENDINGS.has(name))
+    return no(`would take in sites that aren't one owner's: ${name} is an ending that many share`);
+  return null;
+}
+
+/** @param {unknown} key */
+function isKey(key) {
+  if (typeof key !== 'string') return false;
+  const der = Buffer.from(key, 'base64');
+  try {
+    const found = createPublicKey({ key: der, format: 'der', type: 'spki' });
+    return (
+      found.asymmetricKeyType === 'rsa' &&
+      found.asymmetricKeyDetails?.modulusLength === 2048 &&
+      found.export({ format: 'der', type: 'spki' }).toString('base64') === key
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** @param {any} extension */
+function extensionProblem(extension) {
+  if (!extension || typeof extension !== 'object' || Array.isArray(extension))
+    return 'an extension needs its settings: a key, sites and permissions';
+  const { key, sites, permissions } = extension;
+  if (!Array.isArray(sites) || !sites.length)
+    return 'an extension needs at least one site, such as https://www.example.com/*';
+  for (const site of sites) {
+    const problem = siteProblem(site);
+    if (problem) return problem;
+  }
+  if (new Set(sites).size < sites.length) return 'each site goes in once';
+  if (!Array.isArray(permissions) || !permissions.includes('storage'))
+    return 'the permissions must be a list with storage in it';
+  for (const name of permissions) {
+    if (PERMISSIONS.includes(name)) continue;
+    const why = WIDE_PERMISSIONS.includes(name)
+      ? 'it can see pages outside the approved sites'
+      : "it reaches further than the factory's checks do";
+    return `an extension can't have the permission "${name}": ${why}. It can have alarms and notifications`;
+  }
+  if (new Set(permissions).size < permissions.length) return 'each permission goes in once';
+  if (!isKey(key)) return 'the key must be a 2048-bit RSA public key';
+  return null;
+}
+
+/**
+ * A new extension's settings, from what the owner approved. Throws ProductError for a site or a permission that
+ * reaches too far.
+ * @param {string[]} sites @param {string[]} permissions  storage is always there @param {string} key
+ * @returns {Extension}
+ */
+export function extensionSettings(sites, permissions, key) {
+  const problem = extensionProblem({
+    key,
+    sites,
+    permissions: ['storage', ...permissions.filter((p) => p !== 'storage')],
+  });
+  if (problem) throw new ProductError(problem);
+  const inOrder = PERMISSIONS.filter((p) => p === 'storage' || permissions.includes(p));
+  return { key, sites: [...sites], permissions: inOrder };
+}
+
+/**
+ * What an extension may reach that it couldn't before. A site is compared as it's written: a wider one is new, and so
+ * is one that was made narrower.
+ * @param {{ sites: string[], permissions: string[] } | null} before  null when nothing was released
+ * @param {{ sites: string[], permissions: string[] }} now
+ */
+export function addedAccess(before, now) {
+  const added = (/** @type {'sites' | 'permissions'} */ kind) =>
+    now[kind].filter((one) => !before?.[kind].includes(one));
+  return { sites: added('sites'), permissions: added('permissions') };
+}
+
+/** The public half of a new key. The other half is never written, or returned: nothing needs it. */
+export function newExtensionKey() {
+  const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+}
+
 /** A file or folder inside the repo, from its root. @param {unknown} path */
 const isRepoPath = (path) =>
   typeof path === 'string' &&
@@ -152,7 +289,7 @@ function problemWith(product) {
   for (const field of ['title', 'description'])
     if (product[field] !== undefined && typeof product[field] !== 'string')
       return `${field} must be text`;
-  const { platforms, mobile, existing } = product;
+  const { platforms, mobile, extension, existing } = product;
   if (platforms !== undefined) {
     if (!Array.isArray(platforms) || !platforms.length) return 'platforms must be a list';
     // Not platformProblem: new-repo.mjs made products before 0.12.0 with whatever it was given.
@@ -162,6 +299,12 @@ function problemWith(product) {
   if (mobile !== undefined) {
     if (!platforms?.includes('mobile')) return "it has mobile settings, but isn't a mobile product";
     const problem = mobileProblem(mobile);
+    if (problem) return problem;
+  }
+  if (extension !== undefined && !platforms?.includes('extension'))
+    return "it has an extension's settings, but isn't an extension";
+  if (platforms?.includes('extension')) {
+    const problem = platformProblem(platforms) ?? extensionProblem(extension);
     if (problem) return problem;
   }
   if (existing !== undefined && !(Array.isArray(existing) && existing.every(isRepoPath)))

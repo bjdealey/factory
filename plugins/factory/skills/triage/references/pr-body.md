@@ -22,5 +22,9 @@ by itself if the smoke check fails. For a mobile product, merging sends the fix 
 nothing is rolled back: a store can't take a build back. The next Build or Verify brings the fix into `develop`. The next
 daily run comments on the issue whether the error stopped.
 
+For a browser extension there is no `## Sentry` section. An `## Access` section says that no site or permission was added, and
+`## Merging` that merging publishes a zip on GitHub, which everyone installs by hand. The daily run then comments on the issue
+that the version is published.
+
 Each hotfix bumps the patch version, because `release.yml` refuses a version that's already
 released. If two hotfixes are open, the second one you merge needs its version bumped again.

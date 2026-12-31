@@ -14,6 +14,15 @@ import { fileURLToPath } from 'node:url';
 /** The plugin's templates folder. */
 export const TEMPLATES_DIR = fileURLToPath(new URL('../../templates/', import.meta.url));
 
+/**
+ * The folders with Operate's files, for a product's platforms. An extension's come over the ones that every product has.
+ * @param {string[]} platforms
+ */
+export const operateSources = (platforms) =>
+  ['operate', ...(platforms.includes('extension') ? ['operate-extension'] : [])].map((name) =>
+    join(TEMPLATES_DIR, name),
+  );
+
 const PLACEHOLDER = /(?<!\$)\{\{\s*([A-Za-z][\w.]*)\s*\}\}/g;
 const LEFTOVER = /(?<!\$)\{\{/;
 const BINARY = new Set([

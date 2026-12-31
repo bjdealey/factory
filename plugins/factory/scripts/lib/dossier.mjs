@@ -15,7 +15,7 @@ export const SECTIONS = [
   'Not in this release',
 ];
 const GATE_LINE =
-  /^\*\*Merging this PR is Gate 2\.\*\* It (?:deploys v(\d+\.\d+\.\d+\S*) to production|sends v(\d+\.\d+\.\d+\S*) to testers on (?:TestFlight|Google Play|TestFlight and Google Play))\./;
+  /^\*\*Merging this PR is Gate 2\.\*\* It (?:deploys v(\d+\.\d+\.\d+\S*) to production|sends v(\d+\.\d+\.\d+\S*) to testers on (?:TestFlight|Google Play|TestFlight and Google Play)|publishes v(\d+\.\d+\.\d+\S*) as a zip on GitHub)\./;
 
 /** Files that an adopted repo shares with the factory: adopting merges or keeps its own. */
 const SHARED = [
@@ -55,6 +55,12 @@ const SECRETS = [
  * @property {{ calls: number, share: number, cap: number }} budget
  * @property {{ number: number, title: string }[]} deferred open factory:planned issues
  * @property {MobileRelease} [mobile] for an app, which has no staging and no production
+ * @property {ExtensionRelease} [extension] for a browser extension, which has neither, and no way back but by hand
+ */
+/**
+ * @typedef {object} ExtensionRelease
+ * @property {string} name the product's, which the zip and its folder have too
+ * @property {{ sites: string[], permissions: string[] }} added what it can reach that the previous version couldn't
  */
 /**
  * @typedef {object} MobileRelease
@@ -217,6 +223,49 @@ function mobileText(d, mobile) {
   };
 }
 
+const UNTRIED = "The live site wasn't tested: the flows run on sample pages.";
+/**
+ * What no check of an extension can tell, and how the owner can. `ciUrl` is the run that kept the build.
+ * @param {string} ciUrl
+ */
+export const untried = (ciUrl) =>
+  `${UNTRIED} Before merging, try this build on it: download the artifact "extension" at the bottom of ${ciUrl || "develop's newest ci run"} (GitHub keeps it for 14 days), unzip it and load the folder, in a browser profile made for this. It has the same ID as the installed version and would share its settings. Try it in Edge too.`;
+
+/** An extension's own words in the dossier. @param {DossierInput} d @param {ExtensionRelease} extension */
+function extensionText(d, { name, added }) {
+  const list = (/** @type {string[]} */ all) => all.map((one) => `\`${one}\``).join(', ');
+  const releases = `https://github.com/${d.repo}/releases`;
+  const any = added.sites.length + added.permissions.length;
+  const since = d.previousTag
+    ? `that ${d.previousTag} didn't have`
+    : 'all new, as nothing was released before';
+  return {
+    gate: `It publishes v${d.version} as a zip on GitHub. Browsers don't update by themselves.`,
+    needs: [
+      `- ⚠ **Needed from you:** ${untried(d.ciUrl)}`,
+      '- **After merging,** everyone who uses it, you too, installs the new version by hand. Its notes on the Releases page say how.',
+    ],
+    look: any ? ['⚠ new access'] : [],
+    evidence: `- Preview: built from \`develop\` and run in Chromium (sha ${d.sha.slice(0, 7)})`,
+    risks: any
+      ? [
+          `- ⚠ New access, ${since}:`,
+          ...(added.sites.length ? [`  - Sites: ${list(added.sites)}`] : []),
+          ...(added.permissions.length ? [`  - Permissions: ${list(added.permissions)}`] : []),
+        ]
+      : [`- New access: none. It has no site and no permission ${since}.`],
+    ships: [],
+    wrong: [
+      "- If the release fails, nothing is published, nobody's version changes, and an issue says which step failed.",
+      d.previousTag
+        ? `- If this version is bad, install the one before by hand: download \`${name}-${d.previousTag}.zip\` from [${d.previousTag}](${releases}/tag/${d.previousTag}), put its folder in the place of the new one, and choose Reload on the extension. What was saved in it stays.`
+        : '- There is no earlier version to install. If this one is bad, remove it in the browser, which also deletes what was saved in it.',
+      `- To stop others installing it, delete it on the [Releases page](${releases}), or say so in its notes. Their browsers tell them nothing.`,
+      '- Then fix it in a newer version, through a hotfix PR into `main`.',
+    ],
+  };
+}
+
 /**
  * The release PR body.
  * @param {DossierInput} d
@@ -226,7 +275,10 @@ export function renderDossier(d) {
   const evidence = d.evidence.map((e) => `${e.label}: ${link(e.detail, e.url)}`);
   const high = d.ships.filter((s) => s.risk === 'high');
   const factory = factoryFiles(d.changedFiles);
-  const app = d.mobile && mobileText(d, d.mobile);
+  const extension = d.extension && extensionText(d, d.extension);
+  const app = extension ?? (d.mobile && mobileText(d, d.mobile));
+  // An extension's stands at the top.
+  const warnings = extension ? d.warnings.filter((w) => !w.startsWith(UNTRIED)) : d.warnings;
   const rollback = d.previousTag
     ? [
         `- Automatic: if the production smoke check fails, \`release.yml\` redeploys ${d.previousTag} within 15 minutes and opens an issue.`,
@@ -238,6 +290,7 @@ export function renderDossier(d) {
       ];
   // What the owner should read first; each is spelled out in its own section.
   const look = [
+    ...(extension?.look ?? []),
     ...(high.length ? [`high-risk ${high.map((s) => `#${s.number}`).join(', ')}`] : []),
     ...(d.gate1Risks.length ? [count(d.gate1Risks.length, 'known risk')] : []),
     ...(d.notes.length ? [count(d.notes.length, 'launch note')] : []),
@@ -270,11 +323,12 @@ export function renderDossier(d) {
     `- Doubt-review risks from Gate 1 still open: ${d.gate1Risks.length ? '' : 'none'}`.trimEnd(),
     ...d.gate1Risks.map((r) => `  - ${r}`),
     ...d.notes.map((n) => `- Launch note: ${n}`),
+    ...(extension?.risks ?? []),
     '',
-    ...(d.warnings.length
+    ...(warnings.length
       ? folded(
-          `${count(d.warnings.length, 'warning')} that ${d.warnings.length === 1 ? "doesn't" : "don't"} block`,
-          d.warnings,
+          `${count(warnings.length, 'warning')} that ${warnings.length === 1 ? "doesn't" : "don't"} block`,
+          warnings,
         )
       : []),
     '## Migrations',
@@ -309,7 +363,7 @@ export function checkDossier(text) {
   const problems = [];
   if (!GATE_LINE.test(body.split('\n')[0] ?? '')) {
     problems.push(
-      'the first line must be "**Merging this PR is Gate 2.** It deploys v<x.y.z> to production." or, for an app, "… It sends v<x.y.z> to testers on <stores>."',
+      'the first line must be "**Merging this PR is Gate 2.** It deploys v<x.y.z> to production." or, for an app, "… It sends v<x.y.z> to testers on <stores>.", or, for an extension, "… It publishes v<x.y.z> as a zip on GitHub."',
     );
   }
   let last = -1;
@@ -332,5 +386,5 @@ export function checkDossier(text) {
 /** The version a dossier releases, or null. @param {string} text */
 export const dossierVersion = (text) => {
   const line = GATE_LINE.exec(text.replace(/\r\n/g, '\n'));
-  return line?.[1] ?? line?.[2] ?? null;
+  return line?.[1] ?? line?.[2] ?? line?.[3] ?? null;
 };

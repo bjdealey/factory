@@ -150,6 +150,21 @@ describe('next action', () => {
     assert.match(sessionSummary({ ...fixture('gate2-pending'), ...app }).join('\n'), /to testers/);
   });
 
+  test("an extension's texts speak of its preview and the zip", () => {
+    const helper = { platforms: /** @type {any} */ (['extension']) };
+    const seen = [
+      nextAction({ ...fixture('mid-build'), stage: 'verify', ...helper }).text,
+      nextAction({ ...fixture('gate2-pending'), ...helper }).text,
+      nextAction({ ...fixture('released'), ...helper }).text,
+      ...sessionSummary({ ...fixture('gate2-pending'), ...helper }),
+      ...sessionSummary({ ...fixture('released'), ...helper }),
+    ];
+    assert.match(seen[0], /by building its preview here/);
+    assert.match(seen[1], /to publish it as a zip on GitHub\.$/);
+    assert.match(seen[2], /^Released v[\d.]+ as a zip on GitHub\. /);
+    assert.doesNotMatch(seen.join('\n'), /staging|production|testers|\bstores?\b/);
+  });
+
   test('the summary shows the block reason and issue counts', () => {
     const lines = sessionSummary(fixture('blocked'));
     assert.match(lines.join('\n'), /Blocked since 2026-12-16 \(issue #7\)\./);

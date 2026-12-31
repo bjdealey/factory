@@ -26,7 +26,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "enum": ["web", "api", "mobile", "desktop"] }
+      "items": { "enum": ["web", "api", "mobile", "extension", "desktop"] }
     },
     "stage": { "$ref": "#/$defs/stage" },
     "gates": {

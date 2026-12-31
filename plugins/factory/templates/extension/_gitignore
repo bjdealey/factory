@@ -1,0 +1,30 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Secrets: only the example file is committed
+.env*
+!.env.example
+# An extension's private key: nothing here needs one
+*.pem
+*.key
+
+# Claude: personal settings stay local, and Build's agents work in worktrees here. Untracked, those
+# would make the quality gate check the main checkout, and eslint lint every worktree (CP6).
+.claude/settings.local.json
+.claude/worktrees/
+
+# Factory: the ledger, logs and run records stay local; the hooks and Operate files are committed
+.factory/*
+!.factory/hooks/
+!.factory/operate/
+# So are the product's settings, and what its protection is
+!.factory/product.json
+!.factory/protection/

@@ -21,8 +21,14 @@ import { originRepo } from './gh-rest.mjs';
 import { GUARD_DIR } from './hooks.mjs';
 import { pluginVersion } from './plugin.mjs';
 import { pnpmInstall } from './pnpm.mjs';
-import { PRODUCT_FILE, factoryPlaces, platformProblem } from './product.mjs';
-import { TEMPLATES_DIR, planRender } from './templates.mjs';
+import {
+  PRODUCT_FILE,
+  ProductError,
+  factoryPlaces,
+  parseProduct,
+  platformProblem,
+} from './product.mjs';
+import { TEMPLATES_DIR, operateSources, planRender } from './templates.mjs';
 
 export const ADOPT_BRANCH = 'factory/adopt';
 /** In the message of every commit the script makes: how it knows its own branch. */
@@ -30,6 +36,9 @@ export const ADOPT_TRAILER = 'Factory-Adopt: v1';
 export const ADOPT_INTENT = '.factory/adopt.intent.md';
 /** Kept as they are, and no code: the settings don't list them, but nothing checks them either. */
 const KEPT = /^(?:readme|licen[cs]e)(?:\.\w+)?$/i;
+/** All that a repo may have for an extension. A README that is a script isn't one. */
+const NO_CODE =
+  /^(?:(?:readme|licen[cs]e)(?:\.(?:md|markdown|txt|rst|adoc))?|\.gitignore|\.gitattributes)$/i;
 /** The only existing files that change. */
 export const MERGED = ['package.json', '.gitignore', '.gitattributes', '.prettierignore'];
 /** Folders that the factory's stages write in later, so they are never wholly the owner's. */
@@ -288,6 +297,21 @@ function sourceOfPages(name, options) {
   }
 }
 
+/**
+ * The extension's settings on this script's own branch, on GitHub or here, or null when there are none.
+ * @param {Repo} repo @param {NodeJS.ProcessEnv} env
+ */
+export function branchExtension(repo, env) {
+  const at = repo.tip || `refs/heads/${ADOPT_BRANCH}`;
+  const text = gitIn(repo.root, ['show', `${at}:${PRODUCT_FILE}`], { env });
+  try {
+    return text.ok ? (parseProduct(text.out).extension ?? null) : null;
+  } catch (err) {
+    if (!(err instanceof ProductError)) throw err;
+    return null;
+  }
+}
+
 /** The first few of a list, for a message. @param {string[]} items */
 const some = (items) =>
   items.length > 5
@@ -313,11 +337,14 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
   const paths = [...tree.keys()];
 
   const wrong = platformProblem(platforms);
-  if (wrong) no(wrong, 'choose web, or web and api, or mobile');
-  const sources = ['common', ...(wrong ? [] : platforms), 'operate']
-    // The api is part of web's template.
-    .filter((name) => name !== 'api')
-    .map((name) => join(TEMPLATES_DIR, name));
+  if (wrong) no(wrong, 'choose web, or web and api, or mobile, or extension');
+  const sources = [
+    ...['common', ...(wrong ? [] : platforms)]
+      // The api is part of web's template.
+      .filter((name) => name !== 'api')
+      .map((name) => join(TEMPLATES_DIR, name)),
+    ...operateSources(wrong ? [] : platforms),
+  ];
   const files = planRender(sources, join(tmpdir(), 'factory-no-such-folder'), values);
   for (const file of filesUnder(GUARD_DIR))
     files.set(`.factory/hooks/${file}`, readFileSync(join(GUARD_DIR, file)));
@@ -328,6 +355,16 @@ export function planAdoption(repo, { platforms, values, settings, intent }) {
 
   if (tree.has(PRODUCT_FILE) || tree.has('.factory/hooks/guard.mjs')) {
     no('this is a factory product already', 'run /factory:start "<feature>" to add to it');
+    const nothing = { added: [], merged: {}, existing: [], live: [], renamed: [] };
+    return { problems, files, ...nothing, jekyll: { kind: 'none', lines: [] } };
+  }
+
+  const code = platforms.includes('extension') ? paths.filter((p) => !NO_CODE.test(p)) : [];
+  if (code.length) {
+    no(
+      `an extension can't be added to a repo that has code: nothing here has tried its build and checks beside someone else's files. This one has ${some(code)}`,
+      'make a new repo on GitHub with only a README, and start the extension there',
+    );
     const nothing = { added: [], merged: {}, existing: [], live: [], renamed: [] };
     return { problems, files, ...nothing, jekyll: { kind: 'none', lines: [] } };
   }

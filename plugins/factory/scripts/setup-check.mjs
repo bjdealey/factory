@@ -20,8 +20,8 @@ import {
 import { usesRest } from './lib/gh-rest.mjs';
 import { PLUGIN_ROOT } from './lib/plugin.mjs';
 
-const USAGE = `usage: node setup-check.mjs [--platforms web,api] [--json]
-       node setup-check.mjs --product <owner/name> [--platforms web,api] [--stores ios,android] [--json]
+const USAGE = `usage: node setup-check.mjs [--platforms web,api|mobile|extension] [--json]
+       node setup-check.mjs --product <owner/name> [--platforms web,api|mobile|extension] [--stores ios,android] [--json]
        node setup-check.mjs --confirm <step-id> [--product <owner/name>]
   (a product step's confirmation counts for that product only, so it needs --product)
 It needs your own computer. In a cloud session it checks nothing: with --product it lists the steps

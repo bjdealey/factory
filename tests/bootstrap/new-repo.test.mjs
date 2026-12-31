@@ -3,7 +3,15 @@
 // then installing, checking and updating the guard hooks.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -187,6 +195,45 @@ describe('new-repo for an app', () => {
   });
 });
 
+describe('new-repo for an extension', () => {
+  // The stand-in for GitHub has one repo, so each product gets its own.
+  const boxes = [sandbox(), sandbox()];
+  after(() => boxes.forEach((box) => box.cleanup()));
+
+  it('makes one with its sites, its permissions and a key of its own, and no private key', () => {
+    const sites = ['https://www.example.com/*', 'https://*.example.org/shop/*'];
+    const keys = boxes.map((box) => {
+      const name = 'helper';
+      const dir = join(box.root, name);
+      const access = ['--sites', sites.join(','), '--permissions', 'alarms'];
+      const args = ['--name', name, '--platforms', 'extension', ...access, '--dir', dir];
+      const r = box.newRepo(args);
+      assert.equal(r.status, 0, r.stderr);
+      const tracked = box.git(['ls-files'], dir).split('\n');
+      assert.ok(tracked.includes('apps/extension/manifest.base.json'));
+      assert.ok(!tracked.some((f) => /^(apps\/(web|api|mobile)|e2e)\//.test(f)));
+      const settings = JSON.parse(box.git(['show', 'main:.factory/product.json'], dir));
+      assert.deepEqual(settings.platforms, ['extension']);
+      const { key, ...rest } = settings.extension;
+      assert.deepEqual(rest, { sites, permissions: ['storage', 'alarms'] });
+      const ledger = JSON.parse(readFileSync(join(dir, '.factory', 'ledger.json'), 'utf8'));
+      assert.deepEqual(ledger.platforms, ['extension']);
+      // Every file, also those that git ignores. PKCS#8 and PKCS#1 in base64 start like this, as text or not.
+      const secret = /PRIVATE KEY|MII[EJ][\w+/]{2}[IQ]BA/;
+      assert.doesNotMatch(r.stdout + r.stderr, secret);
+      for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true }))
+        if (entry.isFile())
+          assert.doesNotMatch(
+            readFileSync(join(entry.parentPath, entry.name), 'latin1'),
+            secret,
+            entry.name,
+          );
+      return key;
+    });
+    assert.notEqual(keys[0], keys[1]);
+  });
+});
+
 describe('new-repo refuses', () => {
   const box = sandbox();
   after(box.cleanup);
@@ -208,6 +255,7 @@ describe('new-repo refuses', () => {
   it('platforms it has no template for, and an app without its settings, by name', () => {
     const id = ['--app-id', 'com.example.player'];
     const stores = ['--stores', 'ios'];
+    const sites = ['--sites', 'https://www.example.com/*'];
     for (const [platforms, rest, why] of /** @type {[string, string[], RegExp][]} */ ([
       ['desktop', [], /^desktop: .*no template/],
       ['web,desktop', [], /^desktop: /],
@@ -222,6 +270,14 @@ describe('new-repo refuses', () => {
       ['mobile', [...id, '--stores', 'ios,amazon'], /^the stores must be/],
       ['web', id, /only for mobile/],
       ['web', stores, /only for mobile/],
+      ['extension', [], /^an extension needs at least one site/],
+      ['extension', ['--sites', 'https://*.co.uk/*'], /an ending that many share/],
+      ['extension', [...sites, '--permissions', 'tabs'], /permission "tabs"/],
+      ['extension', [...sites, ...stores], /only for mobile/],
+      ['extension,web', sites, /^extension with web: an extension is a product of its own/],
+      ['mobile,extension', sites, /^extension with mobile: /],
+      ['web', sites, /only for an extension/],
+      ['mobile', [...id, ...stores, '--permissions', 'alarms'], /only for an extension/],
     ])) {
       const dir = join(box.root, 'refused');
       const args = ['--name', 'refused', '--platforms', platforms, ...rest, '--dir', dir];

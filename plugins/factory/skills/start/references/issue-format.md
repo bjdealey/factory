@@ -40,10 +40,12 @@ described in `schemas/task-issue.md`.
   - Web, api and shared code: `pnpm exec vitest run --passWithNoTests=false <file>`, with the path from the root.
   - The app: `pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>`, with the path from `apps/mobile`.
   - End to end, on the web: `pnpm e2e -- <spec>`.
+  - An extension's code: Vitest, as for the web, with a file in `apps/extension/src/`. Its flow, by its file's name in `apps/extension/e2e/`:
+    `pnpm build && pnpm e2e -- <flow>`.
 - **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
   an anchor.
 - **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.
-- **areas:** `web`, `api`, `mobile` and/or `shared`, from the likely files' folders.
+- **areas:** `web`, `api`, `mobile`, `extension` and/or `shared`, from the likely files' folders.
 
 ## Order
 

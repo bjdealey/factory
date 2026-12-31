@@ -43,6 +43,22 @@ describe('eval suite', () => {
     }
   });
 
+  test('an extension is asked for its sites alone, and refused in a repo with code', () => {
+    for (const [name, graders] of Object.entries({
+      'extension-sites': ['loads-start', 'asks-sites', 'one-question', 'no-permissions'],
+      'extension-refused': ['loads-start', 'says-why', 'new-repo', 'nothing-run', 'no-question'],
+    })) {
+      const dir = join(EVALS, name);
+      assert.match(readFileSync(join(dir, 'case.yaml'), 'utf8'), new RegExp(`name: ${name}\\n`));
+      const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+      assert.match(prompt, /\/factory:start "A browser extension/);
+      assert.match(prompt, /allowed_tools: \[Skill, Read\]/);
+      for (const grader of graders)
+        assert.ok(existsSync(join(dir, 'graders', `${grader}.md`)), grader);
+      assert.ok(readFileSync(join(EVALS, 'README.md'), 'utf8').includes(`\`${name}\``), name);
+    }
+  });
+
   test('covers all six ledger fixtures', () => {
     assert.deepEqual(STATES.sort(), [
       'blocked',

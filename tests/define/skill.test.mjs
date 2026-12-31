@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { parseCommand } from '../../plugins/factory/scripts/gh.mjs';
+import { PROTECTED } from '../../plugins/factory/scripts/lib/constraint-check.mjs';
 
 const read = (/** @type {string} */ path) =>
   readFileSync(new URL(`../../plugins/factory/${path}`, import.meta.url), 'utf8');
@@ -183,6 +184,67 @@ describe('the start skill', () => {
     assert.doesNotMatch(skill, /Record mobile/);
     assert.match(step(3), /`mobile\.expoProject` or `mobile\.ascApp` .* on `<branch>`, and commit/);
     assert.match(step(3), /--platforms mobile --stores <its stores>/);
+  });
+
+  it('settles the sites and permissions of an extension, and says first that it has no store', () => {
+    const text = step(1);
+    assert.match(text, /\*\*Before they choose an extension, say\*\* that there's no store/);
+    assert.match(text, /installs and updates by hand/);
+    assert.match(text, /\*\*For `extension` only\*\*, two more, one question each/);
+    assert.match(text, /If one has `\*\.`, say that it takes in every host under that name/);
+    assert.match(text, /a path after the host limits only where its script runs/);
+    assert.ok(text.indexOf('**Sites:**') < text.indexOf('**Permissions:**'));
+    assert.match(step(0), /add `--platforms extension` to that command, and don't ask for them/);
+    assert.match(step(3), /--sites "<site>,<site>"/);
+    assert.match(step(4), /what each does when the page isn't as expected/);
+    assert.match(step(6), /what it stores, how a later version reads that/);
+    assert.match(step(6), /compare what the spec needs with what its package check allows/);
+    assert.match(step(11), /Push, then write the body/);
+    assert.match(step(11), /for an extension starts with what `extension-access\.mjs` prints/);
+    assert.match(
+      skill.slice(skill.indexOf('\n## 12. ')).replace(/\s+/g, ' '),
+      /For an extension, when the sites or permissions change, .* before the wait starts again/,
+    );
+    assert.match(
+      read('skills/start/references/feature.md').replace(/\s+/g, ' '),
+      /For a mobile product or an extension .*, skip the check of staging/,
+    );
+  });
+
+  it('refuses an extension in a repo with code before it asks or runs anything', () => {
+    const text = read('skills/start/references/convert.md').replace(/\s+/g, ' ');
+    const at = text.indexOf("**don't offer to convert it, run nothing and change nothing**");
+    assert.ok(at > 0 && at < text.indexOf('## Ask one question'));
+    assert.match(text, /For `extension`, add `--sites "<site>,<site>"`/);
+  });
+
+  it("has the planner know an extension's protected files, as the check has them", () => {
+    const planner = read('agents/planner.md').replace(/\s+/g, ' ');
+    assert.match(planner, /the area `extension`/);
+    const never = /For a browser extension, also never plan changes to .*?review blocks them/.exec(
+      planner,
+    )?.[0];
+    for (const file of [
+      ...['.factory/product.json', 'apps/extension/src/factory/', 'apps/extension/e2e/factory/'],
+      ...['playwright.config.ts', 'tsconfig*.json', 'build.mjs', 'check-package.mjs', 'e2e.mjs'],
+      'zip.mjs',
+    ])
+      assert.ok(never?.includes(file), file);
+    for (const file of [
+      'src/factory/a.ts',
+      'e2e/factory/a.ts',
+      'playwright.config.ts',
+      'scripts/e2e.mjs',
+    ])
+      assert.ok(
+        PROTECTED.some(({ pattern }) => pattern.test(`apps/extension/${file}`)),
+        file,
+      );
+    assert.match(read('agents/doubter.md'), /\*\*For a browser extension\*\*/);
+    assert.match(
+      read('skills/start/references/issue-format.md').replace(/\s+/g, ' '),
+      /`pnpm build && pnpm e2e -- <flow>`/,
+    );
   });
 
   it('has the planner and doubter know an app, and what no plan may change', () => {

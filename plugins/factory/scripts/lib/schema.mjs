@@ -34,6 +34,9 @@ const SUPPORTED = new Set([
   'maxLength',
   'pattern',
   'format',
+  'if',
+  'then',
+  'else',
 ]);
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -67,6 +70,16 @@ function check(schema, value, path, root, errors) {
   }
   if (typeof schema.$ref === 'string') {
     check(resolveRef(root, schema.$ref), value, path, root, errors);
+  }
+
+  if (schema.if !== undefined) {
+    /** @type {string[]} */
+    const unmet = [];
+    check(schema.if, value, path, root, unmet);
+    const branch = unmet.length ? schema.else : schema.then;
+    if (branch !== undefined) check(branch, value, path, root, errors);
+  } else if (schema.then !== undefined || schema.else !== undefined) {
+    throw new Error(`schema at ${at} has "then" or "else" without "if"`);
   }
 
   const actual = typeOf(value);

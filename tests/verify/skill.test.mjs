@@ -91,6 +91,22 @@ describe('the verify skill', () => {
     );
   });
 
+  it('says what differs for an extension, in its own words', () => {
+    const part = SKILL.split('## A browser extension')[1]?.split('\n## ')[0] ?? '';
+    const checks = read('skills/verify/references/checks.md').split('## A browser extension')[1];
+    const about = checks?.split('\n## ')[0] ?? '';
+    for (const text of [part, about]) {
+      assert.ok(text.length > 500);
+      assert.doesNotMatch(text, /staging|production|testers|\bstores?\b|sentry|railway/i);
+    }
+    assert.match(SKILL, /see "A browser extension" below before you begin/);
+    assert.match(part, /publishes the extension as a zip on GitHub/);
+    assert.match(part, /nothing was published, and nobody's version changed/);
+    assert.match(about, /preview: \{path, dist\}/);
+    for (const id of ['e2e', 'browser-sweep', 'observability', 'security-performance'])
+      assert.match(about, new RegExp(`\\| \`${id}\``), id);
+  });
+
   it('links its three references, which exist', () => {
     for (const ref of ['checks.md', 'fix-loop.md', 'dossier.md']) {
       assert.match(SKILL, new RegExp(`\\(references/${ref.replace('.', '\\.')}\\)`));

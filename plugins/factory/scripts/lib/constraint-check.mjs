@@ -13,6 +13,23 @@ export const PROTECTED = [
   { pattern: /^\.github\/workflows\/mobile-preview\.ya?ml$/, why: 'the mobile preview' },
   { pattern: /^apps\/mobile\/scripts\/preview-report\.[^/]*$/, why: 'the mobile preview' },
   { pattern: /^apps\/mobile\/src\/factory\//, why: 'how the app reports to the preview' },
+  // What says that an extension works, and is what the owner approved. Whatever a file's ending: a
+  // playwright.config.js would be read before the .ts.
+  { pattern: /^apps\/extension\/src\/factory\//, why: 'how the extension reports its errors' },
+  { pattern: /^apps\/extension\/e2e\/factory\//, why: "how the extension's flows run" },
+  {
+    pattern: /^apps\/extension\/(?:.*\/)?playwright\.config\.[^/]*$/,
+    why: "which of the extension's flows run",
+  },
+  // Playwright follows its "paths" before it reads its own config, so one could replace Playwright itself.
+  {
+    pattern: /^apps\/extension\/(?:.*\/)?[jt]sconfig[^/]*\.json$/,
+    why: "what the imports of the extension's flows mean",
+  },
+  {
+    pattern: /^apps\/extension\/scripts\/(?:build|check-package|e2e|zip)\.[^/]*$/,
+    why: "the extension's build, its check and its flows",
+  },
   // What a release is made from.
   { pattern: /^\.factory\/product\.json$/, why: "the product's settings" },
   { pattern: /(^|\/)eas\.json$/, why: "the app's build and store settings" },
@@ -41,6 +58,40 @@ const FLOW_TAGS = [
 const NAMED_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)__tests__\/[^/]+\.[cm]?[jt]sx?$/;
 /** Where a mobile app's tests and flows run from: its jest.config.mjs and preview-report.mjs. */
 const MOBILE_TEST = /^apps\/mobile\/(src\/.*\.test\.tsx?|\.maestro\/[^/]+\.ya?ml)$/;
+/** An extension's flows and unit tests, where its playwright.config.ts and vitest.config.ts look for them. */
+const EXTENSION_FLOW = /^apps\/extension\/e2e\/.*\.(test|spec)\.[cm]?[jt]sx?$/;
+const EXTENSION_TEST = /^(apps|packages)\/[^/]+\/src\/.*\.test\.tsx?$/;
+/** Everything beside the flows too: a flow could import a helper that does it. */
+const EXTENSION_E2E = /^apps\/extension\/e2e\/.*\.[cm]?[jt]sx?$/;
+/** Ways round e2e/factory/extension.ts, which refuses what no sample answers and fails for an error. */
+const FLOW_BYPASS = [
+  // The name where an import has it, also on a line of its own.
+  {
+    pattern:
+      /(?:\b(?:from|import|require)\s*\(?|^)\s*['"`](?:[^'"`]*\/)?(?:@playwright\/|playwright(?:-core)?(?:\/|['"`]))/,
+    what: 'takes Playwright itself',
+  },
+  {
+    pattern: /\bunroute(All)?\b|\.\s*(continue|fetch)\s*\(|\[\s*['"`](continue|fetch)['"`]\s*\]/,
+    what: 'lets a request through',
+  },
+  // The newest route is asked first, so the fixture wouldn't see the request.
+  {
+    pattern:
+      /(?:(?:[\w)\]!]|\*\/)\s*\??|^\s*)\.\s*route(FromHAR|WebSocket)?\b(?!-)|^\s*route(FromHAR|WebSocket)?\s*\(|\[\s*['"`]route|\{[^}]*\broute(FromHAR|WebSocket)?\b[^}]*\}\s*=/,
+    what: 'answers requests itself',
+  },
+  { pattern: /\.\s*extend\s*[(<]|\btest\s*\.\s*use\s*\(/, what: 'replaces a part of the fixture' },
+];
+/** A flow that is expected to fail passes when it does. Whatever it's called on: `test`, `test.info()`, `info`. */
+const NOT_RUN =
+  /(?:(?:[\w)\]!]\s*\??|^\s*)\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b(?!-)|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=|^\s*(?:skip|fixme|fail)\s*(?::\s*\w+\s*)?,?\s*$/;
+/** The same in the repo's own tsconfig, by Playwright's name or by a pattern that takes it in. */
+const ROOT_CONFIG = /^[jt]sconfig[^/]*\.json$/;
+const MAPS_PLAYWRIGHT = /"(?:@?playwright[^"]*|@?\*[^"]*)"\s*:/;
+/** The line in an extension's package.json that runs the flows. */
+const RUNS_FLOWS = /"e2e"\s*:.*apps\/extension\/scripts\/e2e\.mjs/;
+const SMOKE_TAG = /@smoke\b/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
 const STUB = /not implemented|\bTODO\b.{0,20}\bimplement|\bstub(bed)?\b/i;
@@ -97,6 +148,9 @@ function headerPaths(line) {
  */
 function stopsRunning(from, to) {
   if (MOBILE_TEST.test(from) && to.startsWith('apps/mobile/')) return !MOBILE_TEST.test(to);
+  if (EXTENSION_FLOW.test(from)) return !EXTENSION_FLOW.test(to);
+  if (from.startsWith('apps/extension/') && EXTENSION_TEST.test(from))
+    return !EXTENSION_TEST.test(to);
   if (FLOW_FILE.test(from)) return !MOBILE_TEST.test(to);
   return NAMED_TEST.test(from) && !NAMED_TEST.test(to);
 }
@@ -159,6 +213,7 @@ export function checkDiff(diff) {
     }
     const isTest = TEST_FILE.test(file.path);
     const isFlow = FLOW_FILE.test(file.path);
+    const isExtensionFlow = EXTENSION_E2E.test(file.path);
     const renamedAway = file.path !== file.oldPath && stopsRunning(file.oldPath, file.path);
 
     if ((file.deleted && isTest) || renamedAway) {
@@ -168,6 +223,45 @@ export function checkDiff(diff) {
         problem: renamedAway ? 'renames a test so that it no longer runs' : 'deletes a test file',
         fix: 'Keep the tests; make the code pass them.',
       });
+    }
+    for (const { line, text } of ROOT_CONFIG.test(file.path) ? file.added : [])
+      if (MAPS_PLAYWRIGHT.test(text))
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          line,
+          problem: `puts another file in Playwright's place: ${text.trim()}`,
+          fix: 'Map only names of your own.',
+        });
+    if (file.path === 'package.json') {
+      const plain = (/** @type {string} */ text) => text.trim().replace(/,$/, '');
+      const was = file.removed.find((text) => RUNS_FLOWS.test(text));
+      if (was && !file.added.some(({ text }) => plain(text) === plain(was)))
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          problem: `changes how pnpm e2e runs the flows: ${was.trim()}`,
+          fix: 'Leave the e2e script as it was.',
+        });
+    }
+    for (const { line, text } of isExtensionFlow ? file.added : []) {
+      const bypass = FLOW_BYPASS.find(({ pattern }) => pattern.test(text));
+      if (bypass)
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          line,
+          problem: `${bypass.what}, round the flow fixture: ${text.trim()}`,
+          fix: "Take test and expect from ./factory/extension.ts, and answer the site's addresses with sample().",
+        });
+      if (NOT_RUN.test(text))
+        findings.push({
+          rule: 'skipped-test',
+          file: file.path,
+          line,
+          problem: `skips a flow, or expects it to fail: ${text.trim()}`,
+          fix: 'Run every flow; fix the extension until they pass.',
+        });
     }
     for (const { line, text } of file.added) {
       if (SUPPRESSION.test(text)) {
@@ -217,6 +311,14 @@ export function checkDiff(diff) {
           file: file.path,
           problem: 'takes the tag smoke off a flow, so that it no longer runs',
           fix: 'Keep the tag; make the app pass the flow.',
+        });
+      }
+      if (isExtensionFlow && count(file.removed, SMOKE_TAG) > count(addedText, SMOKE_TAG)) {
+        findings.push({
+          rule: 'skipped-test',
+          file: file.path,
+          problem: 'takes the tag @smoke off a flow, so that it is no longer one of the main ones',
+          fix: 'Keep the tag; make the extension pass the flow.',
         });
       }
       const unconditional = (/** @type {string[]} */ lines) =>

@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The job name is the required status check in the factory-main ruleset.
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      # By its path: a script in package.json could be changed.
+      - run: node apps/extension/scripts/check-package.mjs apps/extension/dist --sha "$(git rev-parse HEAD)"
+      - run: pnpm --filter ./apps/extension exec playwright install --with-deps --no-shell chromium
+      # By its path: a script in package.json could be changed to run nothing.
+      - run: node apps/extension/scripts/e2e.mjs
+      # To look at what develop builds. No check reads it: Verify builds the commit again itself.
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/develop'
+        with:
+          name: extension
+          path: apps/extension/dist
+          if-no-files-found: error
+          retention-days: 14

@@ -17,7 +17,7 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
 
 1. Read the issue: `node "<plugin>/scripts/gh.mjs" issue view <n> --json title,body,labels`. Its Goal, Acceptance criteria,
    Verify, Likely files, Spec and Risk sections are the whole job. A mobile product, which has
-   `apps/mobile/`, has no staging address: don't look for one. Otherwise `$STAGING_URL` in it is
+   `apps/mobile/`, has no staging address: don't look for one. Neither has an extension, which has `apps/extension/`. Otherwise `$STAGING_URL` in it is
    staging's address: `export STAGING_URL=$(node "<plugin>/scripts/preview-web.mjs" --print-url)`. If
    the variable is empty after that, leave out what needs staging and say so in the PR body. The
    repo is public, so never write a Railway URL into a commit, PR or comment: write `$STAGING_URL` instead.
@@ -36,15 +36,16 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
    `agent-skills:context-engineering` (load only the issue's spec section and likely files),
    `agent-skills:source-driven-development` (for any framework API you aren't sure of),
    `agent-skills:test-driven-development`, `agent-skills:incremental-implementation`,
-   `agent-skills:frontend-ui-engineering` (only for `area:web` and `area:mobile` issues), then
+   `agent-skills:frontend-ui-engineering` (only for `area:web`, `area:mobile` and `area:extension` issues), then
    `factory:verification-before-completion`.
    For an `area:mobile` issue, give each new key screen a `testID` and a flow that opens it, in
    `apps/mobile/.maestro/`. Copy the form of `home.yaml`: the first line names the screens, the tag is
    `smoke`, and each screen has a step of its own that looks for its id. Only GitHub's machines can
    run flows, on each push to `develop`, so say in the PR body that yours hasn't run yet.
+   For an `area:extension` issue, see "A browser extension" below.
 5. Done means: the issue's **Verify** command passes and its output shows that your tests ran ("no tests" isn't a
    pass: correct the path, and run `pnpm exec vitest run --passWithNoTests=false <file>` or, for the app,
-   `pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>`), `pnpm factory:check` passes, and every
+   `pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>`; for an extension's flow, `pnpm build && pnpm e2e -- <flow>`), `pnpm factory:check` passes, and every
    acceptance criterion is met. Commit with a message naming the issue.
 6. Invoke `agent-skills:git-workflow-and-versioning`, push, and open the PR into `develop`:
    `node "<plugin>/scripts/gh.mjs" pr create --base develop --title "<the PR title the prompt gives>" --label risk:<risk> --label area:<area> --body-file -`
@@ -54,6 +55,22 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
    `node "<plugin>/scripts/gh.mjs" pr edit <pr> --add-label <label>`. Keep the title exactly: its `feat:` or `fix:` becomes the
    squash commit's type, which picks the next version.
 7. `node "<plugin>/scripts/ledger.mjs" issue <n> in-progress --pr <pr>`.
+
+## A browser extension
+
+- Give each new key screen a flow in `apps/extension/e2e/` and a sample page in `apps/extension/e2e/pages/`. Its
+  `README.md` says how. Import `test` and `expect` from `./factory/extension.ts` only, never from Playwright: that file answers
+  every request, and fails the flow on a refused one and on any uncaught error. A flow for a failure answers with one.
+- Flows run here, in Playwright's Chromium: `pnpm build` first, then `pnpm e2e -- <flow>`. Before the first, run
+  `node "<plugin>/scripts/browsers.mjs" --channel chromium .` in your worktree. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If it
+  says Chromium can't start, run `pnpm --filter ./apps/extension exec playwright install chromium`, but not in a cloud session, where that is blocked.
+- A sample page is a short page you write yourself, with only the structure that the extension reads. It is never a copy of the
+  site's page, nor a part of one, and holds no personal data. Never open the live site, or fetch anything from it.
+- All contact with a site goes through the service worker, `apps/extension/src/worker.ts`. The content script asks it with a message. It
+  never makes a request itself, nor adds an element, a link or a form to the page that makes one, such as an image from another address.
+- Show the user every failure in plain words: nothing is reported anywhere.
+- Read settings that an earlier version saved, and keep what you save readable by that version: people can go back to it.
+- The sites and permissions are the owner's, in `.factory/product.json`. If the issue needs another, return `failed` and say which.
 
 ## Fix mode
 
@@ -86,7 +103,9 @@ successfully. Say in the PR body which secret the owner must set and where
 - Change `spec/`, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/`, `.factory/product.json`, `eas.json`,
   `.github/workflows/release*` or `.github/workflows/sentry-issues.yml`. In a mobile product also
   `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.mjs` and
-  `apps/mobile/src/factory/`.
+  `apps/mobile/src/factory/`. In an extension also `apps/extension/src/factory/`, `apps/extension/e2e/factory/`,
+  `apps/extension/playwright.config.ts`, any `tsconfig*.json` in `apps/extension/`, and `build.mjs`, `check-package.mjs`, `e2e.mjs` and `zip.mjs` in
+  `apps/extension/scripts/`.
 - Weaken the quality bar: no `@ts-ignore`, `eslint-disable`, skipped or deleted tests, removed
   assertions, stubs or lowered thresholds. The constraint check blocks the PR if you do.
 - Go beyond the acceptance criteria. Anything else you find needed becomes a new issue:

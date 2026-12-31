@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ESTIMATES } from '../../plugins/factory/scripts/budget.mjs';
 import {
   budgetFromRuns,
@@ -17,7 +17,9 @@ import {
   renderDossier,
   SECTIONS,
   sectionItems,
+  untried,
 } from '../../plugins/factory/scripts/lib/dossier.mjs';
+import { extensionSettings, newExtensionKey } from '../../plugins/factory/scripts/lib/product.mjs';
 import { STAGING } from './harness.mjs';
 
 const BIN = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
@@ -113,6 +115,8 @@ describe('renderDossier', () => {
       factoryFiles([
         '.factory/hooks/guard.mjs',
         '.github/workflows/release.yml',
+        'apps/extension/e2e/factory/extension.ts',
+        'apps/extension/scripts/check-package.mjs',
         '.github/workflows/sentry-issues.yml',
         '.github/workflows/ci.yml',
         'spec/SPEC.md',
@@ -128,6 +132,8 @@ describe('renderDossier', () => {
       [
         '.factory/hooks/guard.mjs',
         '.github/workflows/release.yml',
+        'apps/extension/e2e/factory/extension.ts',
+        'apps/extension/scripts/check-package.mjs',
         '.github/workflows/sentry-issues.yml',
         'spec/SPEC.md',
         'CONSTRAINTS.md',
@@ -314,6 +320,66 @@ describe('sectionItems', () => {
   });
 });
 
+describe('renderDossier for an extension', () => {
+  const RUN = 'https://github.com/o/r/actions/runs/5';
+  /** @param {{ sites: string[], permissions: string[] }} [added] @param {Partial<typeof INPUT>} [more] */
+  const helper = (added = { sites: [], permissions: [] }, more = {}) =>
+    renderDossier({
+      ...{ ...INPUT, stagingUrl: '', ciUrl: RUN, migrations: { files: [], reviewed: false } },
+      evidence: [{ label: 'E2E', detail: '4/4 flows passed', url: RUN }],
+      warnings: [untried(RUN), 'docs: a typo'],
+      ...more,
+      extension: { name: 'page-helper', added },
+    });
+
+  it('says that merging publishes a zip and that no browser updates by itself', () => {
+    const text = helper();
+    assert.equal(
+      text.split('\n')[0],
+      "**Merging this PR is Gate 2.** It publishes v0.2.0 as a zip on GitHub. Browsers don't update by themselves.",
+    );
+    assert.deepEqual(checkDossier(text), []);
+    assert.equal(dossierVersion(text), '0.2.0');
+    assert.ok(
+      text.includes('\n- Preview: built from `develop` and run in Chromium (sha abc1234)\n'),
+    );
+    assert.doesNotMatch(text, /staging|production|testers|store\b|roll(s|ed)?.?back|redeploy/i);
+  });
+
+  it('says once, before the first section, that the live site was not tested', () => {
+    for (const text of [helper(), helper(undefined, { warnings: [] })]) {
+      assert.equal(text.split("The live site wasn't tested").length, 2);
+      assert.ok(text.indexOf("The live site wasn't tested") < text.indexOf('\n## '));
+      assert.ok(text.includes(`at the bottom of ${RUN}`));
+    }
+    assert.match(helper(), /1 warning that doesn't block/);
+  });
+
+  it('lists the new access among the risks, or says that there is none', () => {
+    const risks = (/** @type {string} */ text) =>
+      text.split("## Risks and how they're handled")[1].split('\n## ')[0];
+    const added = { sites: ['https://*.example.org/*'], permissions: ['alarms'] };
+    const text = helper(added);
+    assert.match(risks(text), /⚠ New access, that v0\.1\.0 didn't have:/);
+    assert.match(risks(text), /Sites: `https:\/\/\*\.example\.org\/\*`/);
+    assert.match(risks(text), /Permissions: `alarms`/);
+    assert.match(text, /\*\*Read before merging:\*\* ⚠ new access/);
+    assert.match(
+      risks(helper()),
+      /New access: none\. It has no site and no permission that v0\.1\.0/,
+    );
+    assert.match(risks(helper(added, { previousTag: '' })), /all new, as nothing was released/);
+  });
+
+  it('says how to install the version before, and that a first release has none', () => {
+    const wrong = (/** @type {string} */ text) =>
+      text.split('## If it goes wrong')[1].split('\n## ')[0];
+    assert.match(wrong(helper()), /download `page-helper-v0\.1\.0\.zip` from \[v0\.1\.0\]/);
+    assert.match(wrong(helper()), /nothing is published, nobody's version changes/);
+    assert.match(wrong(helper(undefined, { previousTag: '' })), /There is no earlier version/);
+  });
+});
+
 describe('dossier.mjs', () => {
   /** @type {string} */
   let dir;
@@ -443,6 +509,97 @@ describe('dossier.mjs', () => {
     const without = from(settings);
     assert.equal(without.status, 1);
     assert.match(without.json.problems[0], /has no mobile settings/);
+  });
+
+  it("compares an extension's settings on develop with the last release's, and fails without them", () => {
+    const git = (/** @type {string[]} */ ...args) => {
+      const user = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+      const all = [...user, '-c', 'commit.gpgsign=false', ...args];
+      const out = spawnSync('git', all, { cwd: dir, encoding: 'utf8' });
+      assert.equal(out.status, 0, out.stderr);
+    };
+    const key = newExtensionKey();
+    /** @param {string[]} sites */
+    const commit = (sites, text = '') => {
+      mkdirSync(join(dir, '.factory'), { recursive: true });
+      const extension = text ? {} : extensionSettings(sites, [], key);
+      const base = { name: 'r', owner: 'o', factoryRepo: 'o/f', platforms: ['extension'] };
+      const file = join(dir, '.factory', 'product.json');
+      writeFileSync(file, text || JSON.stringify({ ...base, extension }));
+      git('add', '.factory');
+      git('commit', '-qm', 'x');
+      git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    };
+    git('init', '-q', '-b', 'main');
+    git('init', '-q', '--bare', '-b', 'main', 'origin.git');
+    git('remote', 'add', 'origin', pathToFileURL(join(dir, 'origin.git')).href);
+    const state = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+    const release = { tagName: 'v0.1.0', publishedAt: '2026-12-01T10:00:00Z', isDraft: false };
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ ...state, releases: [release] }));
+    const path = join(dir, '.factory', 'preview', 'abc');
+    const result = {
+      ...{ ...pass, platform: 'extension', stagingUrl: undefined, previousTag: 'v0.1.0' },
+      // As preview-extension.mjs prints them: only `dist` is a full path.
+      preview: {
+        path: '.factory/preview/abc',
+        dist: `${path.replaceAll('\\', '/')}/apps/extension/dist`,
+      },
+      warnings: [
+        `${join(path, 'apps', 'a.ts')} is odd`,
+        `see ${path.replaceAll('\\', '/')}/README.md`,
+        `${join(dir, 'src', 'b.ts')} too, in ${dir}`,
+        `${dir.replaceAll('\\', '/').replace(/^([A-Z]):/i, (_, d) => `/${d.toLowerCase()}`)}/c.ts`,
+        JSON.stringify({
+          at: join(
+            dir.replace(/^[A-Z]:/, (d) => d.toLowerCase()),
+            'd.ts',
+          ),
+        }),
+        `the log is in ${join(homedir(), 'logs', 'e.txt')}`,
+        "browser-sweep: The live site wasn't tested for people signed out",
+      ],
+    };
+    const ONE = 'https://www.example.com/*';
+    const TWO = 'https://shop.example.org/*';
+
+    commit([ONE]);
+    const untagged = run(result, []);
+    assert.equal(untagged.status, 1);
+    assert.match(untagged.json.problems[0], /v0\.1\.0's settings can't be read/);
+
+    git('push', '-q', 'origin', 'HEAD:main', 'HEAD:refs/tags/v0.1.0');
+    commit([ONE, TWO]);
+    const { status, json, out } = run(result, []);
+    assert.equal(status, 0, out.stdout + out.stderr);
+    assert.match(
+      json.body,
+      /- ⚠ New access, that v0\.1\.0 didn't have:\n {2}- Sites: `https:\/\/shop/,
+    );
+    // The PR is public, and the preview is in a folder of this machine.
+    const folded = json.body.replaceAll(/[\\/]+/g, '/').toLowerCase();
+    for (const folder of [dir, homedir()]) {
+      const bare = folder
+        .replaceAll(/[\\/]+/g, '/')
+        .replace(/^[A-Z]:/i, '')
+        .toLowerCase();
+      assert.ok(!folded.includes(bare), `${bare} is in ${json.body}`);
+    }
+    assert.match(json.body, /src[\\/]b\.ts too, in the product's folder/);
+    assert.match(json.body, /~\/logs[\\/]e\.txt/);
+    // Only its own warning stands at the top, and a check's isn't it.
+    assert.match(json.body, /The live site wasn't tested for people signed out/);
+    assert.match(json.body, /apps[\\/]a\.ts is odd/);
+    assert.match(json.body, /see README\.md/);
+
+    // A spec PR that merged while Verify ran.
+    git('commit', '-q', '--allow-empty', '-m', 'on main only');
+    git('push', '-q', 'origin', 'HEAD:main');
+    const behind = run(result, []);
+    assert.equal(behind.status, 1);
+    assert.match(behind.json.problems[0], /main has commits that develop doesn't/);
+
+    commit([], '{');
+    assert.equal(run(result, []).status, 1);
   });
 
   describe("a feature's release", () => {

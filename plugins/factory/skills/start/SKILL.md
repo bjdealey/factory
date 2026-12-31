@@ -18,7 +18,7 @@ Arguments: `$ARGUMENTS`
     was added to, which has `existing` in `.factory/product.json`: run the rebuild below first. If that prints stage `define`,
     its first cycle isn't over, so this is no feature: do what `--continue` does.
   - **Another git repo, with its `origin` on GitHub**: do step 0, then **open [convert.md](references/convert.md) with the Read tool
-    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo, and
+    before you write a word to the user**. Your first message is the question in it, whether to add the factory to this repo (or, for an extension in a repo with code, that it can't), and
     nothing of step 1 is asked or mentioned until they've answered it.
   - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
@@ -86,7 +86,8 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs"
 ```
 
-If it isn't all done, invoke `factory:setup` and help the user finish it here.
+If it isn't all done, invoke `factory:setup` and help the user finish it here. Railway and Sentry are only for a site or an app: when the idea is
+a browser extension, add `--platforms extension` to that command, and don't ask for them.
 
 **In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) run this instead: those tools and sign-ins are only on the
 user's computer.
@@ -105,8 +106,10 @@ one question at a time like the rest:
 
 - **Name:** the repo name, lowercase words joined by hyphens (guess one from the idea).
 - **Title:** how the product is shown to people.
-- **Platform:** a site (`web`, or `web,api` when it needs a server) or a phone app (`mobile`, made with Expo).
-  One product is one or the other: if they want both, settle which comes first, and put the other under "Out of
+- **Platform:** a site (`web`, or `web,api` when it needs a server) or a phone app (`mobile`, made with Expo),
+  or a browser extension (`extension`, for Chrome and Edge). **Before they choose an extension, say** that there's no store: each version is a zip on
+  GitHub, which everyone who uses it installs and updates by hand.
+  One product is one of these: if they want two, settle which comes first, and put the other under "Out of
   scope" as a product of its own. There is no desktop yet: record that there too.
 - **For `mobile` only**, two more:
   - **Stores:** `ios`, `android` or both. **Before they choose iOS, say** that its signing keys are made once in a
@@ -116,6 +119,15 @@ one question at a time like the rest:
     words of lower-case letters and digits, with dots between them, each starting with a letter and none a Java
     keyword (such as `new` or `class`). **Say that it can never change once a store has the
     app**, so they must confirm it.
+- **For `extension` only**, two more, one question each:
+  - **Sites:** which sites it works on, as `https` addresses. Guess the narrowest from the idea, such as `https://www.example.com/*`, and **say what it
+    means**: that the extension can read and change those pages as the user who is signed in there, and that a path after the host limits only where its
+    script runs, since its background part can still read the whole host. If one has `*.`, say that it takes in every host under that name, and who else may
+    have one there. "Every site" is refused, and so is a shared ending such as `https://*.co.uk/*`.
+  - **Permissions:** `storage`, to keep settings, is always there. Whether it also needs `alarms` (to do something at set times) or `notifications`. It can have no
+    others: say so if the idea needs one, and settle what it does instead.
+
+  If others run a site that it works on, record under "Known risks" that the site's own terms may limit this. Don't ask about it.
 
 **Factory override:** when the user gives an explicit yes, don't stop. Write the confirmed
 intent to `./<name>.intent.md` in the current folder (the repo doesn't exist yet) and go on.
@@ -144,7 +156,9 @@ On a computer:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/new-repo.mjs" --name <name> --platforms web,api --title "<title>" --description "<one line from the intent>"
 ```
 
-`--platforms` is what the interview settled. For `mobile`, add `--app-id <identifier> --stores <ios,android>`.
+`--platforms` is what the interview settled. For `mobile`, add `--app-id <identifier> --stores <ios,android>`. For
+`extension`, add `--sites "<site>,<site>"` and, if it needs any, `--permissions <alarms,notifications>`. If it refuses one, tell the user why and settle
+another: never work round it.
 
 In the new repo: `git switch -c factory/spec`, move the intent file to `spec/INTENT.md`,
 commit, and push the branch.
@@ -164,7 +178,8 @@ Claude yourself, and walk them through theirs. Every required step must be ✅ b
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms web
 ```
 
-For a mobile product, end it with `--platforms mobile --stores <its stores>` instead. When the user gives you Expo's project ID
+For a mobile product, end it with `--platforms mobile --stores <its stores>` instead, and for an extension `--platforms extension`: that has no
+account and no store, and nothing of it can stay open. When the user gives you Expo's project ID
 or the app's Apple ID, write it to `mobile.expoProject` or `mobile.ascApp` in `.factory/product.json`, on `<branch>`, and commit
 it: neither is secret. Change nothing else there. Once the spec PR has merged, it goes in a PR into `develop` that the user
 merges, since `merge-pr.mjs` refuses that file. Keys and tokens they enter themselves, never through you.
@@ -191,7 +206,10 @@ Invoke `agent-skills:spec-driven-development` and write the product spec, V1, fr
 gate 1 (see the rules above). The stack is the template's: React + Vite in `apps/web`, Hono in
 `apps/api`, `packages/shared`, Railway, Sentry. For a mobile product: Expo (TypeScript, Expo Router) in
 `apps/mobile`, `packages/shared`, Sentry, and no server. Name its key screens, and what each must work with: small and
-large text, a screen reader, no network. Anything left for later goes under "Out of
+large text, a screen reader, no network. For an extension: TypeScript, Vite and Playwright in `apps/extension`, `packages/shared`, and no
+server, no Sentry and no store. Name its key screens (its own pages, and what it adds to a page of the site), and what each does when the page isn't as
+expected, the site is slow or refuses, the user is signed out there, and nothing is saved yet. Say what it reads from each page, since the site can change
+that without telling anyone. Anything left for later goes under "Out of
 scope".
 
 ## 5. Constraints → `CONSTRAINTS.md`
@@ -203,12 +221,19 @@ for this product. Use the skill's defaults wherever the user gave no number.
 
 Invoke `agent-skills:api-and-interface-design` for the contracts between `apps/web`,
 `apps/api` and `packages/shared`: endpoints, types, errors. For a mobile product: between `apps/mobile` and
-`packages/shared`, what's stored on the phone and how a later version reads it, and any service it calls.
+`packages/shared`, what's stored on the phone and how a later version reads it, and any service it calls. For an extension: the messages between its content script and its
+service worker, which alone may contact a site; the requests that makes; and what it stores, how a later version reads that, and how the version before
+still can, since people go back to it by hand.
+
+**For an extension, compare what the spec needs with what its package check allows**, now and not in Build: `apps/extension/scripts/check-package.mjs` refuses
+the rest, and Build can't change it. Allowed are a content script on the approved sites, one service worker, a settings page, a toolbar button with or without
+a popup, and `storage`, `alarms` and `notifications`. Not allowed, among others: other sites, asking for one later, a menu entry on right-click, a side panel, a new tab
+page, a keyboard shortcut, code from the network, and messages from other sites or extensions. Change the spec to do without, or leave that out of V1 and say so.
 
 ## 7. Decisions → `docs/adr/`
 
 Invoke `agent-skills:documentation-and-adrs`. Write at least: the stack, data storage, the
-auth approach (if any) and hosting (for a mobile product: its stores), as `docs/adr/0001-<slug>.md` onward.
+auth approach (if any) and hosting (for a mobile product: its stores; for an extension: which sites and permissions, and why no fewer), as `docs/adr/0001-<slug>.md` onward.
 
 ## 8. Doubt review (never skipped)
 
@@ -267,9 +292,9 @@ approval. Never write or change `approval.json` by hand.
 ## 11. Open the spec PR
 
 Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
-product or in a cloud session. Then write the body
-from [pr-body.md](references/pr-body.md), using `table` from create-issues and `markdown` from
-the last budget run, push, and open it:
+product or in a cloud session. Push, then write the body
+from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` from
+the last budget run, and open it:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
@@ -310,7 +335,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

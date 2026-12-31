@@ -65,6 +65,8 @@ export function nextAction(ledger) {
   const { gate1, gate2 } = ledger.gates;
   // An app has no staging and no production.
   const mobile = ledger.platforms?.includes('mobile');
+  // Nor has an extension: it's a zip on GitHub.
+  const extension = ledger.platforms?.includes('extension');
   switch (ledger.stage) {
     case 'define':
       return {
@@ -110,9 +112,11 @@ export function nextAction(ledger) {
     case 'verify':
       return {
         who: 'claude',
-        text: mobile
-          ? 'Verify develop by its preview run and open the release PR.'
-          : 'Verify develop on staging and open the release PR.',
+        text: extension
+          ? 'Verify develop by building its preview here, and open the release PR.'
+          : mobile
+            ? 'Verify develop by its preview run and open the release PR.'
+            : 'Verify develop on staging and open the release PR.',
         command: '/factory:verify',
         url: null,
       };
@@ -135,7 +139,7 @@ export function nextAction(ledger) {
       }
       return {
         who: 'you',
-        text: `Gate 2: read the release dossier and merge the release PR #${gate2.pr} to ${mobile ? 'send it to testers' : 'ship to production'}.`,
+        text: `Gate 2: read the release dossier and merge the release PR #${gate2.pr} to ${extension ? 'publish it as a zip on GitHub' : mobile ? 'send it to testers' : 'ship to production'}.`,
         command: null,
         url: prUrl(ledger.repo, gate2.pr),
       };
@@ -144,7 +148,7 @@ export function nextAction(ledger) {
       const version = ledger.release ? ` ${ledger.release.tag}` : '';
       return {
         who: 'nobody',
-        text: `Released${version}${mobile ? ' to testers' : ''}. Support runs in the cloud tasks; nothing needs doing. To add a feature, run /factory:start "<feature>".`,
+        text: `Released${version}${extension ? ' as a zip on GitHub' : mobile ? ' to testers' : ''}. Support runs in the cloud tasks; nothing needs doing. To add a feature, run /factory:start "<feature>".`,
         command: null,
         url: null,
       };

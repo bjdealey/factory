@@ -84,7 +84,7 @@ export function planWaves(issues, { done = [], blocked = [] } = {}) {
  * @param {{ risk: string, areas: string[], pr?: number }} issue
  */
 export function leastCalls({ risk, areas, pr }) {
-  const hasScreens = areas.includes('web') || areas.includes('mobile');
+  const hasScreens = ['web', 'mobile', 'extension'].some((area) => areas.includes(area));
   const reviewers = risk === 'low' ? 1 : risk === 'medium' ? 2 : hasScreens ? 4 : 3;
   return (pr ? 0 : 1) + reviewers + 2;
 }

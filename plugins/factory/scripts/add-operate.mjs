@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // @ts-check
 // Adds Operate's files to a product repo made before they existed (setup step operate-files):
-// TRIAGE.md and operate-log.mjs in .factory/operate/, the triager and hotfixer agents, and the
-// Sentry poller. It renders templates/operate with the product's own values from
+// TRIAGE.md and operate-log.mjs in .factory/operate/, the triager and hotfixer agents, and, but
+// for an extension, the Sentry poller. It renders templates/operate with the product's own values from
 // .factory/product.json, and never overwrites: a file that's already there is kept and listed.
 // With --update it replaces the files that differ from this plugin's templates, so a live
 // product picks up a newer Operate; doctor says when they're behind.
@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PRODUCT_FILE, ProductError, readProduct } from './lib/product.mjs';
-import { TEMPLATES_DIR, TemplateError, planRender, templateValues } from './lib/templates.mjs';
+import { TemplateError, operateSources, planRender, templateValues } from './lib/templates.mjs';
 
 const USAGE = `usage: node add-operate.mjs [--dir <product repo>] [--update] [--dry-run]
   Adds Operate's files to a product repo made before them. Never overwrites a file, unless
@@ -46,7 +46,9 @@ export function addOperate(dir, { dryRun = false, update = false } = {}) {
     throw new NotAProduct(`${dir} isn't a factory product repo: it has no ${PRODUCT_FILE}`);
   }
   const values = templateValues(product);
-  const plan = planRender([join(TEMPLATES_DIR, 'operate')], dir, values, { overwrite: true });
+  const plan = planRender(operateSources(product.platforms ?? []), dir, values, {
+    overwrite: true,
+  });
   /** @type {Added} */
   const result = { added: [], same: [], updated: [], kept: [], warnings: [] };
   for (const [file, contents] of plan) {
@@ -66,7 +68,9 @@ export function addOperate(dir, { dryRun = false, update = false } = {}) {
     }
     (exists ? result.updated : result.added).push(file);
   }
-  if (!existsSync(join(dir, '.factory', 'hooks', 'lib', 'redact.mjs'))) {
+  // An extension has no poller.
+  const polls = !product.platforms?.includes('extension');
+  if (polls && !existsSync(join(dir, '.factory', 'hooks', 'lib', 'redact.mjs'))) {
     result.warnings.push(
       "the guard isn't installed (.factory/hooks/lib/redact.mjs): the Sentry poller writes nothing without it",
     );

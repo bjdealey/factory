@@ -72,6 +72,11 @@ describe('checkPlan', () => {
       'npm test -- src/a.test.ts',
       'pnpm exec vitest run --passWithNoTests=false a && pnpm --filter ./apps/mobile test b',
       'pnpm exec vitest run --passWithNoTests=false -t zzz src',
+      'pnpm exec vitest run apps/extension/src/worker.test.ts',
+      'pnpm e2e -- settings --pass-with-no-tests',
+      'pnpm build && pnpm e2e -- settings --list',
+      'pnpm e2e -- settings --shard=2/2',
+      'pnpm exec playwright test --only-changed',
     ]) {
       const result = check(verify);
       assert.ok(!result.ok, verify);
@@ -92,11 +97,28 @@ describe('checkPlan', () => {
       'pnpm test -- --coverage',
       'pnpm exec vitest run',
       'pnpm e2e -- export.spec.ts',
+      'pnpm build && pnpm e2e -- settings',
+      'pnpm exec vitest run --passWithNoTests=false apps/extension/src/worker.test.ts',
       'pnpm factory:check',
       'pnpm exec vitest run --passWithNoTests=false apps/web/src/a.test.ts',
       'pnpm --filter ./apps/mobile exec jest --passWithNoTests=false src/a.test.ts',
     ])
       assert.ok(check(verify).ok, verify);
+  });
+
+  it('takes the area extension, alone or with shared, labels it, and names one it does not know', () => {
+    for (const areas of [['extension'], ['extension', 'shared']]) {
+      const result = checkPlan({ issues: [issue('a', [], { areas })] });
+      assert.ok(result.ok);
+      const labels = taskLabels(result.ordered[0]).filter((name) => name.startsWith('area:'));
+      assert.deepEqual(
+        labels,
+        areas.map((area) => `area:${area}`),
+      );
+    }
+    const other = checkPlan({ issues: [issue('a', [], { areas: ['desktop'] })] });
+    assert.ok(!other.ok);
+    assert.match(other.problems.join(), /areas/);
   });
 
   it('rejects a dependency cycle and names it', () => {

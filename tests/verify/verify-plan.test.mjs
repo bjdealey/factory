@@ -16,6 +16,7 @@ import {
   assess,
   deployBlockers,
   latestRelease,
+  readFolder,
   timeLeft,
 } from '../../plugins/factory/scripts/verify-plan.mjs';
 import { cloud, removeClouds } from '../fixtures/gh-rest/cloud.mjs';
@@ -520,6 +521,79 @@ describe('verify-plan assess, for a mobile product', () => {
   });
 });
 
+describe('verify-plan assess, for an extension', () => {
+  const folder = { ready: true, path: '.factory/preview/x', dist: 'C:/p/dist', detail: 'built' };
+  const extension = { platforms: ['extension'], preview: null, sentry: undefined, folder };
+
+  it('gives the workflow the preview folder, and reads no Sentry', () => {
+    const result = plan(extension);
+    assert.equal(result.next, 'verify');
+    const args = /** @type {any} */ (result.args);
+    const { path, dist } = folder;
+    assert.deepEqual([args.platform, args.preview], ['extension', { path, dist }]);
+    assert.ok(!('stagingUrl' in args));
+    assert.deepEqual(
+      result.checks.map((c) => c.id),
+      ['guard', 'gate1', 'blocked-issues', 'develop-has-main', 'skills', 'develop-ci', 'preview'],
+    );
+    assert.doesNotMatch(JSON.stringify(result), /staging|sentry|railway|store|testers/i);
+  });
+
+  it("always warns that the live site wasn't tested, and how to try the build", () => {
+    const [warning, ...more] = /** @type {any} */ (plan(extension).args).warnings;
+    assert.deepEqual(more, []);
+    assert.match(warning, /live site wasn't tested/);
+    assert.ok(warning.includes(facts().ci.url), "the run of ci that has develop's build");
+    assert.match(warning, /profile made for this.*same ID.*settings.*Edge too/);
+    const ci = readFileSync(
+      join(PLUGIN_ROOT, 'templates/extension/.github/workflows/ci.yml'),
+      'utf8',
+    );
+    assert.match(ci, /name: extension\n/);
+    assert.match(ci, /retention-days: 14\n/);
+  });
+
+  it("blocks with a fix when the build isn't ready, or wasn't read, and only after ci", () => {
+    for (const bad of [undefined, { ...folder, ready: false, detail: 'the build failed' }]) {
+      const result = plan({ ...extension, folder: bad });
+      assert.deepEqual([result.next, result.args], ['blocked', null]);
+      const check = result.checks.find((c) => !c.ok);
+      assert.equal(check?.id, 'preview');
+      assert.match(check?.detail ?? '', bad ? /the build failed/ : /not read/);
+      assert.match(check?.fix ?? '', /fix it in a PR into develop.*\/factory:verify again/);
+      assert.doesNotMatch(result.detail, /staging|sentry|railway/i);
+    }
+    const red = { ...facts().ci, conclusion: 'failure' };
+    const stopped = plan({ ...extension, ci: red, folder: undefined });
+    assert.equal(stopped.checks.at(-1)?.id, 'develop-ci');
+  });
+
+  it('takes only a clear answer about this commit for ready', () => {
+    const said = { ...folder, kind: 'folder', url: '', sha: SHA };
+    const read = (/** @type {any} */ json, status = 0) =>
+      readFolder({ status, stdout: JSON.stringify(json), stderr: '' }, SHA);
+    assert.deepEqual(read(said), folder);
+    assert.deepEqual(read({ ...said, ready: false, detail: 'no Chromium' }, 1), {
+      ...{ ready: false, path: '', dist: '', detail: 'no Chromium' },
+    });
+    for (const bad of [{ ...said, sha: 'f'.repeat(40) }, { ...said, dist: '' }, null, {}])
+      assert.equal(read(bad).ready, false);
+    assert.equal(read(said, 1).ready, false);
+    const broken = readFolder({ status: 2, stdout: '', stderr: "x isn't a commit\nusage" }, SHA);
+    assert.deepEqual(
+      [broken.ready, broken.detail],
+      [false, "it couldn't be checked (x isn't a commit)"],
+    );
+  });
+
+  it('knows its release PR by the Preview line', () => {
+    const line = `- Preview: built from \`develop\` and run in Chromium (sha ${SHA.slice(0, 7)})`;
+    const releasePr = { number: 9, url: 'x', body: `## Evidence\n${line}\n` };
+    assert.equal(plan({ ...extension, releasePr }).next, 'gate2');
+    assert.equal(plan({ ...extension, releasePr, developSha: 'f'.repeat(40) }).next, 'verify');
+  });
+});
+
 describe('verify-plan.mjs', () => {
   it('outside the product checkout: blocked on the guard, without reading GitHub', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verify-plan-'));
@@ -894,6 +968,33 @@ process.exitCode = out.status ?? 1;
       assert.match(settled.json.detail, /Correct \.factory\/product\.json/);
     };
     await withProduct('./gh-sentry-stub.mjs', use, 'mobile');
+  });
+
+  it("builds an extension's commit once ci has passed, and says why it isn't ready", async () => {
+    const use = async (/** @type {any} */ { dir, sha, plan }) => {
+      const run = { databaseId: 1, headSha: sha, status: 'completed', url: 'https://x.test/1' };
+      const at = async (/** @type {string} */ conclusion) => {
+        const gh = cloud({
+          ...{ '/releases': [], '/user': { login: 'octo' }, '/pulls': [], '/issues': [] },
+          runs: [{ has: 'ci.yml', stdout: [{ ...run, conclusion }] }],
+        });
+        const session = Object.entries(gh.env).filter(([name]) => name.startsWith('FACTORY_GH_'));
+        return plan(Object.fromEntries(session));
+      };
+      const red = await at('failure');
+      assert.equal(red.json.checks.at(-1).id, 'develop-ci', red.text);
+      const built = join(dir, 'product', '.factory', 'preview');
+      assert.ok(!existsSync(built), 'nothing was built');
+      // This product has no extension in it, so its build fails.
+      const { code, json, text } = await at('success');
+      assert.deepEqual([code, json.next, json.checks.at(-1).id], [1, 'blocked', 'preview'], text);
+      assert.match(
+        json.detail,
+        new RegExp(`the extension built from ${sha.slice(0, 7)} isn't ready: `),
+      );
+      assert.doesNotMatch(text, /sentry|staging/i);
+    };
+    await withProduct('./gh-sentry-stub.mjs', use, 'extension');
   });
 
   it('reads the release, ci, staging and Sentry, then hands Verify its args', async () => {

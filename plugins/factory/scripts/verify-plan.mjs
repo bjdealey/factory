@@ -9,12 +9,15 @@
 //
 // A mobile product has no staging: there it waits for ci and the commit's mobile-preview run instead,
 // at most 110 minutes in all.
+//
+// An extension has neither: once ci has passed, preview-extension.mjs builds the commit in a folder here and starts it in Chromium.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
+import { untried } from './lib/dossier.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
@@ -49,7 +52,7 @@ Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIss
 exit codes: 0 decided, 1 blocked, 2 bad usage, 4 GitHub unreachable`;
 
 const MIGRATIONS = /(^|\/)(migrations?|drizzle|prisma\/migrations)\//;
-/** The release PR's line that names the commit Verify checked, for a web and a mobile product. */
+/** The release PR's line that names the commit Verify checked, for every kind of product. */
 const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
@@ -83,6 +86,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
  * @property {MobilePreview | null} [app] a mobile product's preview run, read with ci
+ * @property {ExtensionPreview} [folder] an extension's preview, read after ci passed
  * @property {boolean} [cloud] this is a cloud session
  * @property {import('./lib/staging-sentry.mjs').SentryCheck} [sentry] undefined until read, once staging runs develop HEAD
  * @property {CommitRun[]} [developRuns] every workflow run on develop HEAD, read with staging
@@ -91,6 +95,8 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  */
 
 /** @typedef {{ url: string, ready: boolean, detail: string, flows: import('./preview-mobile.mjs').Flow[], cause?: import('./preview-mobile.mjs').Cause, unread?: boolean }} MobilePreview */
+
+/** @typedef {{ ready: boolean, path: string, dist: string, detail: string }} ExtensionPreview */
 
 /** Facts not read yet: assess stops at the guard before it needs any of them. @type {Facts} */
 const UNREAD = {
@@ -205,6 +211,28 @@ function previewFix(app) {
   if (!app.url)
     return `Check that .github/workflows/mobile-preview.yml is on develop, and merge a PR into develop, which starts it. Then ${again}.`;
   return `Look at the run (${app.url}). If the app is at fault, fix it in a PR into develop, which starts a new run. If GitHub's machine was, re-run the failed jobs there. Then ${again}.`;
+}
+
+/**
+ * What preview-extension.mjs said about a commit. Whatever isn't clearly ready isn't.
+ * @param {{ status: number | null, stdout?: string, stderr?: string }} out @param {string} sha
+ * @returns {ExtensionPreview}
+ */
+export function readFolder(out, sha) {
+  const none = { ready: false, path: '', dist: '' };
+  let said;
+  try {
+    said = JSON.parse(out.stdout ?? '');
+  } catch {
+    const why = (out.stderr ?? '').trim().split('\n')[0] || `exit ${out.status}`;
+    return { ...none, detail: `it couldn't be checked (${why})` };
+  }
+  const { ready, path, dist, detail } = said ?? {};
+  if (ready !== true)
+    return { ...none, detail: String(detail || "it isn't ready, and doesn't say why") };
+  if (out.status !== 0 || said.sha !== sha || !path || !dist)
+    return { ...none, detail: "it couldn't be checked (its answer isn't about this commit)" };
+  return { ready, path: String(path), dist: String(dist), detail: String(detail) };
 }
 
 /** What is left of `seconds` after a wait: ci's comes out of the mobile preview's. @param {number} seconds @param {number} waitedMs */
@@ -330,6 +358,20 @@ export function assess(facts, { plugin }) {
   if (!green) return failed();
   const web = facts.platforms.includes('web');
   const mobile = facts.platforms.includes('mobile');
+  const extension = facts.platforms.includes('extension');
+  const folder = facts.folder;
+  if (
+    extension &&
+    !check(
+      'preview',
+      folder?.ready === true,
+      folder?.ready
+        ? `the extension built from ${facts.developSha.slice(0, 7)} is ready: ${folder.detail}`
+        : `the extension built from ${facts.developSha.slice(0, 7)} isn't ready: ${folder?.detail ?? 'not read'}`,
+      'If that says what to run or to move, do that. If the extension is at fault, fix it in a PR into develop. Then run /factory:verify again.',
+    )
+  )
+    return failed();
   const preview = facts.preview;
   const app = facts.app;
   // A flow that failed is what Verify is for: its checks file it, and Build fixes it.
@@ -347,18 +389,19 @@ export function assess(facts, { plugin }) {
   )
     return failed();
   const problem = stagingProblem(facts);
-  const staged = mobile
-    ? true
-    : check(
-        'staging',
-        !web || Boolean(preview?.ready),
-        !web
-          ? 'no web platform'
-          : preview?.ready
-            ? `staging runs ${facts.developSha.slice(0, 7)}`
-            : problem.detail,
-        problem.fix,
-      );
+  const staged =
+    mobile || extension
+      ? true
+      : check(
+          'staging',
+          !web || Boolean(preview?.ready),
+          !web
+            ? 'no web platform'
+            : preview?.ready
+              ? `staging runs ${facts.developSha.slice(0, 7)}`
+              : problem.detail,
+          problem.fix,
+        );
   if (!staged) return failed();
   if (web || mobile) {
     if (facts.sentry === undefined) return decided('read-sentry', 'read Sentry');
@@ -374,14 +417,18 @@ export function assess(facts, { plugin }) {
       plugin,
       ...(mobile
         ? { platform: 'mobile', preview: { url: app?.url ?? '', flows: app?.flows ?? [] } }
-        : { stagingUrl: preview?.url ?? '' }),
+        : extension
+          ? { platform: 'extension', preview: { path: folder?.path, dist: folder?.dist } }
+          : { stagingUrl: preview?.url ?? '' }),
       sha: facts.developSha,
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
       loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
-      warnings: [facts.sentry?.warning ?? ''].filter(Boolean),
+      warnings: [facts.sentry?.warning ?? '', extension ? untried(ci?.url ?? '') : ''].filter(
+        Boolean,
+      ),
     },
   };
 }
@@ -442,6 +489,14 @@ function mobilePreview(repo, sha, seconds, interval) {
     const detail = `it couldn't be checked (${why})`;
     return { url: '', ready: false, detail, flows: [], unread: true };
   }
+}
+
+/** Builds the commit in a folder of its own and starts it in Chromium. It has time limits of its own. @param {string} sha */
+function extensionPreview(sha) {
+  const out = spawnSync(process.execPath, [join(BIN, 'preview-extension.mjs'), '--sha', sha], {
+    encoding: 'utf8',
+  });
+  return readFolder(out, sha);
 }
 
 /**
@@ -710,6 +765,8 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
         const left = timeLeft(previewTimeout, Date.now() - started);
         facts.app = mobilePreview(repo, developSha, left, interval);
       }
+      if (facts.ci?.conclusion === 'success' && facts.platforms.includes('extension'))
+        facts.folder = extensionPreview(developSha);
       if (facts.ci?.conclusion === 'success' && facts.platforms.includes('web')) {
         /** @returns {CommitRun[]} */
         const runsOnHead = () =>

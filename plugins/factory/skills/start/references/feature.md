@@ -27,7 +27,7 @@ its message, and that `/factory:resume` carries on with it. Then stop: ask nothi
 The ledger is now at stage `gate1`. Never set it to `define`: in that stage the guard lets Claude edit
 the product's Claude settings.
 
-For a mobile product (`mobile` in the platforms of `.factory/product.json`), skip the check of staging below, since it has none, and
+For a mobile product or an extension (`mobile` or `extension` in the platforms of `.factory/product.json`), skip the check of staging below, since it has none, and
 go on with the interview. For any other, in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), check now that Verify will be able to reach staging, so
 that it doesn't stop later while the user is away:
 
@@ -90,6 +90,17 @@ will be marked ready for review."
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
 ```
+
+### An extension that needs another site or permission
+
+Only for a product with the platform `extension`. What it can reach changes here, in Define, or not at all: Build can't change it. If the feature
+needs another site or permission, the restated feature in step 1 names it, so that the user's yes covers it, and says what a `*.` in a
+site takes in. A path limits only where the script runs: the service worker can read the whole host, as the signed-in user. Ask for the least that works, and
+drop what's no longer needed.
+
+On `<branch>`, change only `extension.sites` and `extension.permissions` in `.factory/product.json`. Never change `extension.key`: with another key it's another
+extension, and what people saved is gone. Commit and push it, then run the command in [pr-body.md](pr-body.md), under "An extension": it refuses what
+`new-repo.mjs` refuses, and a changed key. If it refuses a site or a permission, don't look for a way round: tell the user, and leave that out of the feature.
 
 ## Steps 4 to 10
 

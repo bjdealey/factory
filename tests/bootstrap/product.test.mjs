@@ -2,6 +2,7 @@
 // The product's settings file: what is read, what is refused, and that a broken one is never
 // taken for a missing one.
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,8 +11,10 @@ import { fileURLToPath } from 'node:url';
 import {
   factoryPlaces,
   ProductError,
+  extensionSettings,
   isOwners,
   mobileSettings,
+  newExtensionKey,
   platformProblem,
   readProduct,
 } from '../../plugins/factory/scripts/lib/product.mjs';
@@ -23,6 +26,10 @@ mkdirSync(join(dir, '.factory'));
 const MOBILE = { id: 'com.example.player', stores: ['ios'], expoProject: '', ascApp: '' };
 const WEB = { name: 'demo', owner: 'acme', factoryRepo: 'acme/factory', platforms: ['web', 'api'] };
 const APP = { ...WEB, platforms: ['mobile'], mobile: MOBILE };
+
+const KEY = newExtensionKey();
+const EXTENSION = { key: KEY, sites: ['https://www.example.com/*'], permissions: ['storage'] };
+const HELPER = { ...WEB, platforms: ['extension'], extension: EXTENSION };
 
 /** @param {unknown} contents */
 function read(contents) {
@@ -41,6 +48,7 @@ describe('readProduct', () => {
   it('reads a product, an app and an adopted repo', () => {
     assert.deepEqual(read(WEB), WEB);
     assert.deepEqual(read(APP), APP);
+    assert.deepEqual(read(HELPER), HELPER);
     const mobile = { ...MOBILE, expoProject: '1b2c-3d', ascApp: '123456789' };
     assert.deepEqual(read({ ...APP, mobile })?.mobile, mobile);
     const existing = ['index.html', 'docs/notes.md', 'icons/', 'a..b.js'];
@@ -66,6 +74,28 @@ describe('readProduct', () => {
     ['no stores', { ...APP, mobile: { ...MOBILE, stores: [] } }, /stores must be/],
     ['an unsafe Expo id', { ...APP, mobile: { ...MOBILE, expoProject: "x'" } }, /expoProject/],
     ['an App Store id with text', { ...APP, mobile: { ...MOBILE, ascApp: 'x1' } }, /ascApp/],
+    ["an extension's settings on a site", { ...WEB, extension: EXTENSION }, /isn't an extension/],
+    ['an extension without settings', { ...HELPER, extension: undefined }, /needs its settings/],
+    [
+      'an extension that is a site too',
+      { ...HELPER, platforms: ['web', 'extension'] },
+      /^.*extension with web: /,
+    ],
+    [
+      'a site added by hand',
+      { ...HELPER, extension: { ...EXTENSION, sites: ['https://*/*'] } },
+      /the site "https:\/\/\*\/\*"/,
+    ],
+    [
+      'a permission added by hand',
+      { ...HELPER, extension: { ...EXTENSION, permissions: ['storage', 'tabs'] } },
+      /permission "tabs"/,
+    ],
+    [
+      'an extension without storage',
+      { ...HELPER, extension: { ...EXTENSION, permissions: ['alarms'] } },
+      /with storage in it/,
+    ],
     ['a path outside the repo', { ...APP, existing: ['a/../../b'] }, /existing must be/],
     ['an absolute path', { ...APP, existing: ['/etc'] }, /existing must be/],
     ['a Windows path', { ...APP, existing: ['C:/x'] }, /existing must be/],
@@ -115,11 +145,104 @@ describe('mobileSettings', () => {
   });
 });
 
+describe('extensionSettings', () => {
+  it('always has storage, and puts the permissions in one order', () => {
+    const sites = [
+      ...['https://www.example.com/*', 'https://*.example.co.uk/cars/*', 'https://me.github.io/*'],
+      ...['https://xn--bcher-kva.example/', 'https://example.xn--p1ai/*'],
+    ];
+    assert.deepEqual(extensionSettings(sites, ['notifications', 'alarms', 'storage'], KEY), {
+      ...{ key: KEY, sites, permissions: ['storage', 'alarms', 'notifications'] },
+    });
+    assert.deepEqual(extensionSettings([sites[0]], [], KEY).permissions, ['storage']);
+  });
+
+  it('refuses a site that reaches too far, or that is no pattern, with why', () => {
+    for (const [site, why] of /** @type {[string, RegExp][]} */ ([
+      ['http://www.example.com/*', /must start with https/],
+      ['*://www.example.com/*', /must start with https/],
+      ['<all_urls>', /every site/],
+      ['file:///*', /must be a pattern/],
+      ['www.example.com', /must be a pattern/],
+      ['https://www.example.com:8443/*', /can't have a port/],
+      ['https://www.example.com', /needs a path/],
+      ['https://*/*', /every site/],
+      ['https://www.*.com/*', /only at the start/],
+      ['https://*example.com/*', /only at the start/],
+      ['https://localhost/*', /at least two parts/],
+      ['https://*.com/*', /at least two parts/],
+      ['https://127.0.0.1/*', /can't be an address of numbers/],
+      ['https://*.co.uk/*', /co\.uk is an ending that many share/],
+      ['https://co.uk/*', /co\.uk is an ending that many share/],
+      ['https://*.github.io/*', /github\.io is an ending/],
+      ['https://*.web.app/*', /web\.app is an ending/],
+      ['https://user@example.com/*', /needs a host of/],
+      ['https://WWW.example.com/*', /needs a host of/],
+      ['https://example.com./*', /needs a host of/],
+      ['https://-a.example.com/*', /needs a host of/],
+      ['https://example.com/a b', /a character that a path can't have/],
+      ["https://example.com/'; x", /a character that a path can't have/],
+      ['https://example.com/*\n', /a character that a path can't have/],
+    ]))
+      assert.throws(
+        () => extensionSettings([site], [], KEY),
+        (err) => err instanceof ProductError && why.test(err.message) && err.message.includes(site),
+        site,
+      );
+    assert.throws(() => extensionSettings([], [], KEY), /at least one site/);
+    const twice = [EXTENSION.sites[0], EXTENSION.sites[0]];
+    assert.throws(() => extensionSettings(twice, [], KEY), /each site goes in once/);
+  });
+
+  it('refuses every other permission, by name', () => {
+    for (const name of [
+      ...['activeTab', 'contextMenus', 'tabs', 'cookies', 'webRequest', 'scripting', 'history'],
+      ...[
+        'declarativeNetRequest',
+        'downloads',
+        'nativeMessaging',
+        'https://www.example.com/*',
+        'x',
+      ],
+    ])
+      assert.throws(
+        () => extensionSettings(EXTENSION.sites, [name], KEY),
+        (err) => err instanceof ProductError && err.message.includes(`"${name}"`),
+        name,
+      );
+  });
+
+  it('refuses a key of another kind, a private one, and one with more after it', () => {
+    /** @param {any} key */
+    const spki = (key) => key.export({ format: 'der', type: 'spki' }).toString('base64');
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const secret = pair.privateKey.export({ format: 'der', type: 'pkcs8' });
+    for (const key of [
+      ...['', 'x', undefined, `${KEY}\n`, secret.toString('base64')],
+      Buffer.concat([Buffer.from(KEY, 'base64'), secret]).toString('base64'),
+      spki(generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey),
+      spki(generateKeyPairSync('ed25519').publicKey),
+    ])
+      assert.throws(
+        () => read({ ...HELPER, extension: { ...EXTENSION, key } }),
+        /the key must be a 2048-bit RSA public key/,
+      );
+    assert.notEqual(newExtensionKey(), newExtensionKey());
+  });
+});
+
 describe('platformProblem', () => {
   it('takes only what has a template', () => {
-    for (const ok of [['web'], ['web', 'api'], ['api', 'web'], ['mobile']])
+    for (const ok of [['web'], ['web', 'api'], ['api', 'web'], ['mobile'], ['extension']])
       assert.equal(platformProblem(ok), null, ok.join());
-    for (const bad of [['desktop'], ['api'], ['mobile', 'web'], ['tv'], ['web', 'web']])
+    for (const bad of [
+      ['desktop'],
+      ['api'],
+      ['mobile', 'web'],
+      ['tv'],
+      ['web', 'web'],
+      ['extension', 'mobile'],
+    ])
       assert.equal(typeof platformProblem(bad), 'string', bad.join());
   });
 });

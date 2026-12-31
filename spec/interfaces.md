@@ -254,14 +254,14 @@ don't change. The release PR's evidence line is ``- Preview: <run> (sha <7>)`` i
 `platformProblem` answers `extension with <others>: an extension is a product of its own, so make two`.
 
 `new-repo.mjs` takes `--sites <pattern,…>` (required) and `--permissions <name,…>` (besides `storage`), only with `extension`.
-`adopt-repo.mjs` takes the same, and exits 1 with a problem when the repo has any file other than a README, a licence, `.gitignore` and
+`adopt-repo.mjs` takes the same, keeps the key of a `factory/adopt` that it made before, and exits 1 with a problem when the repo has any file other than a README, a licence, `.gitignore` and
 `.gitattributes`.
 
 ## `scripts/extension-access.mjs`
 
 `node extension-access.mjs`, in the product repo, prints the lines that start an extension's spec PR: every site and permission in the checkout's
 settings, with those added since the newest release tag marked as new. Before the first release, all are new. A site made wider counts as new. Exit 0
-printed them, 1 the settings of either can't be read, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
+printed them, 1 the settings of either can't be read, aren't committed, or differ in the key, or the tag isn't on `main`, or the checkout isn't at the head of its own branch on GitHub, or is on `main` or `develop`, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
 
 ## The extension's files
 
@@ -274,6 +274,7 @@ printed them, 1 the settings of either can't be read, and then it prints no list
 | `apps/extension/manifest.base.json` | name, description, icons and which file does what. No sites, permissions, version, key or policy: the build refuses one that has them |
 | `apps/extension/scripts/build.mjs` | writes `dist/`; protected |
 | `apps/extension/scripts/check-package.mjs` | protected |
+| `apps/extension/scripts/e2e.mjs` | protected; runs the flows, or those named, which it looks for in the names of the files in `e2e/`, as Playwright itself doesn't. A name that no flow has fails, and so does any option but the few that can't make it pass without running a flow. The checks run it by its path |
 | `apps/extension/scripts/zip.mjs` | protected; the same input gives the same bytes |
 | `apps/extension/playwright.config.ts` | which flows run, and how; protected |
 | `apps/extension/e2e/factory/extension.ts` | the Playwright fixture that loads the extension; protected |
@@ -306,7 +307,7 @@ At version 0.0.0, before the first release, the manifest says `0.0.0.1`, since C
 
 ## The flow fixture
 
-`apps/extension/e2e/factory/extension.ts` exports `test` and `expect`. `test` has `extension: {id, context, open(path)}` and
+`apps/extension/e2e/factory/extension.ts` exports `test` and `expect`. `test` has `extension: {id, context, open(path), restart()}` and
 `sample(address, page, options?)`, which answers one address from `pages/`. It loads `EXTENSION_DIR`, or `apps/extension/dist`. After each
 flow it fails with the list of refused requests, page errors, and what the recorder holds in the worker and in each of the extension's pages. If the worker
 restarted, the fixture reads each one it saw. There is no way to allow an error: a flow for a failure answers with one, and the extension handles it.

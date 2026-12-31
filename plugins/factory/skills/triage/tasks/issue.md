@@ -22,6 +22,9 @@ The filter is `TRIAGE.md`'s own first check (all its conditions must match), so 
 label changes and issues already handled don't start a run. `TRIAGE.md` still checks the issue
 first and stops straight away when there's nothing to do.
 
+For a browser extension, the filter's first part is Labels _is one of_ `bug`: it has no Sentry, and no label for it. In the prompt you can
+leave out "and Sentry".
+
 ## Prompt
 
 <!-- prompt -->

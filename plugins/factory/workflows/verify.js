@@ -15,8 +15,8 @@ export const meta = {
 
 // The factory's Verify stage (SPEC-verify), Phases A and C. The checks run in parallel against
 // the staging deployment of develop, or for a mobile product against what its preview run on
-// GitHub's emulator and simulator showed. If one blocks, the workflow returns the findings and the
-// skill runs the fix loop (Phase B) through Build. If all pass, the release lead opens the version
+// GitHub's emulator and simulator showed, or for an extension against its build in a folder. If one
+// blocks, the workflow returns the findings and the skill runs the fix loop (Phase B) through Build. If all pass, the release lead opens the version
 // bump PR into develop, which the skill merges itself (merge-bump.mjs). Nothing here asks anyone
 // anything.
 //
@@ -59,7 +59,7 @@ const VERIFY_SCHEMA = {
           fix: { type: 'string', minLength: 1, maxLength: 500 },
           fixBy: { type: 'string', enum: ['build', 'you'] },
           risk: { type: 'string', enum: ['low', 'medium', 'high'] },
-          area: { type: 'string', enum: ['web', 'api', 'mobile', 'shared'] },
+          area: { type: 'string', enum: ['web', 'api', 'mobile', 'extension', 'shared'] },
           verify: { type: 'string', maxLength: 300 },
           files: { type: 'array', maxItems: 5, items: { type: 'string' } },
         },
@@ -114,18 +114,31 @@ const GROUPS_SCHEMA = {
 
 const input = args && typeof args === 'object' ? args : {};
 const mobile = input.platform === 'mobile';
-for (const key of ['repo', 'plugin', ...(mobile ? [] : ['stagingUrl']), 'sha']) {
+const extension = input.platform === 'extension';
+const web = !mobile && !extension;
+for (const key of ['repo', 'plugin', ...(web ? ['stagingUrl'] : []), 'sha']) {
   if (typeof input[key] !== 'string' || !input[key]) {
     throw new Error(
-      `factory:verify needs args {repo, plugin, ${mobile ? 'preview' : 'stagingUrl'}, sha}: start it with /factory:verify`,
+      `factory:verify needs args {repo, plugin, ${web ? 'stagingUrl' : 'preview'}, sha}: start it with /factory:verify`,
     );
   }
 }
-/** For a mobile product, the run that ran its app: {url, flows}, from preview-mobile.mjs. */
-const preview = mobile ? input.preview : null;
+/**
+ * For a mobile product, the run that ran its app: {url, flows}, from preview-mobile.mjs. For an extension, the folder with
+ * the commit and the built extension in it: {path, dist}, from preview-extension.mjs.
+ */
+const preview = web ? null : input.preview;
 if (mobile && !(preview && preview.url && Array.isArray(preview.flows) && preview.flows.length)) {
   throw new Error(
     'factory:verify needs args {repo, plugin, preview, sha} for a mobile product, with the flows its preview ran: start it with /factory:verify',
+  );
+}
+if (
+  extension &&
+  !['path', 'dist'].every((key) => preview && typeof preview[key] === 'string' && preview[key])
+) {
+  throw new Error(
+    'factory:verify needs args {repo, plugin, preview, sha} for an extension, with the path and dist of its preview folder: start it with /factory:verify',
   );
 }
 const repo = input.repo;
@@ -172,6 +185,36 @@ const MOBILE_CHECKS = {
     task: `Compare the key screens listed in spec/SPEC.md with the screens the preview's flows opened. A flow names a screen by its testID in apps/mobile/src/, so match them by what the screen is, not by the exact word.\n${ran}`,
     blocks:
       'A key screen in the spec that no flow opened on each platform, or a flow that logged an uncaught error.',
+  },
+};
+
+/** An extension's checks that differ. Nothing is deployed, nothing reports an error, and earlier versions stay in use. */
+const EXTENSION_CHECKS = extension && {
+  e2e: {
+    task: `Run every flow of the extension against the built one: in ${preview.path}, EXTENSION_DIR="${preview.dist}" node apps/extension/scripts/e2e.mjs. Read each flow in apps/extension/e2e/ to see that it tests what it says.`,
+    blocks: 'Any failing flow. Evidence: passed/total.',
+  },
+  'browser-sweep': {
+    skills: ['factory:webapp-testing'],
+    task: `Open each key screen listed in spec/SPEC.md with the built extension, on the sample page in apps/extension/e2e/pages/ that shows it, or as the extension's own page, as your instructions say. Run it in ${preview.path} with EXTENSION_DIR="${preview.dist}". Look for errors and refused requests, and at a screenshot of each.`,
+    blocks:
+      "An error or a refused request on a key screen, or a key screen on the site that has no sample page. The live site isn't opened, and that it wasn't is already in the release PR.",
+  },
+  observability: {
+    task: [
+      `Read the code that changed ${since} (${releaseDiff}) and check that every failure in it is shown to the user in plain words. Nothing reports an error anywhere, so one that is swallowed, or only logged, is never seen by anyone.`,
+      previousTag
+        ? `Then compare how settings are saved and read in this version and in ${previousTag} (git show ${previousTag}:<file>). Browsers don't update by themselves and the way back is to install ${previousTag} again, with the settings that this version saved.`
+        : 'There is no earlier version whose saved settings it has to read.',
+    ].join(' '),
+    blocks: `A failure in this release that is hidden from the user${previousTag ? `; settings saved by ${previousTag} that this version can't read; or settings saved by this version that ${previousTag} can't work with` : ''} (fixBy build).`,
+  },
+  'security-performance': {
+    blocks:
+      'A high or critical vulnerability, a budget in CONSTRAINTS.md exceeded, or a hidden request: a network call, an element or a link in a content script that sends or loads anything, or a request with more in it than the feature needs. <plugin>/skills/build/references/review-panel.md says what to look for.',
+  },
+  docs: {
+    task: "Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code. Installing the extension in a browser by hand can't be done here: check those steps by reading, against the manifest and the release workflow.",
   },
 };
 
@@ -237,7 +280,10 @@ const CHECKS = [
   },
 ]
   .filter((check) => check.when !== false)
-  .map((check) => ({ ...check, ...(mobile ? MOBILE_CHECKS[check.id] : {}) }));
+  .map((check) => ({
+    ...check,
+    ...(mobile ? MOBILE_CHECKS[check.id] : extension ? EXTENSION_CHECKS[check.id] : {}),
+  }));
 
 let calls = 0;
 
@@ -259,10 +305,15 @@ function checkPrompt(check) {
           `This is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as ${sha} (develop HEAD): ${preview.url}`,
           'Your findings become public GitHub issues.',
         ]
-      : [
-          `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
-          'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
-        ]),
+      : extension
+        ? [
+            `This is a browser extension, with nothing deployed. ${sha} (develop HEAD) is checked out and built in ${preview.path}, in this repo, and the built extension is ${preview.dist}. Change nothing in there that git tracks.`,
+            'Your findings become public GitHub issues: name files by their path in the repo, never by a folder on this machine. Never open the live site.',
+          ]
+        : [
+            `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
+            'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
+          ]),
     `Your check: ${check.id}. ${check.task}`,
     `Use these skills, in order: ${check.skills.join(', ')}.`,
     `What blocks the release: ${check.blocks}`,
@@ -286,12 +337,12 @@ async function groupFindings(found) {
     .join('\n');
   const answer = await spend(
     [
-      `Repo: ${repo}. ${mobile ? 'The mobile preview' : 'Staging'} runs ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
+      `Repo: ${repo}. ${extension ? 'The preview folder has' : `${mobile ? 'The mobile preview' : 'Staging'} runs`} ${sha} (develop HEAD). Previous release: ${previousTag || 'none'}.`,
       "Verify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.",
       list,
       `Read the release diff (${releaseDiff}) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.`,
       'Return every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.',
-      `The repo is public: no secrets, personal data or Sentry event text${mobile ? '.' : ', and write the staging address as $STAGING_URL.'}`,
+      `The repo is public: no secrets, personal data or ${extension ? 'folders of this machine.' : `Sentry event text${mobile ? '.' : ', and write the staging address as $STAGING_URL.'}`}`,
     ].join('\n\n'),
     { model: 'sonnet', schema: GROUPS_SCHEMA, label: 'group findings', phase: 'Checks' },
   );
@@ -397,7 +448,7 @@ const missing = checks.filter((c) => !c.ran).map((c) => c.check);
 const base = {
   repo,
   sha,
-  ...(mobile ? { platform: 'mobile', preview } : { stagingUrl }),
+  ...(web ? { stagingUrl } : { platform: input.platform, preview }),
   previousTag,
   migrations,
   loop: input.loop ?? 0,
@@ -427,7 +478,7 @@ if (input.prepareRelease !== false) {
   phase('Release');
   const prompt = [
     `Repo: ${repo}. The factory plugin's folder (<plugin>): ${plugin}. Previous release: ${previousTag || 'none'}.`,
-    `Your job: release preparation. Every Verify check passed${mobile ? '' : ' on staging'}.`,
+    `Your job: release preparation. Every Verify check passed${web ? ' on staging' : ''}.`,
   ].join('\n');
   release = await spend(prompt, {
     agentType: 'factory:release-lead',

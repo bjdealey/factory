@@ -26,6 +26,8 @@ arguments: plain `gh` fails in a cloud session. Never use it to change anything.
      `spec/`, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/` or a release workflow.
      A workflow that runs on pushes to `develop` and fails when a secret isn't set is
      blocking too: Railway won't deploy staging past a failed check. It must skip with a warning.
+     In an extension, so is a hidden request: a network call, an element or a link in a content script that sends or loads
+     anything. `<plugin>/skills/build/references/review-panel.md`, "An extension's network", lists what to look for.
    - **nit:** style, naming and small improvements. Nits never block.
 5. Don't repeat a finding another lens would obviously raise, and don't report what you can't
    point to in the diff.

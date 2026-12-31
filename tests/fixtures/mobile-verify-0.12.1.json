@@ -1,0 +1,587 @@
+[
+  {
+    "result": {
+      "status": "pass",
+      "missing": [],
+      "agentCalls": 6,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "screen-sweep",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 0
+        }
+      ],
+      "blocking": [],
+      "warnings": [],
+      "evidence": [
+        {
+          "label": "e2e",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "screen-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "docs",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": {
+        "version": "0.1.0",
+        "pr": 50,
+        "notes": []
+      },
+      "releaseReady": true,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "platform": "mobile",
+      "preview": {
+        "url": "https://github.com/o/r/actions/runs/7",
+        "flows": [
+          {
+            "platform": "ios",
+            "name": "home",
+            "ok": true,
+            "screens": ["home"],
+            "errors": 0
+          },
+          {
+            "platform": "android",
+            "name": "home",
+            "ok": true,
+            "screens": ["home", "player"],
+            "errors": 0
+          }
+        ]
+      },
+      "previousTag": "",
+      "migrations": [],
+      "loop": 0,
+      "ciUrl": ""
+    },
+    "logs": ["5 of 5 checks ran; 0 blocking finding(s)"],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: e2e. Judge the end-to-end flows from the preview run, and read each flow in apps/mobile/.maestro/ to see that it tests what it says. Run no app and no flow yourself.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\",\"player\"],\"errors\":0}\nFailed: none.\nLogged an uncaught error: none.\nScreens opened on ios: home.\nScreens opened on android: home, player.\nUse these skills, in order: agent-skills:test-driven-development.\nWhat blocks the release: A flow that failed, or a flow file in apps/mobile/.maestro/ tagged smoke whose name isn't in the result for each platform. Evidence: passed/total, with the run's address.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "screen-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: screen-sweep. Compare the key screens listed in spec/SPEC.md with the screens the preview's flows opened. A flow names a screen by its testID in apps/mobile/src/, so match them by what the screen is, not by the exact word.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\",\"player\"],\"errors\":0}\nFailed: none.\nLogged an uncaught error: none.\nScreens opened on ios: home.\nScreens opened on android: home, player.\nUse these skills, in order: agent-skills:frontend-ui-engineering.\nWhat blocks the release: A key screen in the spec that no flow opened on each platform, or a flow that logged an uncaught error.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "screen-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: observability. Read the code that changed in this first release (the whole tree) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: security-performance. Sweep the whole release diff (the whole tree) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md that the code shows to be exceeded. One that needs a phone to measure isn't measured here: say so in a warning.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code. Steps that need a simulator, an emulator, a phone or an Expo account can't run here: check those by reading, against the scripts and settings they name.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "release",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: none.\nYour job: release preparation. Every Verify check passed.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "label": "version bump",
+          "phase": "Release"
+        },
+        "returns": ["version", "pr", "notes"]
+      }
+    ]
+  },
+  {
+    "result": {
+      "status": "fail",
+      "missing": [],
+      "agentCalls": 7,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 1
+        },
+        {
+          "check": "screen-sweep",
+          "ran": true,
+          "blocking": 1
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "migrations",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 0
+        }
+      ],
+      "blocking": [
+        {
+          "check": "e2e",
+          "title": "Make the flow home pass on android",
+          "problem": "The flow home failed on android in the preview run https://github.com/o/r/actions/runs/7.",
+          "fix": "Read the android job's log in that run, and fix the cause in the app.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm test",
+          "files": ["apps/mobile/.maestro/home.yaml"]
+        },
+        {
+          "check": "screen-sweep",
+          "title": "Stop the uncaught errors in the flow home on android",
+          "problem": "The app logged 2 uncaught error(s) during the flow home on android in the preview run https://github.com/o/r/actions/runs/7.",
+          "fix": "Read the android job's log in that run, and fix the cause in the app.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm test",
+          "files": ["apps/mobile/.maestro/home.yaml"]
+        }
+      ],
+      "warnings": ["x"],
+      "evidence": [
+        {
+          "label": "e2e",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "screen-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "migrations",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "docs",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": null,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "platform": "mobile",
+      "preview": {
+        "url": "https://github.com/o/r/actions/runs/7",
+        "flows": [
+          {
+            "platform": "ios",
+            "name": "home",
+            "ok": true,
+            "screens": ["home"],
+            "errors": 0
+          },
+          {
+            "platform": "android",
+            "name": "home",
+            "ok": false,
+            "screens": ["home", "player"],
+            "errors": 2
+          }
+        ]
+      },
+      "previousTag": "v0.1.0",
+      "migrations": ["a.sql"],
+      "loop": 1,
+      "ciUrl": ""
+    },
+    "logs": [
+      "Couldn't group the findings, so each is filed on its own.",
+      "6 of 6 checks ran; 2 blocking finding(s)"
+    ],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: e2e. Judge the end-to-end flows from the preview run, and read each flow in apps/mobile/.maestro/ to see that it tests what it says. Run no app and no flow yourself.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":false,\"screens\":[\"home\",\"player\"],\"errors\":2}\nFailed: home on android.\nLogged an uncaught error: home on android.\nScreens opened on ios: home.\nScreens opened on android: none.\nUse these skills, in order: agent-skills:test-driven-development.\nWhat blocks the release: A flow that failed, or a flow file in apps/mobile/.maestro/ tagged smoke whose name isn't in the result for each platform. Evidence: passed/total, with the run's address.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "screen-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: screen-sweep. Compare the key screens listed in spec/SPEC.md with the screens the preview's flows opened. A flow names a screen by its testID in apps/mobile/src/, so match them by what the screen is, not by the exact word.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":false,\"screens\":[\"home\",\"player\"],\"errors\":2}\nFailed: home on android.\nLogged an uncaught error: home on android.\nScreens opened on ios: home.\nScreens opened on android: none.\nUse these skills, in order: agent-skills:frontend-ui-engineering.\nWhat blocks the release: A key screen in the spec that no flow opened on each platform, or a flow that logged an uncaught error.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "screen-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: observability. Read the code that changed since v0.1.0 (git diff v0.1.0...origin/develop) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "migrations",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: migrations. Review the migrations changed since v0.1.0: a.sql.\nUse these skills, in order: agent-skills:deprecation-and-migration.\nWhat blocks the release: A migration that isn't expand/contract, so rolling back wouldn't be safe.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "migrations",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: security-performance. Sweep the whole release diff (git diff v0.1.0...origin/develop) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md that the code shows to be exceeded. One that needs a phone to measure isn't measured here: say so in a warning.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code. Steps that need a simulator, an emulator, a phone or an Expo account can't run here: check those by reading, against the scripts and settings they name.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "group findings",
+        "prompt": "Repo: o/r. The mobile preview runs abc1234def (develop HEAD). Previous release: v0.1.0.\n\nVerify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.\n\n0. [e2e] Make the flow home pass on android\n   problem: The flow home failed on android in the preview run https://github.com/o/r/actions/runs/7.\n   fix: Read the android job's log in that run, and fix the cause in the app.\n   files: apps/mobile/.maestro/home.yaml\n1. [screen-sweep] Stop the uncaught errors in the flow home on android\n   problem: The app logged 2 uncaught error(s) during the flow home on android in the preview run https://github.com/o/r/actions/runs/7.\n   fix: Read the android job's log in that run, and fix the cause in the app.\n   files: apps/mobile/.maestro/home.yaml\n\nRead the release diff (git diff v0.1.0...origin/develop) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.\n\nReturn every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.\n\nThe repo is public: no secrets, personal data or Sentry event text.",
+        "opts": {
+          "model": "sonnet",
+          "label": "group findings",
+          "phase": "Checks"
+        },
+        "returns": ["groups"]
+      }
+    ]
+  },
+  {
+    "result": {
+      "status": "fail",
+      "missing": [],
+      "agentCalls": 7,
+      "checks": [
+        {
+          "check": "e2e",
+          "ran": true,
+          "blocking": 2
+        },
+        {
+          "check": "screen-sweep",
+          "ran": true,
+          "blocking": 1
+        },
+        {
+          "check": "observability",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "migrations",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "security-performance",
+          "ran": true,
+          "blocking": 0
+        },
+        {
+          "check": "docs",
+          "ran": true,
+          "blocking": 1
+        }
+      ],
+      "blocking": [
+        {
+          "check": "e2e",
+          "title": "Export button throws on an empty screen",
+          "problem": "The E2E test \"exports an empty screen\" fails: the export handler throws.",
+          "fix": "Handle a screen with no components in the export handler.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm e2e -g \"exports an empty screen\"",
+          "files": ["apps/web/src/export.ts"]
+        },
+        {
+          "check": "e2e",
+          "title": "Make the flow home pass on android",
+          "problem": "The flow home failed on android in the preview run https://github.com/o/r/actions/runs/7.",
+          "fix": "Read the android job's log in that run, and fix the cause in the app.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm test",
+          "files": ["apps/mobile/.maestro/home.yaml"]
+        },
+        {
+          "check": "screen-sweep",
+          "title": "Stop the uncaught errors in the flow home on android",
+          "problem": "The app logged 2 uncaught error(s) during the flow home on android in the preview run https://github.com/o/r/actions/runs/7.",
+          "fix": "Read the android job's log in that run, and fix the cause in the app.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm test",
+          "files": ["apps/mobile/.maestro/home.yaml"]
+        },
+        {
+          "check": "docs",
+          "title": "Export button throws on an empty screen",
+          "problem": "The E2E test \"exports an empty screen\" fails: the export handler throws.",
+          "fix": "Handle a screen with no components in the export handler.",
+          "fixBy": "build",
+          "risk": "medium",
+          "area": "mobile",
+          "verify": "pnpm e2e -g \"exports an empty screen\"",
+          "files": ["apps/web/src/export.ts"]
+        }
+      ],
+      "warnings": ["x", "e2e: slow", "docs: slow"],
+      "evidence": [
+        {
+          "label": "screen-sweep",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "observability",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "migrations",
+          "detail": "passed",
+          "url": ""
+        },
+        {
+          "label": "security-performance",
+          "detail": "passed",
+          "url": ""
+        }
+      ],
+      "release": null,
+      "repo": "o/r",
+      "sha": "abc1234def",
+      "platform": "mobile",
+      "preview": {
+        "url": "https://github.com/o/r/actions/runs/7",
+        "flows": [
+          {
+            "platform": "ios",
+            "name": "home",
+            "ok": true,
+            "screens": ["home"],
+            "errors": 0
+          },
+          {
+            "platform": "android",
+            "name": "home",
+            "ok": false,
+            "screens": ["home", "player"],
+            "errors": 2
+          }
+        ]
+      },
+      "previousTag": "v0.1.0",
+      "migrations": ["a.sql"],
+      "loop": 1,
+      "ciUrl": ""
+    },
+    "logs": [
+      "Couldn't group the findings, so each is filed on its own.",
+      "6 of 6 checks ran; 4 blocking finding(s)"
+    ],
+    "calls": [
+      {
+        "check": "e2e",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: e2e. Judge the end-to-end flows from the preview run, and read each flow in apps/mobile/.maestro/ to see that it tests what it says. Run no app and no flow yourself.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":false,\"screens\":[\"home\",\"player\"],\"errors\":2}\nFailed: home on android.\nLogged an uncaught error: home on android.\nScreens opened on ios: home.\nScreens opened on android: none.\nUse these skills, in order: agent-skills:test-driven-development.\nWhat blocks the release: A flow that failed, or a flow file in apps/mobile/.maestro/ tagged smoke whose name isn't in the result for each platform. Evidence: passed/total, with the run's address.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "e2e",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "screen-sweep",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: screen-sweep. Compare the key screens listed in spec/SPEC.md with the screens the preview's flows opened. A flow names a screen by its testID in apps/mobile/src/, so match them by what the screen is, not by the exact word.\nThe preview's result for each flow:\n- {\"platform\":\"ios\",\"name\":\"home\",\"ok\":true,\"screens\":[\"home\"],\"errors\":0}\n- {\"platform\":\"android\",\"name\":\"home\",\"ok\":false,\"screens\":[\"home\",\"player\"],\"errors\":2}\nFailed: home on android.\nLogged an uncaught error: home on android.\nScreens opened on ios: home.\nScreens opened on android: none.\nUse these skills, in order: agent-skills:frontend-ui-engineering.\nWhat blocks the release: A key screen in the spec that no flow opened on each platform, or a flow that logged an uncaught error.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "sonnet",
+          "label": "screen-sweep",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "observability",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: observability. Read the code that changed since v0.1.0 (git diff v0.1.0...origin/develop) and check that every feature in it reports its errors: a failure reaches the app's error reporting instead of being swallowed. Whether error reporting itself works is checked before this run, so don't look at that.\nUse these skills, in order: agent-skills:observability-and-instrumentation.\nWhat blocks the release: A feature in this release whose errors are not reported (fixBy build).",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "observability",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "migrations",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: migrations. Review the migrations changed since v0.1.0: a.sql.\nUse these skills, in order: agent-skills:deprecation-and-migration.\nWhat blocks the release: A migration that isn't expand/contract, so rolling back wouldn't be safe.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "migrations",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "security-performance",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: security-performance. Sweep the whole release diff (git diff v0.1.0...origin/develop) and run pnpm audit --prod.\nUse these skills, in order: agent-skills:security-and-hardening, agent-skills:performance-optimization.\nWhat blocks the release: A high or critical vulnerability, or a budget in CONSTRAINTS.md that the code shows to be exceeded. One that needs a phone to measure isn't measured here: say so in a warning.",
+        "opts": {
+          "agentType": "factory:release-lead",
+          "model": "opus",
+          "label": "security-performance",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "docs",
+        "prompt": "Repo: o/r. The factory plugin's folder (<plugin>): /plugins/factory. Previous release: v0.1.0.\nThis is a mobile app, with nothing deployed. Its preview ran on GitHub's emulator and simulator as abc1234def (develop HEAD): https://github.com/o/r/actions/runs/7\nYour findings become public GitHub issues.\nYour check: docs. Follow the README's run instructions on a clean checkout of origin/develop in a scratch folder under .factory/, and compare the ADRs in docs/ with the code. Steps that need a simulator, an emulator, a phone or an Expo account can't run here: check those by reading, against the scripts and settings they name.\nUse these skills, in order: agent-skills:documentation-and-adrs.\nWhat blocks the release: README run instructions that don't work, or an ADR the code contradicts.",
+        "opts": {
+          "agentType": "factory:tester",
+          "model": "haiku",
+          "label": "docs",
+          "phase": "Checks"
+        },
+        "returns": ["blocking", "warnings", "evidence"]
+      },
+      {
+        "check": "group findings",
+        "prompt": "Repo: o/r. The mobile preview runs abc1234def (develop HEAD). Previous release: v0.1.0.\n\nVerify's checks ran side by side and returned these blocking findings. Checks that hit the same bug each report it, so several can share one cause.\n\n0. [e2e] Export button throws on an empty screen\n   problem: The E2E test \"exports an empty screen\" fails: the export handler throws.\n   fix: Handle a screen with no components in the export handler.\n   files: apps/web/src/export.ts\n1. [e2e] Make the flow home pass on android\n   problem: The flow home failed on android in the preview run https://github.com/o/r/actions/runs/7.\n   fix: Read the android job's log in that run, and fix the cause in the app.\n   files: apps/mobile/.maestro/home.yaml\n2. [screen-sweep] Stop the uncaught errors in the flow home on android\n   problem: The app logged 2 uncaught error(s) during the flow home on android in the preview run https://github.com/o/r/actions/runs/7.\n   fix: Read the android job's log in that run, and fix the cause in the app.\n   files: apps/mobile/.maestro/home.yaml\n3. [docs] Export button throws on an empty screen\n   problem: The E2E test \"exports an empty screen\" fails: the export handler throws.\n   fix: Handle a screen with no components in the export handler.\n   files: apps/web/src/export.ts\n\nRead the release diff (git diff v0.1.0...origin/develop) and the files they name, and group the findings that one code change fixes. Change nothing and comment on nothing.\n\nReturn every finding number exactly once. A finding with its own cause is a group of one, with no finding. For a group of two or more, write the one finding Build should fix: a title naming the change to make (not the symptom), a problem that covers each symptom and the check that saw it, the fix, the highest risk among them, the area, one verify command, and up to 5 files.\n\nThe repo is public: no secrets, personal data or Sentry event text.",
+        "opts": {
+          "model": "sonnet",
+          "label": "group findings",
+          "phase": "Checks"
+        },
+        "returns": ["groups"]
+      }
+    ]
+  }
+]

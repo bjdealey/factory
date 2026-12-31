@@ -27,7 +27,8 @@ Arguments: `$ARGUMENTS`. `--no-fix` runs triage only. `#<issue>` triages just th
 4. **Sentry.** A manual run reads Sentry only when `SENTRY_READ_TOKEN` is in your environment.
    `SENTRY_ORG` and `SENTRY_URL` come from your environment or, when unset, from the repo
    variables (`gh api repos/<repo>/actions/variables/SENTRY_ORG --jq .value`): pass them to the
-   agents in their prompts. Without a token, triage works from the issues alone.
+   agents in their prompts. Without a token, triage works from the issues alone. A browser extension (`apps/extension/`) has no
+   Sentry: skip this step.
 5. **Run it.** Read `.factory/operate/TRIAGE.md` and follow it exactly, as a **manual** run, with
    these changes from the arguments and step 3:
    - triage only: treat `mode` as `triage-only`, whatever the log says;

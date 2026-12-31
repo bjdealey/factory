@@ -26,7 +26,7 @@ const MARKER =
  * @property {string[]} dependsOn
  * @property {'low' | 'medium' | 'high'} risk
  * @property {string} riskReason
- * @property {('web' | 'api' | 'mobile' | 'shared')[]} areas
+ * @property {('web' | 'api' | 'mobile' | 'extension' | 'shared')[]} areas
  */
 
 /**
@@ -57,6 +57,13 @@ function passesEmpty(command, moved) {
     .split(/[\s()]+/)
     .filter(Boolean);
   while (/^\w+=/.test(words[0] ?? '')) words.shift();
+  // Playwright fails by itself when no flow matches, unless it's told not to, or not to run them all.
+  if (words.includes('--pass-with-no-tests')) return true;
+  if (
+    words.some((w) => /^(?:e2e|(?:@playwright\/test|playwright)(?:@.*)?)$/.test(w)) &&
+    words.some((w) => /^(?:--list|--help|-h|--only-changed|--shard|--last-failed)(?:=|$)/.test(w))
+  )
+    return true;
   // What comes after a lone -- is a file name to Vitest and Jest.
   const end = words.indexOf('--');
   const enforced = words.slice(0, end < 0 ? words.length : end).some((w) => ENFORCED.includes(w));
@@ -95,7 +102,7 @@ export function emptyPass(verify) {
   for (const command of verify.split(/&&|\|\||[;|\n]/)) {
     if (/^[\s(]*cd\s/.test(command)) moved ||= !/^[\s(]*cd\s+\.\/?\s*$/.test(command);
     else if (passesEmpty(command, moved))
-      return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>"';
+      return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>". A flow\'s command, "pnpm e2e", needs no option';
   }
   return '';
 }
