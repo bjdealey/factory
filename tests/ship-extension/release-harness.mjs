@@ -440,7 +440,9 @@ export async function world({ product, version = '1.1.0', ...more } = {}) {
       const condition = /\n {4}if: (.*)/.exec(head)?.[1] ?? '';
       const go =
         condition.includes('always()') || needs.every((one) => jobs[one].result === 'success');
-      if (failedOnly && before[name]?.result === 'success') jobs[name] = before[name];
+      // GitHub also runs what depends on a job that it runs again.
+      const kept = needs.every((one) => jobs[one] === before[one]);
+      if (failedOnly && kept && before[name]?.result === 'success') jobs[name] = before[name];
       else if (go && holds(condition, {})) await runJob(name);
       else jobs[name] = { result: 'skipped', outputs: {} };
       if (lost && name === 'release-extension') jobs[name] = { result: 'failure', outputs: {} };

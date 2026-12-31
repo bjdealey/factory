@@ -79,6 +79,9 @@ jobs:
     permissions:
       contents: write # the tag and the GitHub Release
       pull-requests: read # what's new, from the merged PR
+    outputs:
+      # How each step ended, for the issue.
+      steps: ${{ toJSON(steps) }}
     env:
       SHA: ${{ github.sha }}
       TAG: ${{ needs.plan.outputs.tag }}
@@ -139,6 +142,7 @@ jobs:
             if (other) throw new Error(`somebody made a draft for ${TAG} by hand. Delete it, then run this again: ${other.html_url}`);
           })().catch((error) => {
             console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
             process.exitCode = 1;
           });
 
@@ -296,6 +300,7 @@ jobs:
             appendFileSync(GITHUB_OUTPUT, `id=${draft.id}\n`);
           })().catch((error) => {
             console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
             process.exitCode = 1;
           });
 
@@ -310,7 +315,8 @@ jobs:
         shell: node {0}
         run: |
           const { createHash } = require('node:crypto');
-          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, ID, SHA256, ZIP } = process.env;
+          const { appendFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, ID, SHA256, ZIP } = process.env;
           const get = async (path, accept) => {
             const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/${path}`, {
               headers: { authorization: `Bearer ${GH_TOKEN}`, accept },
@@ -333,6 +339,7 @@ jobs:
               throw new Error("the draft's checksum isn't the zip's");
           })().catch((error) => {
             console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
             process.exitCode = 1;
           });
 
@@ -345,7 +352,8 @@ jobs:
           ID: ${{ steps.upload.outputs.id }}
         shell: node {0}
         run: |
-          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, ID } = process.env;
+          const { appendFileSync } = require('node:fs');
+          const { GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_REPOSITORY, GH_TOKEN, ID } = process.env;
           const github = async (method, body) => {
             const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/${ID}`, {
               method,
@@ -366,5 +374,107 @@ jobs:
             console.log(`::notice::Published ${release.html_url}`);
           })().catch((error) => {
             console.log(`::error title=Not released::${error.message}`);
+            appendFileSync(GITHUB_OUTPUT, `problem=${error.message.replace(/\s+/g, ' ')}\n`);
             process.exitCode = 1;
           });
+
+  report:
+    needs: [plan, release-extension]
+    # A job that runs out of time counts as cancelled.
+    if: always() && needs.plan.result == 'success' && (needs.release-extension.result == 'failure' || needs.release-extension.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # whether it was published after all
+      issues: write
+    steps:
+      - name: Open an issue about the failed release
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          STEPS: ${{ needs.release-extension.outputs.steps }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        shell: node {0}
+        run: |
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GH_TOKEN, PREVIOUS, RELEASES, RUN_URL, SHA, STEPS, TAG } =
+            process.env;
+          const NAMES = {
+            look: 'looking at what is released already',
+            install: 'installing the packages and the browser',
+            build: 'the build',
+            zip: 'making the zip',
+            check: 'the package check',
+            smoke: 'a main flow (@smoke) in Chromium',
+            notes: "writing the release's notes",
+            upload: 'the upload to GitHub',
+            compare: 'comparing the uploaded files',
+            publish: 'publishing the release',
+          };
+          // Only the steps with a name of their own are in it, and nothing when the machine was lost.
+          const steps = JSON.parse(STEPS || '{}');
+          const failed = Object.keys(NAMES).find((id) => ['failure', 'cancelled'].includes(steps[id]?.outcome));
+          const step = failed ? NAMES[failed] : STEPS ? 'setting up the machine' : '';
+          /** Text from outside, as code: it can't then mention anyone or add a marker. */
+          const quote = (text) => `\`${String(text).replace(/[`\s]+/g, ' ').trim().slice(0, 300)}\``;
+          const problem = steps[failed]?.outputs?.problem;
+
+          (async () => {
+            const github = async (method, path, data) => {
+              const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+                method,
+                headers: { authorization: `Bearer ${GH_TOKEN}` },
+                ...(data && { body: JSON.stringify(data) }),
+              });
+              if (res.status === 404 && method === 'GET') return null;
+              if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+              return res.json();
+            };
+            // Drafts aren't in this answer.
+            const published = await github('GET', `releases/tags/${TAG}`).then(Boolean, () => 'unknown');
+            const state =
+              published === 'unknown'
+                ? `GitHub couldn't be asked whether ${TAG} was published after all. The Releases page shows it.`
+                : published
+                  ? `${TAG} is on the Releases page all the same. Look at whether it has its zip and its .sha256 file.`
+                  : `${TAG} isn't published: there is no release of it.`;
+            const previous = PREVIOUS
+              ? `The version to install until then is [${PREVIOUS}](${RELEASES}/tag/${PREVIOUS}).`
+              : 'There is no earlier version.';
+            const marker = `<!-- factory:release-rollback ${TAG} -->`;
+            const commit = `Release: ${TAG} (${SHA.slice(0, 7)}).`;
+            const title = step
+              ? `Release ${TAG} wasn't finished: ${step} failed`
+              : `Release ${TAG} wasn't finished: its machine was lost`;
+            const body = [
+              marker,
+              `${step ? `This step failed: **${step}**.` : 'The run ended without saying at which step.'} ${state}`,
+              '',
+              `Nobody's installed version is affected: browsers don't update by themselves. ${previous}`,
+              '',
+              `${commit} Run: ${RUN_URL}`,
+              ...(problem ? ['', `- ❌ ${quote(problem)}`] : []),
+              '',
+              '## What to do',
+              '',
+              '1. If GitHub or the network was down, open the run above and choose "Re-run failed jobs". That is safe at any point: it deletes the draft that this try may have left, and publishes one release.',
+              `2. If the cause is in the repo's files, fix it in a PR into main. Until ${TAG} is published, its version number can stay.`,
+            ].join('\n');
+
+            // Anyone can write a marker, so only this workflow's own issue about this commit counts.
+            const open = await github('GET', 'issues?labels=bug&state=open&per_page=100').catch(() => null);
+            const mine = (open ?? []).find(
+              (i) => i.user?.login === 'github-actions[bot]' && i.body?.startsWith(marker) && i.body.includes(commit),
+            );
+            if (!mine) {
+              await github('POST', 'issues', { title, body, labels: ['bug'] });
+              return;
+            }
+            await github('PATCH', `issues/${mine.number}`, { title, body });
+            await github('POST', `issues/${mine.number}/comments`, {
+              body: `It was tried again, and failed at ${step || 'an unknown step'}. The text above is about ${RUN_URL}.`,
+            });
+          })();

@@ -36,9 +36,9 @@ const ROLLBACK = /<!--\s*factory:release-rollback\s+(\S+)\s*-->/;
  * @param {{ tagName: string, isDraft: boolean, publishedAt: string }[]} releases
  * @param {GhIssue[]} issues open issues labelled bug
  * @param {string} mergedAt
- * @param {boolean} [mobile]  an app: its release goes to testers, not to the public
+ * @param {'web' | 'mobile' | 'extension'} [platform]  an app's release goes to testers, and an extension's is a zip
  */
-export function outcomeOf(run, releases, issues, mergedAt, mobile = false) {
+export function outcomeOf(run, releases, issues, mergedAt, platform = 'web') {
   if (run.conclusion === 'success') {
     const release = releases
       .filter((r) => !r.isDraft && /^v\d+\.\d+\.\d+/.test(r.tagName) && r.publishedAt >= mergedAt)
@@ -48,9 +48,11 @@ export function outcomeOf(run, releases, issues, mergedAt, mobile = false) {
         outcome: 'released',
         tag: release.tagName,
         issue: null,
-        detail: mobile
-          ? `${release.tagName} is with the stores for your testers, not public (${run.url})`
-          : `${release.tagName} is live (${run.url})`,
+        detail: {
+          web: `${release.tagName} is live (${run.url})`,
+          mobile: `${release.tagName} is with the stores for your testers, not public (${run.url})`,
+          extension: `${release.tagName} is published on GitHub, to install or update by hand (${run.url})`,
+        }[platform],
       };
     }
     return {
@@ -79,13 +81,15 @@ export function outcomeOf(run, releases, issues, mergedAt, mobile = false) {
   };
 }
 
-/** Whether the ledger's product is an app. Without a ledger that can be read, it's taken for a site. */
-function isMobile() {
+/** What the ledger's product is. Without a ledger that can be read, it's taken for a site. */
+function readPlatform() {
   try {
     const ledgerFile = join(resolveFactoryDir(), 'ledger.json');
-    return JSON.parse(readFileSync(ledgerFile, 'utf8')).platforms?.includes('mobile') === true;
+    const { platforms } = JSON.parse(readFileSync(ledgerFile, 'utf8'));
+    if (platforms?.includes('extension')) return 'extension';
+    return platforms?.includes('mobile') ? 'mobile' : 'web';
   } catch {
-    return false;
+    return 'web';
   }
 }
 
@@ -112,8 +116,8 @@ function main(argv) {
   const number = (/** @type {string | undefined} */ text, /** @type {number} */ fallback) =>
     text === undefined ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
   const pr = number(positionals[0], NaN);
-  const mobile = isMobile();
-  const timeout = number(values.timeout, mobile ? 110 : 45);
+  const platform = readPlatform();
+  const timeout = number(values.timeout, platform === 'mobile' ? 110 : 45);
   const interval = number(values.interval, 30);
   if (values.help || positionals.length !== 1 || [pr, timeout, interval].some(Number.isNaN)) {
     process.stderr.write(`${USAGE}\n`);
@@ -190,7 +194,7 @@ function main(argv) {
       '--json',
       'number,title,body,createdAt',
     ]);
-    const result = outcomeOf(run, releases, issues, view.mergedAt, mobile);
+    const result = outcomeOf(run, releases, issues, view.mergedAt, platform);
     if (result.outcome === 'released' && result.tag) {
       note(ledger(['release', result.tag]));
     } else {
