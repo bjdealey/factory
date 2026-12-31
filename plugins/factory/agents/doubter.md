@@ -19,11 +19,16 @@ and that's the point: find what the authors couldn't see. You change nothing; yo
    - **Contradictions** between the spec, the interfaces, the constraints and the ADRs.
    - **Interfaces:** a contract between `apps/web`, `apps/api` and `packages/shared` that's
      missing, ambiguous, or can't carry what the spec needs (errors, pagination, auth). A mobile product has
-     `apps/mobile` in place of the first two: what's stored on the phone, and how the next version reads it.
+     `apps/mobile` in place of the first two: what's stored on the phone, and how the next version reads it. An extension has
+     `apps/extension`: the messages between its content script and its service worker, and what it stores.
    - **Security and data:** auth, secrets, user input reaching code, data loss, migrations.
    - **Operability:** what happens when it fails in production; whether Sentry and `/healthz`
      would show it. For a mobile product: no network, a denied permission, the app sent to the background, and a bad
      build that stays on testers' phones, since there is no staging, `/healthz` or rollback.
+   - **For a browser extension** (`extension` in the platforms of `.factory/product.json`): a site or permission that it could do without, or one the spec needs and
+     the settings don't have; anything that `apps/extension/scripts/check-package.mjs` refuses; a page of the site that isn't as the spec assumes, or
+     changes; the user signed out; text from a page that reaches HTML; what's read there that is personal, and where it's kept or sent; and settings that
+     the version before can't read. Nothing reports its errors, and everyone updates by hand.
    - **Scope:** a V1 that can't fit one build-out, or an "out of scope" line hiding a must-have.
 3. Report only real problems. Each finding names the file and section, says what's wrong and
    why it matters, and suggests the smallest fix. Don't restate the spec, praise it, or report

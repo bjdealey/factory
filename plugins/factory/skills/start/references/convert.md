@@ -18,6 +18,17 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs" --json
 | an `error` that says GitHub couldn't be checked | Say so, and to run the same command again later. Stop. |
 | any other `error` | Nothing has started, or a PR couldn't be opened. Run `git fetch origin factory/adopt`: if there is no such branch, go on below. If there is, the interview was held: write `git show FETCH_HEAD:spec/INTENT.md` to `.factory/adopt.intent.md`, say so, and go to "The PR" with the platforms, title and description in `git show FETCH_HEAD:.factory/product.json`. |
 
+## An extension needs a repo without code
+
+If the idea is a browser extension, look at what's in the repo first. Beside a README, a licence, `.gitignore` and `.gitattributes`, it may have nothing. If it
+has anything else, **don't offer to convert it, run nothing and change nothing**. Say that an extension can't be added to a repo that has code, since its
+build and checks haven't been tried beside someone else's files, and give the way on:
+
+- In a cloud session: on GitHub, make a new public repo with "Add a README" ticked, start a new cloud session on it, and run the same command there.
+- On a computer: the same command in a folder that isn't in a git repo makes a new repo for it.
+
+Then stop. The same holds if the interview below ends in an extension.
+
 ## Ask one question
 
 Unless `.factory/adopt.intent.md` is here already, or they said yes to starting again just now, look at the README and what's in the repo, then ask:
@@ -43,15 +54,17 @@ do step 1 (and 2, if needed) with these differences:
 - Settle what the product reuses from the code, and what becomes of what's here now: it stays as it is unless they say otherwise.
 
 On their yes, write the confirmed intent to `.factory/adopt.intent.md`. Give it a section "Already in this repo" with what you
-found, and end it with the title, the platforms and, for `mobile`, the stores and the identifier. A new session needs them.
+found, and end it with the title, the platforms and, for `mobile`, the stores and the identifier, or, for
+`extension`, the sites and permissions. A new session needs them.
 
 ## The PR
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/adopt-repo.mjs" --platforms <web|web,api|mobile> --title "<title>" --description "<one line from the intent>" --intent .factory/adopt.intent.md
+node "${CLAUDE_PLUGIN_ROOT}/scripts/adopt-repo.mjs" --platforms <web|web,api|mobile|extension> --title "<title>" --description "<one line from the intent>" --intent .factory/adopt.intent.md
 ```
 
-For `mobile`, add `--app-id <identifier> --stores <ios,android>`. It works in a folder of its own, so this checkout doesn't change.
+For `mobile`, add `--app-id <identifier> --stores <ios,android>`. For `extension`, add `--sites "<site>,<site>"`, and `--permissions <alarms,notifications>` if it
+needs any. It works in a folder of its own, so this checkout doesn't change.
 
 | Exit | What you do |
 | --- | --- |

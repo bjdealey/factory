@@ -21,6 +21,8 @@ planning:
   tests and deploys a hello-world (`apps/web`, `apps/api`, `packages/shared`). A mobile product (`mobile` in the
   platforms of `.factory/product.json`) has one Expo app in `apps/mobile`, and `packages/shared`. Its issues are in
   the area `mobile`, and it has no staging: GitHub runs its flows (`apps/mobile/.maestro/`) in a preview.
+  A browser extension (`extension` in the platforms) has `apps/extension` and `packages/shared`. Its issues are in the area `extension`, and it has no
+  staging either: its flows (`apps/extension/e2e/`) run in Chromium on sample pages that they answer themselves.
 
 ## Steps
 
@@ -67,6 +69,11 @@ planning:
 - For a mobile product, also never plan changes to `mobile-preview.yml`, `.factory/product.json` or `apps/mobile/eas.json`:
   the owner's setup and the plugin change those. An issue that adds or changes a key screen also adds or changes its
   flow in `apps/mobile/.maestro/`.
+- For a browser extension, also never plan changes to `.factory/product.json` (its sites, permissions and key), `apps/extension/src/factory/`,
+  `apps/extension/e2e/factory/`, `apps/extension/playwright.config.ts`, a `tsconfig*.json` in `apps/extension/`, or `build.mjs`, `check-package.mjs`, `e2e.mjs` and `zip.mjs` in
+  `apps/extension/scripts/`: Build's review blocks them. An issue that adds or changes a key screen also adds or changes its flow, and the sample page that it
+  opens, which is written by hand and never copied from the site. All contact with a site goes in the service worker. An issue that sends anything to a site, or
+  changes what is saved, is high risk.
 - When `.factory/product.json` has `existing`, those are the owner's files from before the factory. Never plan to remove
   or rewrite them: Build may not delete their tests, so removing them is the owner's own PR. Plan new code in
   the factory's folders (`apps/`, `packages/`, `scripts/`), never beside theirs, which no check covers. It copies what it needs, and say under "Assumptions" which of them it replaces.
