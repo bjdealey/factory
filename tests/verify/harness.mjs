@@ -62,7 +62,7 @@ export async function webRuns() {
   return recorded([await runVerify(), await runVerify(release), await runVerify(release, found)]);
 }
 
-/** The same for a mobile product: tests/fixtures/mobile-verify-0.12.1.json holds what 0.12.1 did. */
+/** The same for a mobile product: tests/fixtures/mobile-verify-0.12.1.json holds what 0.12.1 did, recorded with the verify.js of 95a497e. */
 export async function mobileRuns() {
   const flows = [
     { platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 },

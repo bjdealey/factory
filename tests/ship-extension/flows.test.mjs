@@ -368,9 +368,18 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
     const one = list('settings');
     assert.equal(one.status, 0, one.out);
     assert.match(one.out, /Total: 1 test in 1 file/);
-    const none = list('no-such-flow');
-    assert.notEqual(none.status, 0, none.out);
-    assert.match(none.out, /No tests found/);
+    for (const name of ['apps/extension/e2e/settings.spec.ts', 'e2e/settings'])
+      assert.match(list(name).out, /Total: 1 test in 1 file/, name);
+    // The folders above the flows have some of these names, and no flow does.
+    for (const name of ['no-such-flow', 'factory-flows', 'extension', 'e2e']) {
+      const none = list(name);
+      assert.notEqual(none.status, 0, `${name}: ${none.out}`);
+      assert.match(none.out, /no flow in apps\/extension\/e2e has/, name);
+    }
+    assert.notEqual(list('settings --pass-with-no-tests').status, 0);
+    assert.notEqual(list('--grep nothing-has-this').status, 0);
+    const main = list('--grep @smoke');
+    assert.equal(main.status, 0, main.out);
   });
 
   for (const [name, { says }] of Object.entries(CHANGED))

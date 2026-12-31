@@ -78,17 +78,19 @@ const FLOW_BYPASS = [
   // The newest route is asked first, so the fixture wouldn't see the request.
   {
     pattern:
-      /(?:[\w)\]!]\s*\??|^\s*)\.\s*route(FromHAR|WebSocket)?\b(?!-)|\[\s*['"`]route|\{[^}]*\broute(FromHAR|WebSocket)?\b[^}]*\}\s*=/,
+      /(?:(?:[\w)\]!]|\*\/)\s*\??|^\s*)\.\s*route(FromHAR|WebSocket)?\b(?!-)|^\s*route(FromHAR|WebSocket)?\s*\(|\[\s*['"`]route|\{[^}]*\broute(FromHAR|WebSocket)?\b[^}]*\}\s*=/,
     what: 'answers requests itself',
   },
   { pattern: /\.\s*extend\s*[(<]|\btest\s*\.\s*use\s*\(/, what: 'replaces a part of the fixture' },
 ];
 /** A flow that is expected to fail passes when it does. Whatever it's called on: `test`, `test.info()`, `info`. */
 const NOT_RUN =
-  /(?:(?:[\w)\]!]\s*\??|^\s*)\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b(?!-)|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=/;
+  /(?:(?:[\w)\]!]\s*\??|^\s*)\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b(?!-)|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=|^\s*(?:skip|fixme|fail)\s*(?::\s*\w+\s*)?,?\s*$/;
 /** The same in the repo's own tsconfig, by Playwright's name or by a pattern that takes it in. */
 const ROOT_CONFIG = /^[jt]sconfig[^/]*\.json$/;
 const MAPS_PLAYWRIGHT = /"(?:@?playwright[^"]*|@?\*[^"]*)"\s*:/;
+/** The line in an extension's package.json that runs the flows. */
+const RUNS_FLOWS = /"e2e"\s*:.*apps\/extension\/scripts\/e2e\.mjs/;
 const SMOKE_TAG = /@smoke\b/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
@@ -231,6 +233,17 @@ export function checkDiff(diff) {
           problem: `puts another file in Playwright's place: ${text.trim()}`,
           fix: 'Map only names of your own.',
         });
+    if (file.path === 'package.json') {
+      const plain = (/** @type {string} */ text) => text.trim().replace(/,$/, '');
+      const was = file.removed.find((text) => RUNS_FLOWS.test(text));
+      if (was && !file.added.some(({ text }) => plain(text) === plain(was)))
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          problem: `changes how pnpm e2e runs the flows: ${was.trim()}`,
+          fix: 'Leave the e2e script as it was.',
+        });
+    }
     for (const { line, text } of isExtensionFlow ? file.added : []) {
       const bypass = FLOW_BYPASS.find(({ pattern }) => pattern.test(text));
       if (bypass)

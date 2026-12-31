@@ -274,3 +274,26 @@ describe('/factory:build', () => {
     for (const rule of rules) assert.ok(panel.includes(`| \`${rule}\` |`), rule);
   });
 });
+
+describe("an extension's agents", () => {
+  const agent = (/** @type {string} */ name) =>
+    readFileSync(new URL(`../../plugins/factory/agents/${name}.md`, import.meta.url), 'utf8');
+
+  it('look for Chromium with the Playwright of the folder they work in, not of the main checkout', () => {
+    assert.match(agent('tester'), /browsers\.mjs" --channel chromium "<preview folder>"`/);
+    const implementer = agent('implementer');
+    assert.match(implementer, /browsers\.mjs" --channel chromium \.`/);
+    // Only the app has Playwright, so the root's `pnpm exec playwright` is another one, or none.
+    assert.doesNotMatch(implementer, /`pnpm exec playwright/);
+    assert.match(implementer, /pnpm --filter \.\/apps\/extension exec playwright install chromium/);
+  });
+
+  it('run Verify by the path of a protected script', () => {
+    const text = agent('tester').split('## A browser extension')[1].split('\n## ')[0];
+    assert.equal(
+      text.match(/EXTENSION_DIR="<dist>" node apps\/extension\/scripts\/e2e\.mjs/g)?.length,
+      2,
+    );
+    assert.doesNotMatch(text, /EXTENSION_DIR="<dist>" pnpm/);
+  });
+});

@@ -368,6 +368,8 @@ describe('constraint check', () => {
         "  .route('**/*', answer);",
         'const { route } = context;',
         'await page.route.call(page, all, answer);',
+        "await page /* x */ .route('**/*', answer);",
+        "  route('**/*', answer);",
       ])
         for (const path of [FLOW, 'apps/extension/e2e/helpers/open.ts'])
           assert.deepEqual(rules(diff(path, [`+${line}`])), ['flow-bypass'], line);
@@ -385,6 +387,16 @@ describe('constraint check', () => {
         assert.deepEqual(rules(diff(FLOW, [`+${line}`])), [], line);
       assert.deepEqual(rules(diff('apps/extension/src/worker.ts', ['+await api.fetch(x);'])), []);
       assert.deepEqual(rules(diff('e2e/smoke.spec.ts', ["+import '@playwright/test';"])), []);
+    });
+
+    it('finds a change to the script that runs the flows, but not to its comma', () => {
+      const was = '"e2e": "node apps/extension/scripts/e2e.mjs"';
+      const changed = (/** @type {string[]} */ ...lines) => rules(diff('package.json', lines));
+      const lists = '+"e2e": "node apps/extension/scripts/e2e.mjs --list",';
+      assert.deepEqual(changed(`-${was},`, lists), ['flow-bypass']);
+      assert.deepEqual(changed(`-${was}`), ['flow-bypass']);
+      assert.deepEqual(changed(`-${was}`, `+${was},`, '+"lint": "eslint ."'), []);
+      assert.deepEqual(changed('-"e2e": "playwright test"', '+"e2e": "playwright test -x"'), []);
     });
 
     it("finds a tsconfig that puts another file in Playwright's place", () => {
@@ -411,6 +423,8 @@ describe('constraint check', () => {
           "test.describe.fixme('a', () => {",
           "test['skip']('a')",
           'const { skip } = test.info();',
+          '  skip,',
+          '  skip: later,',
         ],
       ])
         assert.ok(rules(diff(FLOW, [`+${line}`])).includes('skipped-test'), line);

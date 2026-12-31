@@ -971,7 +971,7 @@ process.exitCode = out.status ?? 1;
   });
 
   it("builds an extension's commit once ci has passed, and says why it isn't ready", async () => {
-    const use = async (/** @type {any} */ { sha, plan }) => {
+    const use = async (/** @type {any} */ { dir, sha, plan }) => {
       const run = { databaseId: 1, headSha: sha, status: 'completed', url: 'https://x.test/1' };
       const at = async (/** @type {string} */ conclusion) => {
         const gh = cloud({
@@ -983,6 +983,8 @@ process.exitCode = out.status ?? 1;
       };
       const red = await at('failure');
       assert.equal(red.json.checks.at(-1).id, 'develop-ci', red.text);
+      const built = join(dir, 'product', '.factory', 'preview');
+      assert.ok(!existsSync(built), 'nothing was built');
       // This product has no extension in it, so its build fails.
       const { code, json, text } = await at('success');
       assert.deepEqual([code, json.next, json.checks.at(-1).id], [1, 'blocked', 'preview'], text);

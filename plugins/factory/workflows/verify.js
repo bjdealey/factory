@@ -191,7 +191,7 @@ const MOBILE_CHECKS = {
 /** An extension's checks that differ. Nothing is deployed, nothing reports an error, and earlier versions stay in use. */
 const EXTENSION_CHECKS = extension && {
   e2e: {
-    task: `Run every flow of the extension against the built one: in ${preview.path}, EXTENSION_DIR="${preview.dist}" pnpm e2e. Read each flow in apps/extension/e2e/ to see that it tests what it says.`,
+    task: `Run every flow of the extension against the built one: in ${preview.path}, EXTENSION_DIR="${preview.dist}" node apps/extension/scripts/e2e.mjs. Read each flow in apps/extension/e2e/ to see that it tests what it says.`,
     blocks: 'Any failing flow. Evidence: passed/total.',
   },
   'browser-sweep': {

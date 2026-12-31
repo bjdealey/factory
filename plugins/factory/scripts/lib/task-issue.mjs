@@ -97,7 +97,7 @@ export function emptyPass(verify) {
   for (const command of verify.split(/&&|\|\||[;|\n]/)) {
     if (/^[\s(]*cd\s/.test(command)) moved ||= !/^[\s(]*cd\s+\.\/?\s*$/.test(command);
     else if (passesEmpty(command, moved))
-      return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>"';
+      return 'passes when no test runs. Use "pnpm exec vitest run --passWithNoTests=false <file from the root>", or for the app "pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>". A flow\'s command, "pnpm e2e", needs no option';
   }
   return '';
 }

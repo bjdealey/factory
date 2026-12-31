@@ -177,7 +177,7 @@ instead:
 
 - **Step 1** waits up to 30 minutes for ci on `develop`, then builds `develop` HEAD in `.factory/preview/<sha>/` in this repo and starts it in
   Chromium. That build is what's tested. Give the command the same time limit. If the `preview` check failed, its `detail` says why. A
-  missing browser is the one thing you may put right yourself: run the `playwright install chromium` command that it names, then step 1 again, once.
+  missing browser is the one thing you may put right yourself: run the `playwright install chromium` command that it names, in the preview's own folder, then step 1 again, once.
 - **Step 2:** say that the checks run on the extension built from `develop`, on sample pages.
 - **Step 4:** the three lines are the PR link, the version, and **"Merging it is Gate 2: it publishes the extension as a zip on GitHub.
   Browsers don't update by themselves."** Add that no check opened the live site, and that the PR says how to try this build on it, and

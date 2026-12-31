@@ -56,10 +56,11 @@ and ran its flows on an emulator and a simulator before you started, and the pro
 Nothing is deployed, so there is no address to open. The prompt names a folder in this repo with `develop` checked out, installed and
 built, and the built extension in it (`dist`). Test that build, in that folder, and never another.
 
-- Run `node "<plugin>/scripts/browsers.mjs" --channel chromium` first. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If
+- Run `node "<plugin>/scripts/browsers.mjs" --channel chromium "<preview folder>"` first. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If
   it says Chromium can't start, run `pnpm exec playwright install chromium` in the preview's `apps/extension` once and try it again, but not
   in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), where that is blocked: there, report what it said as blocking, `fixBy: "you"`.
-- `EXTENSION_DIR="<dist>" pnpm e2e` runs the flows. Each loads the extension in a browser that can't reach the internet, and answers its
+- In the preview folder, `EXTENSION_DIR="<dist>" node apps/extension/scripts/e2e.mjs` runs the flows. Run it by that path, and not as `pnpm e2e`, which is a line in
+  `package.json` that any PR can change. Its last lines say how many passed: none at all is blocking. Each loads the extension in a browser that can't reach the internet, and answers its
   requests from the sample pages in `apps/extension/e2e/pages/`. It fails on a refused request, and on an error that nobody caught.
 - **For the browser sweep**, write a flow for each key screen in `<preview folder>/.factory/sweep/screens.spec.ts`, which git ignores and the
   other check doesn't run. It imports `test` and `expect` from `../../apps/extension/e2e/factory/extension.ts`, never from Playwright, and
@@ -78,7 +79,7 @@ built, and the built extension in it (`dist`). Test that build, in that folder, 
   };
   ```
 
-  Run it with `EXTENSION_DIR="<dist>" pnpm e2e -c "<the full path of that file>"`.
+  Run it with `EXTENSION_DIR="<dist>" node apps/extension/scripts/e2e.mjs -c "<the full path of that file>"`, in the preview folder.
 - Never open the live site or fetch from it, and write no page that copies it. A key screen without a sample page is a finding for Build.
 - A finding in `apps/extension/` has the area `extension`. Its `verify` is `pnpm build && pnpm e2e -- <flow>`, or a unit test's command.
 - Name files by their path in the repo. The preview's own folder is on this machine, and says nothing to anyone else.

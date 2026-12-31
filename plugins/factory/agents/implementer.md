@@ -62,8 +62,8 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
   `README.md` says how. Import `test` and `expect` from `./factory/extension.ts` only, never from Playwright: that file answers
   every request, and fails the flow on a refused one and on any uncaught error. A flow for a failure answers with one.
 - Flows run here, in Playwright's Chromium: `pnpm build` first, then `pnpm e2e -- <flow>`. Before the first, run
-  `node "<plugin>/scripts/browsers.mjs" --channel chromium`. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If it
-  says Chromium can't start, run `pnpm exec playwright install chromium`, but not in a cloud session, where that is blocked.
+  `node "<plugin>/scripts/browsers.mjs" --channel chromium .` in your worktree. If it prints a folder, export that as `PLAYWRIGHT_BROWSERS_PATH`. If it
+  says Chromium can't start, run `pnpm --filter ./apps/extension exec playwright install chromium`, but not in a cloud session, where that is blocked.
 - A sample page is a short page you write yourself, with only the structure that the extension reads. It is never a copy of the
   site's page, nor a part of one, and holds no personal data. Never open the live site, or fetch anything from it.
 - All contact with a site goes through the service worker, `apps/extension/src/worker.ts`. The content script asks it with a message. It
