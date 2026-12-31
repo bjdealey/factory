@@ -323,6 +323,8 @@ describe('constraint check', () => {
         'apps/extension/playwright.config.ts',
         'apps/extension/playwright.config.js',
         'apps/extension/e2e/playwright.config.mts',
+        'apps/extension/tsconfig.json',
+        'apps/extension/e2e/tsconfig.json',
         'apps/extension/scripts/build.mjs',
         'apps/extension/scripts/check-package.mjs',
         'apps/extension/scripts/zip.mjs',
@@ -357,6 +359,11 @@ describe('constraint check', () => {
         'const mine = test.extend({ context: async ({}, use) => {} });',
         'const mine = test.extend<{ a: string }>({});',
         'test.use({ context: other });',
+        "} from '../node_modules/@playwright/test/index.mjs';",
+        "  '@playwright/test',",
+        "await context.route('**/*', (r) => r.abort());",
+        "await page.routeFromHAR('x.har');",
+        "await page.routeWebSocket('wss://x', () => {});",
       ])
         for (const path of [FLOW, 'apps/extension/e2e/helpers/open.ts'])
           assert.deepEqual(rules(diff(path, [`+${line}`])), ['flow-bypass'], line);
@@ -364,11 +371,20 @@ describe('constraint check', () => {
         "import { expect, test } from './factory/extension.ts';",
         "test('plays a playwright', async ({ page, sample }) => {",
         "await sample(address, 'plain', { status: 500 });",
+        "await expect(page.getByText('playwright')).toBeVisible();",
         "await page.getByRole('button', { name: 'Continue' }).click();",
       ])
         assert.deepEqual(rules(diff(FLOW, [`+${line}`])), [], line);
       assert.deepEqual(rules(diff('apps/extension/src/worker.ts', ['+await api.fetch(x);'])), []);
       assert.deepEqual(rules(diff('e2e/smoke.spec.ts', ["+import '@playwright/test';"])), []);
+    });
+
+    it("finds a tsconfig that puts another file in Playwright's place", () => {
+      const added = (/** @type {string} */ line) => rules(diff('tsconfig.base.json', [`+${line}`]));
+      for (const name of ['@playwright/test', 'playwright', '*', '@*/test'])
+        assert.deepEqual(added(`"paths": { "${name}": ["./x.ts"] }`), ['flow-bypass'], name);
+      for (const line of ['"@app/*": ["./src/*"]', '"include": ["*.ts"]'])
+        assert.deepEqual(added(line), [], line);
     });
 
     it('finds a flow that is deleted, skipped, expected to fail, or proves less', () => {
@@ -377,6 +393,12 @@ describe('constraint check', () => {
         ...["test.skip('a', async () => {", "test.fixme('a', async () => {", 'test.only('],
         ...["test.describe.skip('a', () => {", 'test.fail();', "test.fail('a', async () => {"],
         ...['testInfo.skip();', 'testInfo.fail(true);'],
+        ...["test.info().skip(true, 'later');", 'test.info().fixme();', 'info.skip();'],
+        ...[
+          "test.describe.fixme('a', () => {",
+          "test['skip']('a')",
+          'const { skip } = test.info();',
+        ],
       ])
         assert.ok(rules(diff(FLOW, [`+${line}`])).includes('skipped-test'), line);
       assert.deepEqual(rules(diff(FLOW, ['-  await expect(a).toBeVisible();'])), [

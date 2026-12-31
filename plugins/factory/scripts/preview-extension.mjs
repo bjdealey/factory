@@ -84,23 +84,28 @@ function mustGit(args, cwd, what) {
 }
 
 /**
- * The previews that git knows, by commit: worktrees directly in .factory/preview/ whose folder is named after one.
+ * The previews that git knows, by commit, and whether each is locked: worktrees directly in .factory/preview/ whose folder is named after one.
  * @param {string} root
  */
 function previews(root) {
   const base = `${same(join(root, '.factory', 'preview'))}/`;
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, { path: string, locked: boolean }>} */
   const found = new Map();
   const list = mustGit(
     ['worktree', 'list', '--porcelain', '-z'],
     root,
     "git can't list its worktrees",
   );
-  for (const field of list.split('\0')) {
-    if (!field.startsWith('worktree ')) continue;
+  // Each worktree is some fields and an empty one.
+  for (const entry of list.split('\0\0')) {
+    const fields = entry.split('\0');
+    const field = fields.find((one) => one.startsWith('worktree ')) ?? '';
     const path = field.slice('worktree '.length);
     const name = same(path).startsWith(base) ? same(path).slice(base.length) : '';
-    if (/^[0-9a-f]{40}$/.test(name)) found.set(name, path);
+    if (/^[0-9a-f]{40}$/.test(name)) {
+      const locked = fields.some((one) => /^locked\b/.test(one));
+      found.set(name, { path, locked });
+    }
   }
   return found;
 }
@@ -116,8 +121,12 @@ function remove(root, path) {
 function isWhole(path, sha) {
   if (!existsSync(join(path, '.git'))) return false;
   const head = git(['rev-parse', 'HEAD'], path);
+  // Files that git was told to take as unchanged.
+  const hidden = git(['ls-files', '-v'], path)
+    .stdout.split('\n')
+    .some((line) => /^[a-zS]/.test(line));
   const status = git(['status', '--porcelain', '--untracked-files=all'], path);
-  return head.stdout.trim() === sha && status.status === 0 && !status.stdout.trim();
+  return !hidden && head.stdout.trim() === sha && status.status === 0 && !status.stdout.trim();
 }
 
 /**
@@ -127,10 +136,18 @@ function isWhole(path, sha) {
 function preview(root, sha, keep) {
   const path = join(root, '.factory', 'preview', sha);
   const known = previews(root);
-  if (!keep) for (const [other, at] of known) if (other !== sha) remove(root, at);
+  // Somebody locked it to keep it.
+  if (!keep)
+    for (const [other, one] of known) if (other !== sha && !one.locked) remove(root, one.path);
 
   const mine = known.get(sha);
-  if (mine && !isWhole(mine, sha)) remove(root, mine);
+  if (mine && !isWhole(mine.path, sha)) {
+    if (mine.locked)
+      throw new NotReady(
+        `${mine.path} has changes, and is locked. Run: git worktree unlock "${mine.path}"`,
+      );
+    remove(root, mine.path);
+  }
   if (!mine && existsSync(path))
     throw new NotReady(
       `${path} is there, and git doesn't know it as a worktree. Move it away first`,

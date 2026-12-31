@@ -111,6 +111,45 @@ describe('check-package.mjs', () => {
     assert.equal(check().status, 0, check().out);
   });
 
+  it('accepts sound markup, however it names its files', () => {
+    const m = manifest();
+    m.options_ui.page = './settings.html?a=1#top';
+    built('manifest.json', m);
+    built('my icon&.png', 'x');
+    built(
+      'settings.html',
+      `<!-- <img src="gone.png"> --><link rel="canonical" href="/"><img src="my%20icon&amp;.png">
+<script data-a="1 > 0" src=assets/settings.js></script>`,
+    );
+    assert.equal(check().status, 0, check().out);
+  });
+
+  it('refuses code in a file that it would not read', () => {
+    refuses((m) => (m.content_scripts[0].js = ['icon.png']), 'manifest', /icon\.png.* end in \.js/);
+    refuses((m) => (m.background.service_worker = 'icon.png'), 'manifest', /end in \.js/);
+    refuses((m) => (m.action.default_popup = 'icon.png'), 'manifest', /end in \.html/);
+    built('manifest.json', manifest());
+    built('settings.html', '<script src=icon.png></script>');
+    assert.match(only().detail, /runs icon\.png/);
+    built('settings.html', '');
+    built('popup.xhtml', '<script src="https://e.example/a.js"></script>');
+    assert.match(only().detail, /popup\.xhtml is a kind of page/);
+  });
+
+  it('finds code from the network however it is written', () => {
+    for (const [file, text] of [
+      ['worker.js', 'import "HTTPS://e.example/a.js";'],
+      ['worker.js', 'import/* x */"https://e.example/a.js";'],
+      ['worker.js', 'eval/* x */("1");'],
+      ['settings.html', '<script data-a="1 > 0" src="https://e.example/a.js"></script>'],
+      ['content.css', '@import url(https://e.example/a.css);'],
+    ]) {
+      built(file, text);
+      assert.equal(only().rule, 'remote-code', text);
+      built(file, '');
+    }
+  });
+
   it('refuses a site too many, one too few, and another one for a content script', () => {
     const more = [...SITES, 'https://other.example/*'];
     refuses((m) => (m.host_permissions = more), 'sites', /host_permissions has .*other\.example/);
@@ -156,7 +195,7 @@ describe('check-package.mjs', () => {
     refuses((m) => (m.icons[48] = 'small.png'), 'missing-file', /small\.png/);
     refuses((m) => (m.content_scripts[0].css = ['content.css']), 'missing-file', /content\.css/);
     refuses((m) => (m.action.default_popup = 'Settings.html'), 'missing-file', /Settings\.html/);
-    refuses((m) => (m.action.default_popup = '../../package.json'), 'missing-file', /package/);
+    refuses((m) => (m.action.default_popup = '../../page.html'), 'missing-file', /page/);
     built('manifest.json', manifest());
     rmSync(join(dist(), 'assets'), { recursive: true });
     assert.match(only().detail, /settings\.html needs \.\/assets\/settings\.js/);

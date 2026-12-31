@@ -107,6 +107,11 @@ const common = {
   publicDir: false,
   logLevel: 'warn',
 };
+/**
+ * Only licences stay. The documentation in a library's comments has examples, such as a request, that
+ * check-package.mjs can't tell from code.
+ */
+const comments = { legal: true, annotation: false, jsdoc: false };
 // Readable on purpose: the owner can look at what runs in their browser. The polyfill would fetch.
 /** @type {import('vite').BuildOptions} */
 const output = {
@@ -161,7 +166,7 @@ const script = async (name, format) => {
         fileName: () => name,
       },
       // A worker can't load another file with import() while it runs.
-      rollupOptions: { output: { codeSplitting: false } },
+      rollupOptions: { output: { codeSplitting: false, comments } },
     },
   });
   const files = [built].flat().flatMap((b) => (b && 'output' in b ? b.output : []));
@@ -198,7 +203,7 @@ if (pages.length) {
     ...common,
     plugins: [recordedPages],
     base: './',
-    build: { ...output, rollupOptions: { input } },
+    build: { ...output, rollupOptions: { input, output: { comments } } },
   });
 }
 const publicDir = join(APP, 'public');

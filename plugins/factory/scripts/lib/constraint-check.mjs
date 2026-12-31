@@ -21,6 +21,11 @@ export const PROTECTED = [
     pattern: /^apps\/extension\/(?:.*\/)?playwright\.config\.[^/]*$/,
     why: "which of the extension's flows run",
   },
+  // Playwright follows its "paths" before it reads its own config, so one could replace Playwright itself.
+  {
+    pattern: /^apps\/extension\/(?:.*\/)?[jt]sconfig[^/]*\.json$/,
+    why: "what the imports of the extension's flows mean",
+  },
   {
     pattern: /^apps\/extension\/scripts\/(?:build|check-package|zip)\.[^/]*$/,
     why: "the extension's build and its check",
@@ -60,15 +65,26 @@ const EXTENSION_TEST = /^(apps|packages)\/[^/]+\/src\/.*\.test\.tsx?$/;
 const EXTENSION_E2E = /^apps\/extension\/e2e\/.*\.[cm]?[jt]sx?$/;
 /** Ways round e2e/factory/extension.ts, which refuses what no sample answers and fails for an error. */
 const FLOW_BYPASS = [
-  { pattern: /(['"`])(@playwright\/|playwright(-core)?(\/|\1))/, what: 'takes Playwright itself' },
+  // The name where an import has it, also on a line of its own.
+  {
+    pattern:
+      /(?:\b(?:from|import|require)\s*\(?|^)\s*['"`](?:[^'"`]*\/)?(?:@playwright\/|playwright(?:-core)?(?:\/|['"`]))/,
+    what: 'takes Playwright itself',
+  },
   {
     pattern: /\bunroute(All)?\b|\.\s*(continue|fetch)\s*\(|\[\s*['"`](continue|fetch)['"`]\s*\]/,
     what: 'lets a request through',
   },
+  // The newest route is asked first, so the fixture wouldn't see the request.
+  { pattern: /\broute(FromHAR|WebSocket)?\s*\(|\[\s*['"`]route/, what: 'answers requests itself' },
   { pattern: /\.\s*extend\s*[(<]|\btest\s*\.\s*use\s*\(/, what: 'replaces a part of the fixture' },
 ];
-/** A flow that is expected to fail passes when it does, whatever the extension did wrong. */
-const EXPECTED_FAILURE = /\btest(\.describe)?\.fail\b|\btestInfo\.(skip|fixme|fail)\b/;
+/** A flow that is expected to fail passes when it does. Whatever it's called on: `test`, `test.info()`, `info`. */
+const NOT_RUN =
+  /(?:\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=/;
+/** The same in the repo's own tsconfig, by Playwright's name or by a pattern that takes it in. */
+const ROOT_CONFIG = /^[jt]sconfig[^/]*\.json$/;
+const MAPS_PLAYWRIGHT = /"(?:@?playwright[^"]*|@?\*[^"]*)"\s*:/;
 const SMOKE_TAG = /@smoke\b/;
 const TEST_DECLARATION = /^\s*(it|test)(\.\w+)?\s*\(/;
 const ASSERTION = /\bexpect\s*\(|\bassert(\.\w+)?\s*\(/;
@@ -202,6 +218,15 @@ export function checkDiff(diff) {
         fix: 'Keep the tests; make the code pass them.',
       });
     }
+    for (const { line, text } of ROOT_CONFIG.test(file.path) ? file.added : [])
+      if (MAPS_PLAYWRIGHT.test(text))
+        findings.push({
+          rule: 'flow-bypass',
+          file: file.path,
+          line,
+          problem: `puts another file in Playwright's place: ${text.trim()}`,
+          fix: 'Map only names of your own.',
+        });
     for (const { line, text } of isExtensionFlow ? file.added : []) {
       const bypass = FLOW_BYPASS.find(({ pattern }) => pattern.test(text));
       if (bypass)
@@ -212,7 +237,7 @@ export function checkDiff(diff) {
           problem: `${bypass.what}, round the flow fixture: ${text.trim()}`,
           fix: "Take test and expect from ./factory/extension.ts, and answer the site's addresses with sample().",
         });
-      if (EXPECTED_FAILURE.test(text))
+      if (NOT_RUN.test(text))
         findings.push({
           rule: 'skipped-test',
           file: file.path,

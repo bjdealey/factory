@@ -29,7 +29,12 @@ if (process.env.FAKE_INSTALL === 'fails') { console.error('no such lockfile'); p
 const at = 'apps/extension/node_modules/@playwright/test';
 mkdirSync(at, { recursive: true });
 writeFileSync(at + '/index.js', \`const how = process.env.FAKE_BROWSER;
-exports.chromium = { launchPersistentContext: async () => {
+const inCloud = process.env.CLAUDE_CODE_REMOTE === 'true';
+exports.chromium = { launch: async ({ channel } = {}) => {
+  if (channel !== 'chromium' || how === 'missing') throw new Error('no such channel ' + channel);
+  return { close: async () => {} };
+}, launchPersistentContext: async () => {
+  if (inCloud && process.env.PLAYWRIGHT_BROWSERS_PATH !== process.env.FAKE_BROWSERS) throw new Error('not from there');
   if (how === 'missing') throw new Error("Executable doesn't exist at /x/chrome");
   const worker = { url: () => 'chrome-extension://a/worker.js',
     evaluate: async () => (how === 'throws' ? ['uncaught Error: broken'] : []) };
@@ -156,6 +161,27 @@ describe('preview-extension.mjs', () => {
       assert.match(json.detail, why);
     });
 
+  it("takes a cloud session's one browser, by its channel", () => {
+    const env = { CLAUDE_CODE_REMOTE: 'true', FAKE_BROWSERS: box, PLAYWRIGHT_BROWSERS_PATH: box };
+    const good = run(['--sha', first], env);
+    assert.equal(good.status, 0, JSON.stringify(good.json));
+    const bad = run(['--sha', first], { ...env, FAKE_BROWSER: 'missing' });
+    assert.equal(bad.status, 1);
+    assert.match(bad.json.detail, /browsers: Playwright can't start Chromium here/);
+  });
+
+  it('leaves a locked preview alone, and still checks another commit', () => {
+    assert.equal(run(['--sha', first]).status, 0);
+    const work = join(at(first), 'work.txt');
+    writeFileSync(work, 'mine');
+    git(['worktree', 'lock', at(first)]);
+    assert.equal(run(['--sha', second]).status, 0);
+    const again = run(['--sha', first]);
+    assert.equal(again.status, 1);
+    assert.match(again.json.detail, /is locked\. Run: git worktree unlock/);
+    assert.equal(readFileSync(work, 'utf8'), 'mine');
+  });
+
   it('uses a worktree again only when nothing in it changed', () => {
     assert.equal(run(['--sha', first]).status, 0);
     const kept = join(at(first), 'node_modules', 'kept');
@@ -171,6 +197,11 @@ describe('preview-extension.mjs', () => {
     writeFileSync(join(at(first), 'new.txt'), '');
     assert.equal(run(['--sha', first]).status, 0);
     assert.ok(!existsSync(join(at(first), 'new.txt')), 'made again for a new file');
+
+    git(['update-index', '--skip-worktree', '.gitignore'], at(first));
+    writeFileSync(join(at(first), '.gitignore'), 'x');
+    run(['--sha', first]);
+    assert.notEqual(readFileSync(join(at(first), '.gitignore'), 'utf8'), 'x');
 
     git(['checkout', '-q', '--detach', second], at(first));
     assert.equal(run(['--sha', first]).status, 0);

@@ -328,6 +328,20 @@ describe('rendered toolchain', { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1
       assert.equal(run('git status --porcelain').out.trim(), '', 'the build leaves git clean');
 
       const dist = join(dir, 'apps', 'extension', 'dist');
+      // A library's documentation can have an example of what the check refuses.
+      const badge = join(dir, 'apps', 'extension', 'src', 'badge.ts');
+      const was = readFileSync(badge, 'utf8');
+      writeFileSync(
+        badge,
+        `/** Such as: new EventSource('/stream'); eval (x) */\nexport const documented = String(Date.now());\n/*! A licence */\n${was}\nconsole.debug(documented);\n`,
+      );
+      const documented = run(
+        'pnpm -s build && node apps/extension/scripts/check-package.mjs apps/extension/dist',
+      );
+      assert.equal(documented.status, 0, documented.out);
+      assert.match(readFileSync(join(dist, 'content.js'), 'utf8'), /A licence/);
+      writeFileSync(badge, was);
+      assert.equal(run('pnpm -s build').status, 0);
       const read = (/** @type {string} */ file) => readFileSync(join(dist, file), 'utf8');
       assert.equal(JSON.parse(read('build-info.json')).sha, run('git rev-parse HEAD').out.trim());
       const checked = run(

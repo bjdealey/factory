@@ -167,6 +167,8 @@ function siteProblem(site) {
   if (typeof site !== 'string') return 'each site must be text';
   const no = (/** @type {string} */ why) => `the site "${site}" ${why}`;
   const example = 'such as https://www.example.com/*';
+  if (/^(?:<all_urls>|(?:https?|\*):\/\/\*(?:\/.*)?)$/.test(site))
+    return no('would take in every site');
   if (/^(?:http|\*):\/\//.test(site)) return no('must start with https://');
   const parts = /^https:\/\/([^/]*)(\/.*)?$/s.exec(site);
   if (!parts) return no(`must be a pattern for https pages, ${example}`);

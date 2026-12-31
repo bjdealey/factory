@@ -27,14 +27,21 @@ const FIELDS = {
   action: ['default_title', 'default_icon', 'default_popup'],
   content_scripts: ['matches', 'js', 'css', 'run_at'],
 };
-const REMOTE = String.raw`\s*["'\x60]\s*(?:https?:)?\/\/`;
+/** What may stand between two words of code. */
+const GAP = String.raw`(?:\s|\/\*[^]*?\*\/)*`;
+const REMOTE = String.raw`${GAP}["'\x60]\s*(?:https?:)?\/\/`;
+/** The start of a tag, up to one of its attributes. A quoted value can have a > in it. */
+const TAG = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*?\s`;
 const REMOTE_CODE = [
-  new RegExp(String.raw`<script\b[^>]*\bsrc\s*=\s*["']?\s*(?:https?:)?\/\/`, 'i'),
-  new RegExp(String.raw`\b(?:from|import)${REMOTE}`),
-  new RegExp(String.raw`\b(?:import|importScripts)\s*\([^)]*?${REMOTE}`),
-  /\beval\s*\(/,
-  /\bnew\s+Function\s*\(/,
+  new RegExp(String.raw`<script\b${TAG}src\s*=\s*["']?\s*(?:https?:)?\/\/`, 'i'),
+  new RegExp(String.raw`\b(?:from|import)${REMOTE}`, 'i'),
+  new RegExp(String.raw`\b(?:import|importScripts)${GAP}\([^)]*?${REMOTE}`, 'i'),
+  /@import\s+url\(\s*["']?\s*(?:https?:)?\/\//i,
+  new RegExp(String.raw`\beval${GAP}\(`),
+  new RegExp(String.raw`\bnew${GAP}\s+${GAP}Function${GAP}\(`),
 ];
+/** Pages that a browser runs scripts in, and that this doesn't read. */
+const OTHER_PAGES = /\.(?:xhtml?|xht|shtml?|mht(?:ml)?|xml|xslt?)$/i;
 const NETWORK =
   /\b(?:fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|WebTransport)\b|\bimport\s*\(/g;
 
@@ -62,8 +69,13 @@ function read(file, name) {
 function filesIn(folder) {
   try {
     return readdirSync(folder, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/'));
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => {
+        const name = relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/');
+        if (!entry.isFile()) problem('manifest', `${name} isn't a plain file`);
+        return entry.isFile() ? name : '';
+      })
+      .filter(Boolean);
   } catch (error) {
     problem(
       'manifest',
@@ -157,44 +169,87 @@ function namedFiles(manifest) {
   ].filter((name) => name !== undefined);
 }
 
+/** The file that an address in a page or in the manifest means. @param {string} address @param {string} from */
+function targetOf(address, from) {
+  let path = address.replaceAll('&amp;', '&').split(/[?#]/)[0];
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Not an encoded one, so it's the name as it is.
+  }
+  return path.startsWith('/')
+    ? path.slice(1)
+    : posix.normalize(posix.join(posix.dirname(from), path));
+}
+
+/** The files that a page needs. @param {string} file @param {string} text @param {string[]} files */
+function checkPage(file, text, files) {
+  const attribute = (/** @type {string} */ tag, /** @type {string} */ name) => {
+    const found = new RegExp(String.raw`\s${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, 'i');
+    const [, a, b, c] = found.exec(tag) ?? [];
+    return a ?? b ?? c;
+  };
+  const tags = text
+    .replace(/<!--[^]*?-->/g, '')
+    .matchAll(/<(script|link|img)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi);
+  for (const [tag, kind] of tags) {
+    const isLink = kind.toLowerCase() === 'link';
+    const address = attribute(tag, isLink ? 'href' : 'src');
+    if (!address || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(address)) continue;
+    if (isLink && !/stylesheet|icon|preload/i.test(attribute(tag, 'rel') ?? '')) continue;
+    const target = targetOf(address, file);
+    if (!files.includes(target))
+      problem('missing-file', `${file} needs ${address}, which isn't there`);
+    if (kind.toLowerCase() === 'script' && !/\.m?js$/.test(target))
+      problem('manifest', `${file} runs ${address}, which must end in .js to be checked`);
+  }
+}
+
 /** @param {string} text @param {number} index */
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 /** What is in the files. @param {string} folder @param {string[]} files @param {any} manifest */
 function checkFiles(folder, files, manifest) {
+  const { background, action, options_ui: options } = manifest;
+  const ends = (/** @type {unknown} */ name, /** @type {string} */ ending) => {
+    if (typeof name === 'string' && !targetOf(name, '').endsWith(ending))
+      problem(
+        'manifest',
+        `the manifest names ${show(name)}, which must end in ${ending} to be checked`,
+      );
+  };
+  ends(background?.service_worker, '.js');
+  for (const page of [options?.page, action?.default_popup]) ends(page, '.html');
   for (const name of namedFiles(manifest))
-    if (typeof name !== 'string' || !files.includes(name.replace(/^\//, '')))
+    if (typeof name !== 'string' || !files.includes(targetOf(name, '')))
       problem('missing-file', `the manifest names ${show(name)}, which isn't there`);
   if (!files.includes('build-info.json')) problem('missing-file', "build-info.json isn't there");
 
   const scripts = Array.isArray(manifest.content_scripts) ? manifest.content_scripts : [];
-  const inPage = new Set(scripts.flatMap((/** @type {any} */ s) => s?.js ?? []));
+  const inPage = new Set(
+    scripts
+      .flatMap((/** @type {any} */ s) => [s?.js ?? []].flat())
+      .filter((name) => typeof name === 'string'),
+  );
+  for (const name of inPage) ends(name, '.js');
+  const named = new Set([...inPage].map((name) => targetOf(name, '')));
   for (const file of files) {
     if (file.endsWith('.map')) problem('source-map', `${file} is a source map`);
+    if (OTHER_PAGES.test(file))
+      problem('manifest', `${file} is a kind of page that isn't checked: make it .html`);
     if (!/\.(?:[cm]?js|html?|css|svg)$/i.test(file)) continue;
     const text = readFileSync(join(folder, file), 'utf8');
     if (/[#@]\s*sourceMappingURL=/.test(text)) problem('source-map', `${file} names a source map`);
-    if (/\.html?$/i.test(file))
-      for (const [, address] of text.matchAll(
-        /<(?:script|link|img)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi,
-      )) {
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(address)) continue;
-        const path = address.split(/[?#]/)[0];
-        const target = path.startsWith('/')
-          ? path.slice(1)
-          : posix.normalize(posix.join(posix.dirname(file), path));
-        if (!files.includes(target))
-          problem('missing-file', `${file} needs ${address}, which isn't there`);
-      }
+    if (/\.html?$/i.test(file)) checkPage(file, text, files);
     for (const pattern of REMOTE_CODE) {
       const found = pattern.exec(text);
       if (found)
         problem(
           'remote-code',
-          `${file}:${lineOf(text, found.index)} runs code that isn't in the extension: ${found[0].trim()}`,
+          `${file}:${lineOf(text, found.index)} runs code that isn't in the extension: ${found[0].trim()}. A library that needs it can't be used: look for its version without (for zod, zod/mini)`,
         );
     }
-    if (inPage.has(file) || inPage.has(`/${file}`))
+    if (named.has(file))
       for (const name of new Set([...text.matchAll(NETWORK)].map((m) => m[0]))) {
         const line = lineOf(
           text,

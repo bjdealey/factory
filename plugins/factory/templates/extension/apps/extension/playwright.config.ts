@@ -4,6 +4,8 @@ import { defineConfig } from '@playwright/test';
 // the browser. Don't edit this: the release's evidence rests on it.
 export default defineConfig({
   testDir: './e2e',
+  // Not the repo's tsconfig: its "paths" could put another file in Playwright's place.
+  tsconfig: './e2e/factory/imports.json',
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   timeout: 30_000,
