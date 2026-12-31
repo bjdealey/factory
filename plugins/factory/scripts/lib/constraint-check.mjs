@@ -76,12 +76,16 @@ const FLOW_BYPASS = [
     what: 'lets a request through',
   },
   // The newest route is asked first, so the fixture wouldn't see the request.
-  { pattern: /\broute(FromHAR|WebSocket)?\s*\(|\[\s*['"`]route/, what: 'answers requests itself' },
+  {
+    pattern:
+      /(?:[\w)\]!]\s*\??|^\s*)\.\s*route(FromHAR|WebSocket)?\b(?!-)|\[\s*['"`]route|\{[^}]*\broute(FromHAR|WebSocket)?\b[^}]*\}\s*=/,
+    what: 'answers requests itself',
+  },
   { pattern: /\.\s*extend\s*[(<]|\btest\s*\.\s*use\s*\(/, what: 'replaces a part of the fixture' },
 ];
 /** A flow that is expected to fail passes when it does. Whatever it's called on: `test`, `test.info()`, `info`. */
 const NOT_RUN =
-  /(?:\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=/;
+  /(?:(?:[\w)\]!]\s*\??|^\s*)\.\s*|\[\s*['"`])(?:skip|fixme|fail|only)\b(?!-)|\{[^}]*\b(?:skip|fixme|fail)\b[^}]*\}\s*=/;
 /** The same in the repo's own tsconfig, by Playwright's name or by a pattern that takes it in. */
 const ROOT_CONFIG = /^[jt]sconfig[^/]*\.json$/;
 const MAPS_PLAYWRIGHT = /"(?:@?playwright[^"]*|@?\*[^"]*)"\s*:/;

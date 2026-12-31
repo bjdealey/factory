@@ -55,7 +55,9 @@ class Watch {
   closed = false;
   readonly answers = new Map<string, { file: string; status: number }>();
   readonly #problems = new Set<string>();
-  readonly #followed = new Map<Worker | Page, string>();
+  /** Pages that this file opens for itself. */
+  readonly helpers = new WeakSet<Page>();
+  readonly #followed = new Map<Worker | Page, { where: string }>();
 
   problem(text: string): void {
     this.#problems.add(text);
@@ -71,7 +73,9 @@ class Watch {
    * A worker that starts again is the same one to Playwright, with a new memory.
    */
   async follow(where: string, target: Worker | Page): Promise<void> {
-    this.#followed.set(target, where);
+    // A page that is loaded again gets a new one, before or after this call hears that it was left.
+    const mine = { where };
+    this.#followed.set(target, mine);
     const restarts = !('goto' in target);
     let ended = false;
     target.on('close', () => {
@@ -98,7 +102,10 @@ class Watch {
           [seen, 2_000] as const,
         );
       } catch {
-        if (!restarts) return;
+        if (!restarts) {
+          if (this.#followed.get(target) === mine) this.#followed.delete(target);
+          return;
+        }
         seen = 0;
         await wait(20);
         continue;
@@ -112,7 +119,7 @@ class Watch {
   /** At the end of a flow: whatever was followed must still answer, and have the recorder. */
   async finish(): Promise<void> {
     await Promise.all(
-      [...this.#followed].map(async ([target, where]) => {
+      [...this.#followed].map(async ([target, { where }]) => {
         const has = (target as Page)
           .evaluate(() => '__factoryErrors' in globalThis)
           .catch(() => null);
@@ -203,7 +210,7 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
       });
       const pages = (page: Page) => {
         page.on('domcontentloaded', () => {
-          if (isOwn(page.url())) void watch.follow(page.url(), page);
+          if (isOwn(page.url()) && !watch.helpers.has(page)) void watch.follow(page.url(), page);
         });
         // Not routeWebSocket: that replaces the page's WebSocket, and a content script has another one.
         page.on('websocket', (socket) => {
@@ -257,8 +264,9 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
           return page;
         },
         async restart() {
-          // A session has to belong to a page of the extension.
+          // A session has to belong to a page of the extension. This one has no recorder.
           const page = await context.newPage();
+          watches.get(context)?.helpers.add(page);
           await page.goto(`chrome-extension://${id}/manifest.json`);
           const cdp = await context.newCDPSession(page);
           let running = true;

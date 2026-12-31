@@ -46,7 +46,8 @@ const dist = process.argv[1];
     if (!worker) throw new Error('Chromium started no service worker for it');
     await new Promise((done) => setTimeout(done, 500));
     const errors = await worker.evaluate(() => globalThis.__factoryErrors ?? ["the factory's recorder isn't in it"]);
-    if (errors.length) throw new Error('its service worker failed while it started: ' + errors.join('; '));
+    if (errors.length) throw new Error('its service worker failed while it started: ' + errors.join('; ')
+      + ' (it has no network here, so a request that it makes as it starts fails, and it must handle that)');
   } finally {
     await context?.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

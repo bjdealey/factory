@@ -17,6 +17,7 @@ function say(reason: unknown): string {
  * This keeps the error and throws it again. One listener always gets the same wrapper, so that removing it works.
  */
 type Any = (...args: unknown[]) => unknown;
+type Api = Record<string, unknown>;
 const wrappers = new WeakMap<Any, Any>();
 function wrap(listener: unknown): unknown {
   if (typeof listener !== 'function') return listener;
@@ -24,7 +25,7 @@ function wrap(listener: unknown): unknown {
   if (known) return known;
   const wrapper: Any = function (this: unknown, ...args) {
     try {
-      return Reflect.apply(listener, this, args);
+      return Reflect.apply(listener, this, args.map(port));
     } catch (error) {
       keep(`uncaught ${say(error)}`);
       throw error;
@@ -34,16 +35,27 @@ function wrap(listener: unknown): unknown {
   return wrapper;
 }
 
+/** A Port has events of its own. One comes from connect(), or to a listener for onConnect. */
+const ports = new WeakSet<object>();
+function port(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || ports.has(value)) return value;
+  if (!('postMessage' in value && 'onMessage' in value && 'onDisconnect' in value)) return value;
+  ports.add(value);
+  watch(value.onMessage as Api, 0);
+  watch(value.onDisconnect as Api, 0);
+  return value;
+}
+
 /** Wraps the functions that every function in Chrome's API is given. */
-function watch(api: Record<string, unknown>, depth: number): void {
+function watch(api: Api, depth: number): void {
   for (const name in api) {
     try {
       const value = api[name];
       if (typeof value === 'function') {
         const call = value as Any;
-        api[name] = (...args: unknown[]) => Reflect.apply(call, api, args.map(wrap));
+        api[name] = (...args: unknown[]) => port(Reflect.apply(call, api, args.map(wrap)));
       } else if (typeof value === 'object' && value !== null && depth > 0) {
-        watch(value as Record<string, unknown>, depth - 1);
+        watch(value as Api, depth - 1);
       }
     } catch {
       // One that can't be read or replaced stays as it is.
@@ -51,7 +63,7 @@ function watch(api: Record<string, unknown>, depth: number): void {
   }
 }
 // chrome.storage.local.onChanged.addListener is the deepest.
-watch(chrome as unknown as Record<string, unknown>, 3);
+watch(chrome as unknown as Api, 3);
 
 Object.defineProperty(globalThis, '__factoryErrors', { value: errors });
 globalThis.addEventListener('error', (event) => {

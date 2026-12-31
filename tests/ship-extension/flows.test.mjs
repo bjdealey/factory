@@ -37,7 +37,49 @@ if (chrome.storage.onChanged.hasListener(off)) throw new Error('not taken off');
     flow: 'settings',
   },
   'nothing: it only starts again': { file: 'worker.ts', code: WAKES, flow: 'restart' },
+  'nothing: its settings page goes to the site in the same tab': {
+    file: 'settings.ts',
+    code: `setTimeout(() => { location.href = 'https://www.example.com/x'; }, 300);`,
+    flow: 'leaves',
+  },
+  'nothing: its worker takes a while to start': {
+    file: 'worker.ts',
+    code: `${WAKES}\nfor (const until = Date.now() + 1200; Date.now() < until; );`,
+    flow: 'restart',
+  },
+  'nothing: its worker and settings talk through a port': {
+    file: 'worker.ts',
+    code: `chrome.runtime.onConnect.addListener((port) => {
+  const once = (message: unknown) => { port.onMessage.removeListener(once); port.postMessage(message); };
+  port.onMessage.addListener(once);
+});`,
+    flow: 'port',
+  },
 
+  "a listener on a port's messages that throws": {
+    file: 'worker.ts',
+    code: `chrome.runtime.onConnect.addListener((port) => {
+  port.onMessage.addListener((message) => { port.postMessage(message); throw new Error('broken port'); });
+});`,
+    flow: 'port',
+    says: /the worker: uncaught Error: broken port/,
+  },
+  "a listener on a port's end that throws": {
+    file: 'worker.ts',
+    code: `chrome.runtime.onConnect.addListener((port) => {
+  port.onMessage.addListener((message) => port.postMessage(message));
+  port.onDisconnect.addListener(() => { throw new Error('broken end'); });
+});`,
+    flow: 'port',
+    says: /the worker: uncaught Error: broken end/,
+  },
+  "a listener on the settings page's own port that throws": {
+    file: 'settings.ts',
+    code: `const line = chrome.runtime.connect();
+line.onDisconnect.addListener(() => { void chrome.runtime.lastError; throw new Error('broken own port'); });`,
+    flow: 'settings',
+    says: /settings\.html: uncaught Error: broken own port/,
+  },
   'a content script that asks a host with no sample': {
     file: 'content.ts',
     code: `fetch('${OTHER}').catch(() => {});`,
@@ -187,6 +229,30 @@ test('works after the worker was stopped', async ({ extension }) => {
 test('answers what the worker asks as it starts', async ({ sample }) => {
   await sample('https://www.example.com/start', 'plain');
   expect(1).toBe(1);
+});
+`,
+  leaves: `
+test('goes from the settings to the site', async ({ extension, sample }) => {
+  await sample('https://www.example.com/x', 'plain');
+  const page = await extension.open('settings.html');
+  await page.waitForURL('https://www.example.com/x');
+});
+`,
+  port: `
+test('talks through a port', async ({ extension }) => {
+  const page = await extension.open('settings.html');
+  const answer = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const port = chrome.runtime.connect();
+        port.onMessage.addListener((message) => {
+          done(message);
+          port.disconnect();
+        });
+        port.postMessage('hello');
+      }),
+  );
+  expect(answer).toBe('hello');
 });
 `,
   closes: `

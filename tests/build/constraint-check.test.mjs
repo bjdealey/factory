@@ -365,6 +365,9 @@ describe('constraint check', () => {
         "await context.route('**/*', (r) => r.abort());",
         "await page.routeFromHAR('x.har');",
         "await page.routeWebSocket('wss://x', () => {});",
+        "  .route('**/*', answer);",
+        'const { route } = context;',
+        'await page.route.call(page, all, answer);',
       ])
         for (const path of [FLOW, 'apps/extension/e2e/helpers/open.ts'])
           assert.deepEqual(rules(diff(path, [`+${line}`])), ['flow-bypass'], line);
@@ -374,6 +377,10 @@ describe('constraint check', () => {
         "await sample(address, 'plain', { status: 500 });",
         "await expect(page.getByText('playwright')).toBeVisible();",
         "await page.getByRole('button', { name: 'Continue' }).click();",
+        "await page.locator('.skip-link').click();",
+        "await page.locator('a.skip-link').click();",
+        "test('shows the route (A to B)', async ({ page }) => {",
+        "await sample('https://www.example.com/route(1)', 'plain');",
       ])
         assert.deepEqual(rules(diff(FLOW, [`+${line}`])), [], line);
       assert.deepEqual(rules(diff('apps/extension/src/worker.ts', ['+await api.fetch(x);'])), []);
@@ -394,7 +401,12 @@ describe('constraint check', () => {
         ...["test.skip('a', async () => {", "test.fixme('a', async () => {", 'test.only('],
         ...["test.describe.skip('a', () => {", 'test.fail();', "test.fail('a', async () => {"],
         ...['testInfo.skip();', 'testInfo.fail(true);'],
-        ...["test.info().skip(true, 'later');", 'test.info().fixme();', 'info.skip();'],
+        ...[
+          "test.info().skip(true, 'later');",
+          'test.info().fixme();',
+          'info.skip();',
+          '  .skip();',
+        ],
         ...[
           "test.describe.fixme('a', () => {",
           "test['skip']('a')",
