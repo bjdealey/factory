@@ -9,6 +9,9 @@ fails the flow. So does an error that nobody caught, in a content script, a page
 browser's policy stopped. To test a failure, answer with one, `sample(address, 'plain', { status: 500 })`, and check how the extension
 handles it.
 
+The worker never goes idle in a flow, and in a browser it does, after half a minute: what it kept in a variable is gone then. So call
+`extension.restart()` in a flow for whatever it has to remember. A flow also ends soon after its last line: wait in it for work that starts later.
+
 Import `test` and `expect` from `./factory/extension.ts`, never from `@playwright/test`. Don't change `factory/`.
 
 ## Sample pages

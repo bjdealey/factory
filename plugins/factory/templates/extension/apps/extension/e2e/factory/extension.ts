@@ -19,6 +19,11 @@ export interface Extension {
   context: BrowserContext;
   /** Opens one of the extension's own pages, such as `settings.html`. */
   open(path: string): Promise<Page>;
+  /**
+   * Stops the worker, as the browser does after half a minute without work, and starts it again. In a flow it never
+   * stops by itself, so use this for whatever the worker has to remember.
+   */
+  restart(): Promise<void>;
 }
 
 /** Answers one address, exactly as it's asked for, from a file in e2e/pages: `cars` is cars.html. */
@@ -32,8 +37,10 @@ const APP = resolve(import.meta.dirname, '..', '..');
 const DIST = resolve(process.env.EXTENSION_DIR || join(APP, 'dist'));
 const PAGES = join(APP, 'e2e', 'pages');
 const START = 15_000;
-/** How long a flow's last errors get to arrive. */
-const SETTLE = 300;
+/** How long a flow's last errors and requests get to arrive: a tab that the worker opens takes a while. */
+const SETTLE = 1_500;
+/** How long a request of the worker's waits for its sample. It can start before the flow's first line. */
+const PATIENCE = 2_000;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.json': 'application/json',
@@ -48,6 +55,7 @@ class Watch {
   closed = false;
   readonly answers = new Map<string, { file: string; status: number }>();
   readonly #problems = new Set<string>();
+  readonly #followed = new Map<Worker | Page, string>();
 
   problem(text: string): void {
     this.#problems.add(text);
@@ -63,9 +71,13 @@ class Watch {
    * A worker that starts again is the same one to Playwright, with a new memory.
    */
   async follow(where: string, target: Worker | Page): Promise<void> {
+    this.#followed.set(target, where);
     const restarts = !('goto' in target);
     let ended = false;
-    target.on('close', () => (ended = true));
+    target.on('close', () => {
+      ended = true;
+      this.#followed.delete(target);
+    });
     let seen = 0;
     while (!ended && !this.closed) {
       let found: string[] | null;
@@ -96,6 +108,22 @@ class Watch {
       seen += found.length;
     }
   }
+
+  /** At the end of a flow: whatever was followed must still answer, and have the recorder. */
+  async finish(): Promise<void> {
+    await Promise.all(
+      [...this.#followed].map(async ([target, where]) => {
+        const has = (target as Page)
+          .evaluate(() => '__factoryErrors' in globalThis)
+          .catch(() => null);
+        const answer = await Promise.race([has, wait(3_000).then(() => 'stuck' as const)]);
+        if (answer === 'stuck') this.problem(`${where}: it doesn't answer any more`);
+        // A page can close meanwhile. The worker can't.
+        else if (answer === false || (answer === null && !('goto' in target)))
+          this.problem(`${where}: the factory's recorder isn't in it`);
+      }),
+    );
+  }
 }
 
 const watches = new WeakMap<BrowserContext, Watch>();
@@ -106,7 +134,10 @@ async function answer(context: BrowserContext, watch: Watch): Promise<void> {
     (url) => /^(https?|ftp):$/.test(url.protocol),
     async (route) => {
       const request = route.request();
-      const found = watch.answers.get(bare(request.url()));
+      const sample = () => watch.answers.get(bare(request.url()));
+      const until = Date.now() + (request.serviceWorker() ? PATIENCE : 0);
+      while (!sample() && Date.now() < until && !watch.closed) await wait(20);
+      const found = sample();
       if (!found) {
         watch.problem(`nothing answers ${request.method()} ${request.url()}: add a sample for it`);
         return route.abort();
@@ -132,12 +163,12 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
     const context = await chromium.launchPersistentContext(profile, {
       channel: 'chromium',
       args: [
-        `--disable-extensions-except=${DIST}`,
-        `--load-extension=${DIST}`,
+        '--enable-unsafe-extension-debugging',
         // A sample is answered before its name is looked up. Whatever gets past that finds no address.
         '--host-resolver-rules=MAP * ~NOTFOUND',
         '--no-proxy-server',
       ],
+      ignoreDefaultArgs: ['--disable-extensions'],
     });
     try {
       watches.set(context, watch);
@@ -150,6 +181,25 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
         const url = error.page()?.url() ?? 'a page';
         const { message } = error.error();
         watch.problem(`${url}: uncaught ${message}`);
+      });
+      // Chrome catches these itself, and only logs them.
+      context.on('console', (message) => {
+        const text = message.text();
+        if (/^Error (in event handler|in response to|handling response)\b/.test(text))
+          watch.problem(`${message.page()?.url() ?? 'a page'}: ${text}`);
+      });
+      // Told at once: the page may close itself before anyone looks at what its recorder kept.
+      await context.exposeBinding('__factoryPolicy', ({ page }, text: string) =>
+        watch.problem(`${page.url()}: ${text}`),
+      );
+      await context.addInitScript(() => {
+        if (location.protocol !== 'chrome-extension:') return;
+        addEventListener('securitypolicyviolation', (event) => {
+          const { __factoryPolicy: tell } = globalThis as unknown as {
+            __factoryPolicy: (text: string) => void;
+          };
+          tell(`the policy stopped ${event.blockedURI} (${event.effectiveDirective})`);
+        });
       });
       const pages = (page: Page) => {
         page.on('domcontentloaded', () => {
@@ -166,6 +216,7 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
 
       await use(context);
       await wait(SETTLE);
+      await watch.finish();
     } finally {
       watch.closed = true;
       await context.close();
@@ -178,6 +229,13 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
 
   extension: [
     async ({ context }, use) => {
+      // Only now, when every request is answered or refused: its worker starts at once.
+      const session = await context.browser()!.newBrowserCDPSession();
+      const why = await session.send('Extensions.loadUnpacked', { path: DIST }).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      if (why) throw new Error(`The extension didn't load: ${why}`);
       const mine = () => context.serviceWorkers().find((worker) => isOwn(worker.url()));
       const worker =
         mine() ??
@@ -197,6 +255,25 @@ export const test = base.extend<{ extension: Extension; sample: Sample }>({
           const page = await context.newPage();
           await page.goto(`chrome-extension://${id}/${path}`);
           return page;
+        },
+        async restart() {
+          // A session has to belong to a page of the extension.
+          const page = await context.newPage();
+          await page.goto(`chrome-extension://${id}/manifest.json`);
+          const cdp = await context.newCDPSession(page);
+          let running = true;
+          cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+            for (const { runningStatus } of versions) running = runningStatus !== 'stopped';
+          });
+          // What it kept so far is read before it stops.
+          await wait(SETTLE);
+          await cdp.send('ServiceWorker.enable');
+          await cdp.send('ServiceWorker.stopAllWorkers');
+          for (const until = Date.now() + START; running; await wait(20))
+            if (Date.now() > until) throw new Error("The worker didn't stop");
+          await cdp.send('ServiceWorker.startWorker', { scopeURL: `chrome-extension://${id}/` });
+          await worker.evaluate(() => true);
+          await page.close();
         },
       });
     },

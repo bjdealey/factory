@@ -306,7 +306,7 @@ At version 0.0.0, before the first release, the manifest says `0.0.0.1`, since C
 
 ## The flow fixture
 
-`apps/extension/e2e/factory/extension.ts` exports `test` and `expect`. `test` has `extension: {id, context, open(path)}` and
+`apps/extension/e2e/factory/extension.ts` exports `test` and `expect`. `test` has `extension: {id, context, open(path), restart()}` and
 `sample(address, page, options?)`, which answers one address from `pages/`. It loads `EXTENSION_DIR`, or `apps/extension/dist`. After each
 flow it fails with the list of refused requests, page errors, and what the recorder holds in the worker and in each of the extension's pages. If the worker
 restarted, the fixture reads each one it saw. There is no way to allow an error: a flow for a failure answers with one, and the extension handles it.

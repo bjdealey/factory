@@ -18,10 +18,24 @@ const OTHER = 'https://other.example/x';
 
 /**
  * One way each to break the extension: code added to a file before the build, or a change to the built manifest.
- * @type {Record<string, { file?: string, code?: string, manifest?: Record<string, unknown>, flow?: string, says?: RegExp }>}
+ * @type {Record<string, { file?: string, code?: string, manifest?: Record<string, unknown>, flow?: string, edit?: (text: string) => string, says?: RegExp }>}
  */
 const CHANGED = {
-  // The one that isn't broken.
+  // The ones that aren't broken.
+  'nothing: its worker asks an approved site as it starts': {
+    file: 'worker.ts',
+    code: `void fetch('https://www.example.com/start').then((r) => { if (!r.ok) throw new Error('not ok'); });`,
+    flow: 'begins',
+  },
+  'nothing: it takes a listener off again': {
+    file: 'worker.ts',
+    code: `const off = () => { throw new Error('still there'); };
+chrome.storage.onChanged.addListener(off);
+if (!chrome.storage.onChanged.hasListener(off)) throw new Error('not there');
+chrome.storage.onChanged.removeListener(off);
+if (chrome.storage.onChanged.hasListener(off)) throw new Error('not taken off');`,
+    flow: 'settings',
+  },
   'nothing: it only starts again': { file: 'worker.ts', code: WAKES, flow: 'restart' },
 
   'a content script that asks a host with no sample': {
@@ -62,7 +76,48 @@ const CHANGED = {
   },
   "an extension that doesn't load": {
     manifest: { manifest_version: 1 },
-    says: /The extension didn't load: Chromium started no service worker/,
+    says: /The extension didn't load: /,
+  },
+  "a worker without the factory's recorder": {
+    edit: (text) => text.replaceAll('__factoryErrors', '__other'),
+    says: /the worker: the factory's recorder isn't in it/,
+  },
+  'a worker that is stuck': {
+    file: 'worker.ts',
+    code: `setTimeout(() => { for (;;); }, 100);`,
+    says: /the worker: it doesn't answer any more/,
+  },
+  'a worker that opens a tab at another host when it is installed': {
+    file: 'worker.ts',
+    code: `chrome.runtime.onInstalled.addListener(() => void chrome.tabs.create({ url: '${OTHER}' }));`,
+    says: /nothing answers GET https:\/\/other\.example\/x/,
+  },
+  'a settings page that closes after the policy stopped it': {
+    file: 'settings.ts',
+    code: `setTimeout(() => void fetch('${OTHER}').catch(() => {}).then(() => window.close()), 300);`,
+    flow: 'closes',
+    says: /settings\.html: the policy stopped https:\/\/other\.example\/x/,
+  },
+  ...Object.fromEntries(
+    ['worker', 'content', 'settings'].map((file) => [
+      `a listener in ${file}.ts that throws`,
+      {
+        file: `${file}.ts`,
+        code: `chrome.storage.onChanged.addListener(() => { throw new Error('broken listener'); });`,
+        flow: 'settings',
+        says: /broken listener/,
+      },
+    ]),
+  ),
+  'a callback in the worker that throws': {
+    file: 'worker.ts',
+    code: `chrome.storage.local.get(null, () => { throw new Error('broken callback'); });`,
+    says: /the worker: uncaught Error: broken callback/,
+  },
+  'a callback in the content script that throws': {
+    file: 'content.ts',
+    code: `chrome.storage.local.get(null, () => { throw new Error('broken callback'); });`,
+    says: /broken callback/,
   },
   'an error in the content script': {
     file: 'content.ts',
@@ -78,7 +133,8 @@ const CHANGED = {
     file: 'settings.ts',
     code: `setTimeout(() => { throw new Error('broken settings'); });`,
     flow: 'settings',
-    says: /settings\.html: uncaught (Error: )?broken settings/,
+    // From the page itself and from the recorder.
+    says: /settings\.html: uncaught broken settings[^]*settings\.html: uncaught Error: broken settings|settings\.html: uncaught Error: broken settings[^]*settings\.html: uncaught broken settings/,
   },
   'a worker that throws while it starts': {
     file: 'worker.ts',
@@ -117,28 +173,29 @@ void chrome.storage.session.get('ran').then(async ({ ran }) => {
   },
 };
 
-/** Stops the worker as the browser does when it's idle, then wakes it. */
-const RESTART = `import { expect, test } from './factory/extension.ts';
-
+/** Flows for the cases above, beside the rendered ones. */
+const FLOWS = {
+  restart: `
 test('works after the worker was stopped', async ({ extension }) => {
-  const { context } = extension;
-  const settings = await extension.open('settings.html');
-  const worker = context.serviceWorkers()[0]!;
+  const worker = extension.context.serviceWorkers()[0]!;
   await worker.evaluate(() => Object.assign(globalThis, { first: true }));
-  await settings.waitForTimeout(500);
-  const cdp = await context.newCDPSession(settings);
-  let running = true;
-  cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
-    for (const { runningStatus } of versions) running = runningStatus !== 'stopped';
-  });
-  await cdp.send('ServiceWorker.enable');
-  await cdp.send('ServiceWorker.stopAllWorkers');
-  await expect.poll(() => running).toBe(false);
-  await settings.evaluate(() => void chrome.runtime.sendMessage('wake').catch(() => {}));
+  await extension.restart();
   expect(await worker.evaluate(() => 'first' in globalThis)).toBe(false);
-  await settings.waitForTimeout(500);
 });
-`;
+`,
+  begins: `
+test('answers what the worker asks as it starts', async ({ sample }) => {
+  await sample('https://www.example.com/start', 'plain');
+  expect(1).toBe(1);
+});
+`,
+  closes: `
+test('opens the settings', async ({ extension }) => {
+  const page = await extension.open('settings.html');
+  await page.waitForEvent('close');
+});
+`,
+};
 
 describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== '1' }, () => {
   let dir = '';
@@ -187,14 +244,18 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
     run('pnpm install --no-frozen-lockfile');
     const deps = process.platform === 'linux' && process.env.CI ? '--with-deps ' : '';
     run(`pnpm --filter ./apps/extension exec playwright install ${deps}--no-shell chromium`);
-    writeFileSync(at('apps/extension/e2e/restart.spec.ts'), RESTART);
+    for (const [name, text] of Object.entries(FLOWS))
+      writeFileSync(
+        at(`apps/extension/e2e/${name}.spec.ts`),
+        `import { expect, test } from './factory/extension.ts';\n${text}`,
+      );
     mkdirSync(at('built'));
 
     /** @type {{ name: string, id: string, flows: string }[]} */
     const queue = [{ name: 'whole', id: 'whole', flows: 'content settings' }];
     run('pnpm -s build');
     cpSync(at('apps/extension/dist'), at('built/whole'), { recursive: true });
-    for (const [i, [name, { file, code, manifest, flow: spec }]] of Object.entries(
+    for (const [i, [name, { file, code, manifest, edit, flow: spec }]] of Object.entries(
       CHANGED,
     ).entries()) {
       const id = `broken-${i}`;
@@ -210,6 +271,8 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
         const path = at(`built/${id}/manifest.json`);
         const built = JSON.parse(readFileSync(path, 'utf8'));
         writeFileSync(path, JSON.stringify({ ...built, ...manifest }));
+        const worker = at(`built/${id}/worker.js`);
+        if (edit) writeFileSync(worker, edit(readFileSync(worker, 'utf8')));
       }
       queue.push({ name, id, flows: spec ?? 'content' });
     }
@@ -231,7 +294,7 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
   });
 
   for (const [name, { says }] of Object.entries(CHANGED))
-    it(says ? `fail for ${name}` : 'pass when a sound worker starts again', async () => {
+    it(says ? `fail for ${name}` : `pass for ${name}`, async () => {
       const { status, out } = /** @type {any} */ (await runs.get(name));
       assert.equal(status, says ? 1 : 0, out);
       assert.match(out, says ?? /1 passed/);
