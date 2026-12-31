@@ -1,93 +1,94 @@
-# Implementation Plan: factory self-improvement, cycle 3
+# Implementation Plan: factory self-improvement, cycle 4
 
-Source spec: [spec/SPEC.md](../spec/SPEC.md), with [interfaces.md](../spec/interfaces.md),
-[CONSTRAINTS.md](../CONSTRAINTS.md) and the [ADRs](../docs/adr/) 7 to 10. Tasks are tracked as GitHub
-issues; the list below is their order. The plan itself is
-[plan.json](../spec/cycles/cycle-3/plan.json).
+Source spec: [spec/SPEC.md](../spec/SPEC.md), with "Cycle 4: extensions" in [interfaces.md](../spec/interfaces.md)
+(from "Settings for an extension" on), [CONSTRAINTS.md](../CONSTRAINTS.md) and the [ADRs](../docs/adr/) 11 to 13.
+Tasks are tracked as GitHub issues; the list below is their order. The plan itself is
+[plan.json](../spec/cycles/cycle-4/plan.json).
 
 ## Overview
 
-Twenty-three issues let the factory take an existing repo, from a cloud session, to an iOS and Android
-app in testers' hands. They ship as 0.12.0. They are built one at a time on one branch, one commit each.
-Every commit leaves `npm test`, `npm run lint` and `npm run typecheck` green, with generated workflow code
-up to date (`npm run workflows`).
+Twenty issues let the factory take an idea for a browser extension to a zip on GitHub Releases, tested as it
+is published. They ship as 0.13.0. They are built one at a time on one branch, one commit each. Every commit
+leaves `npm test`, `npm run lint` and `npm run typecheck` green, with generated workflow code up to date
+(`npm run workflows`).
 
-The estimate is 187 agent calls, 29.7% of a week, against the 30% cap. Two calls are left: one more
-issue, or one risk raised a level, goes over.
+The estimate is 163 agent calls, 25.9% of a week, against the 30% cap. 26 calls are left, so there is room for
+an issue that has to be split.
 
 ## Architecture decisions
 
-- The app and its preview come first, because everything else rests on them: a rendered Expo app that
-  passes its own checks, then its flows on a real emulator and simulator in this repo's CI
-  ([ADR 8](../docs/adr/0008-preview-on-github.md)).
-- `templates/mobile/` goes on top of `templates/common/` and replaces the files that differ, such as
-  `package.json` and `factory-check.mjs`. The common files change only where success criterion 7 allows,
-  so web products stay as they are.
-- One module, `lib/product.mjs`, reads and checks `.factory/product.json`. Creating, adopting, the preview,
-  Verify and the ledger all read the settings through it.
-- `release.yml` writes the store track itself ([ADR 9](../docs/adr/0009-testers-not-public.md)). It is built
-  in two issues: the release that works, then the release that a store refuses.
-- Adoption is built in the order it runs: check, add, open the PR, finish
-  ([ADR 7](../docs/adr/0007-adopt-in-place.md)). The refusals come first, as a command that changes nothing.
-- One module, `lib/adoption.mjs`, says where an adoption is, so four commands can't disagree.
-- A mobile product is only mobile ([ADR 10](../docs/adr/0010-one-platform-per-product.md)).
+- The extension and its flows come first, because everything else rests on them: a render that passes its own
+  checks, then its flows in a real Chromium in this repo's CI, on Linux and Windows
+  ([ADR 13](../docs/adr/0013-extension-tested-on-sample-pages.md)).
+- `templates/extension/` goes on top of `templates/common/` and replaces or leaves out what differs. The common files
+  change only by `area:extension` in `labels.json`, as success criterion 6 allows.
+- `templates/operate-extension/` goes on top of `templates/operate/` in the same way, and leaves the Sentry
+  poller out. So web's and mobile's Operate files can't change by accident.
+- One function in `lib/templates.mjs` says which template folders a platform has. Creating, adopting, adding
+  Operate and this repo's CI all use it.
+- The settings are read and checked only in `lib/product.mjs`. In the product, the build writes the manifest
+  from them and `check-package.mjs` compares the result with them
+  ([ADR 12](../docs/adr/0012-extension-access-in-settings.md)).
+- `ci`, the preview and the release run the protected scripts by their path. A script in `package.json`, which
+  Build may change, never stands between them.
+- One comparison of two versions of the settings gives the new sites and permissions, for the spec PR and the release
+  PR. The release's notes are made in the product, which can't use the plugin's code, and tests give both the same cases.
+- The release tests the unpacked zip, and only then makes a draft that it publishes in one step
+  ([ADR 11](../docs/adr/0011-extension-on-github-releases.md)). It is built in two issues, as mobile's was: the
+  release that works, then the one that fails.
+- An extension is a product of its own, as a mobile app is.
 
 ## Task list
 
-### Phase 1: The app runs (R1.1, R1.2, R2.1, R2.2)
+### Phase 1: The extension runs (R1.1 to R1.3, R2.2 to R2.4, R3.1 to R3.4)
 
-1. #78 (high)
-2. #79 (high), after 1
+1. `extension-app` (high)
+2. `extension-flows` (high), after 1
+3. `check-package` (high), after 1
 
-**Checkpoint 1, done by the main session itself:** step M1 below. Don't start issue 3 until it passes.
+**Checkpoint 1, done by the main session itself:** step M1 below, after issue 2. Don't start issue 3 until it passes.
 
-### Phase 2: A mobile product in the pipeline (R1.3 to R1.6, R2.6, R4)
+### Phase 2: What the owner approves, and what proves it (R1.4, R2.1, R2.5, R3.5, R3.8)
 
-3. #80 (high), after 1
-4. #81 (medium), after 3
-5. #82 (medium), after 4
-6. #83 (high), after 2 and 3
-7. #84 (high), after 1
+4. `extension-settings` (high), after 1
+5. `extension-evidence` (high), after 2, 3 and 4
+6. `preview-extension` (high), after 2, 3 and 4
 
-**Checkpoint 2:** the web render differs from 0.11.3's only as criterion 7 allows. Every guard case from
-before keeps its verdict.
+**Checkpoint 2:** success criteria 2 and 3 hold in tests. Every existing case of the constraint check keeps its result.
 
-### Phase 3: Verify without staging (R2.3 to R2.5, R2.7)
+### Phase 3: Release on GitHub (R4)
 
-8. #85 (medium), after 2 and 3
-9. #86 (medium), after 2 and 4
-10. #87 (high), after 8 and 9
+7. `extension-release` (high), after 2, 3 and 4
+8. `extension-release-failure` (high), after 7
 
-**Checkpoint 3:** success criterion 2 holds in tests, and web's Verify tests pass unchanged.
+**Checkpoint 3:** success criteria 4 and 5 hold in tests. The main session reads the rendered `release.yml` once more
+against R4.1 and R4.3: nothing is public before the unpacked zip has passed.
 
-### Phase 4: Release to testers (R3, R6.3, R6.4)
+### Phase 4: Build and Verify (R1.5, R3.6, R3.7, R3.9)
 
-11. #88 (high), after 3
-12. #89 (high), after 11
-13. #90 (medium), after 8 and 12
-14. #91 (medium), after 10 and 13
-15. #92 (high), after 13
+9. `extension-issues` (medium), after 4
+10. `extension-review` (medium), after 5 and 9
+11. `extension-verify-checks` (medium), after 6 and 9
+12. `extension-verify-plan` (high), after 11
 
-**Checkpoint 4:** success criterion 6 holds in tests. The main session reads the rendered `release.yml`
-once more against R3.2: no path leads to a public track.
+**Checkpoint 4:** success criterion 6 holds, and Verify's existing tests for web and mobile pass unchanged.
 
-### Phase 5: Existing repos and the cloud (R5, R6.1 to R6.3, R6.5)
+### Phase 5: The rest of the pipeline (R2.5, R4.4, R4.7, R5)
 
-16. #93 (medium), after 3, 4 and 15
-17. #94 (high), after 3
-18. #95 (high), after 11, 15 and 17
-19. #96 (high), after 18
-20. #97 (high), after 19
-21. #98 (high), after 20
-22. #99 (medium), after 16 and 21
+13. `ship-extension` (medium), after 6 and 8
+14. `extension-operate` (medium), after 4 and 8
+15. `extension-checklist` (medium), after 14
+16. `extension-access` (high), after 4
+17. `release-pr-extension` (medium), after 12, 13 and 16
+18. `extension-adopt` (high), after 4 and 14
+19. `extension-define` (medium), after 9, 15, 16 and 18
 
-**Checkpoint 5a, after issue 18:** the main session does the first half of step M2.
-**Checkpoint 5b, after issue 20:** the second half of M2.
-**Checkpoint 5c, after issue 22:** success criteria 4 and 5 hold in tests, and the skill evals pass.
+**Checkpoint 5:** the skill evals pass. The main session follows `/factory:start` for an extension on paper, once on a
+computer and once in a cloud session, and finds no step that asks for a server, an account or a store.
 
-### Phase 6: Ship (R7)
+### Phase 6: Ship (R6)
 
-23. #100 (medium), after 5, 6, 7, 14 and 22
+20. `release-0-13-0` (medium), after 10, 17 and 19
 
 **Checkpoint, before Gate 2:** every success criterion holds, CI and the evals pass on the PR, and the PR
 says what the spec lists as not proved before release.
@@ -97,72 +98,73 @@ says what the spec lists as not proved before release.
 **M1, the first half of success criterion 1.** After issue 2, push the branch and open the build's PR as a
 draft, since plugin-ci runs on PRs:
 
-- The rendered product passes `factory:check` and `pnpm build` in CI.
-- The preview job passes on an Android emulator and on an iOS simulator. The app reports the right commit.
-- In this cloud session, read both jobs' logs through `gh api` and find the `factory:preview` line in each.
-- Note how long each job took. If either is near 60 minutes, say so before issue 8 sets its limits.
-- Save the logs, with names replaced, in `tests/fixtures/mobile/`. Issue 8's tests read them.
+- The rendered extension passes `factory:check`, `pnpm build` and every flow, on Linux and on Windows.
+- Each broken extension fails its flow for the reason that the test expects, on both.
+- Note how long the job takes on Windows, and set its limit from that.
 
-Record the result on issue 2. If either platform can't be made to pass, stop and tell the owner before
-building on it.
+Record the result on issue 2. Headless Chromium with an extension was measured on Windows only. If Linux can't be made
+to pass, stop and tell the owner before building on it.
 
-**M2, success criterion 3.** Clone `pocket-music-player` from this session's checkout into a temporary
-folder, with a local bare repo as its `origin` and a stand-in for `gh`. Nothing is pushed to the real repo.
+**The toolchain tests.** An issue's Verify command runs on any machine, and leaves out the tests that need pnpm, the
+network and a browser. For issues 1 to 8, 14 and 18 the main session runs the same command with `FACTORY_TEST_TOOLCHAIN=1`
+set as well, and plugin-ci always does.
 
-- After issue 18: `--check`, then the adoption commit. Only the merged four files change. `original:test` runs
-  the same tests as `npm test` did, and they pass. `factory:check` passes. The site's files are as they were.
-- After issue 20: merge the adoption in the local copy, make one more change to the site, then run
-  `--finish`, twice.
+## Requirements and their issues
 
-Record the result on issues 18 and 20.
+| Requirement | Issues |
+| --- | --- |
+| R1 | 1 (R1.1 to R1.3), 2 (R1.2), 4 (R1.4), 9, 10 and 11 (R1.5), 14 (R1.3) |
+| R2 | 4 (R2.1), 1 (R2.2), 3 (R2.3), 1, 2 and 16 (R2.4), 5, 7, 16 and 17 (R2.5), 19 (R2.1's interview) |
+| R3 | 2 (R3.1 to R3.4), 3 (R3.4), 6 (R3.5), 11 (R3.6, R3.9), 12 (R3.6, R3.7, R3.9), 5 (R3.8) |
+| R4 | 7 (R4.1, R4.2, R4.5, R4.6), 8 (R4.3, R4.4), 17 (R4.4, R4.7) |
+| R5 | 19 (R5.1, R5.4), 15 (R5.2), 8, 12 and 17 (R5.3), 18 (R5.4), 14 (R5.5) |
+| R6 | 20 |
 
 ## Risks and mitigations
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| The app or its flows can't run reliably on GitHub's machines | High | Issues 1 and 2, then M1, before anything rests on them |
-| No real Expo build or store submission can be tried here | High | A stand-in for `eas` in every outcome, and the PR says so. The first mobile product tries it |
-| The stand-in hides a wrong idea of what `eas` prints | High | Issues 11 and 12 take its commands and output from Expo's documentation and the pinned CLI, and anything unreadable fails the release |
-| A mistake sends a build to the public | High | `release.yml` sets the track, tests try to change it, the guard blocks other tools, Build can't touch the files |
-| Adoption damages an existing repo or its live site | High | It works in a temporary worktree and refuses before it changes anything. M2 tries the real shape, and the owner merges |
-| A wrong "ready" lets an untested app reach Gate 2 | High | Exit 0 needs one valid line for each platform with the right commit. Issue 6 protects where it comes from |
-| A change to the common template reaches web products | High | Issue 3's comparison with 0.11.3's render runs on every commit after it |
-| The budget has two calls to spare | Medium | Merging approves 236 for Build, 1.5 times the estimate. If the least that is left can't finish an issue, stop and tell the owner |
-| The emulator and simulator jobs make every push to the PR slow | Medium | plugin-ci cancels an older run. Push once for each issue, not for each fix |
-| Expo's packages move on during the build | Medium | Exact versions, set in issue 1 from what `expo install --check` accepts |
-| `adopt-repo.mjs` and `start/` change in several issues | Medium | One at a time, in order, each with its own tests |
-| The PR's `version` check stays red until issue 23 | Low | Expected. The other plugin-ci jobs must pass after each commit |
+| An extension doesn't load in Chromium on GitHub's Linux machines | High | Issue 2, then M1, before anything rests on it |
+| An extension reaches more than the owner approved | High | The build writes the access from the settings, `check-package.mjs` compares the result in `ci`, the preview and the release, and Build can't change either |
+| Code in a content script hides a request | High | The check finds ordinary calls and the flows refuse any they see. The reviewers look for the rest, and the spec PR says that no check proves it |
+| The published zip isn't the tested one | High | The release tests what it unpacked from the zip, then reads the uploaded files back and compares them |
+| A half-made release leaves a tag, or a second release | High | Issue 8 fails each step once and runs again. The tag is made only by publishing |
+| `browsers.mjs --channel` works in tests but not in a cloud session | Medium | A stand-in for the cloud's one Chromium in tests. The spec lists it as not proved, and a missing browser is not ready, never ready |
+| A change to a shared file reaches websites or apps | High | Both renders are compared with those of 0.11.3 and 0.12.1 from issue 1 on, and Verify's prompts from issue 11 on |
+| The preview deletes something of the user's | High | It removes only worktrees that git lists under `.factory/preview/`, and a test has others beside them |
+| The same flows behave differently on Windows and Linux | Medium | Both run in plugin-ci from issue 2 on, and the zip's bytes are compared |
+| `templates/extension/` and `lib/product.mjs` change in several issues | Medium | One at a time, in order, each with its own tests |
+| The PR's `version` check stays red until issue 20 | Low | Expected. The other plugin-ci jobs must pass after each commit |
 
 ## Assumptions
 
-- **`expo install --check` runs in CI only.** The cloud can't reach Expo's service, so a local run of the
-  toolchain test leaves that one check to a plugin-ci step.
-- **The preview job runs in this repo's CI as a copy of its steps**, because GitHub can't start a workflow
-  file from a rendered folder. A test keeps the two the same.
-- **The mobile render leaves out the common files that only a web product uses**, such as Playwright's config
-  and `e2e/`.
-- **The quality gate doesn't change.** `factory:check` runs the affected Jest and Vitest tests itself.
-- **`mobile` with `web` or `api` is refused by both scripts** through the one check in `lib/product.mjs`.
-- **An adopted repo's `paths-ignore`** is added to the rendered `release.yml` by `adopt-repo.mjs`. The web
-  template's own `release.yml` stays the same, as criterion 7 asks.
-- **The adoption's merge starts no release**, because the merged `package.json` has the factory's version,
-  0.0.0, which the release plan skips.
-- **The adoption commit has a lockfile**, since `ci` installs from it.
-- **`setup-check.mjs --product` lists the steps in a cloud session** without checking them, so that the owner
-  can see the browser route there. It still exits 1.
-- **Taking a flow out of the run by its tag** counts as removing the flow (R2.6).
-- **Operate's setup steps are offered to mobile products**, as the spec keeps what works unchanged. Its
-  files don't change.
-- **A folder in an issue's likely files** stands for one thing: a template, a test folder, the recorded
-  logs, the evals, or the `start` skill with its references.
+- **Twenty issues, not 12 to 16.** The limit of five likely files keeps apart what shares no files, such as the
+  contract, the checklist and Operate. Nothing was split to fill the budget.
+- **A small command, `extension-access.mjs`, prints the spec PR's list** of sites and permissions. interfaces.md doesn't
+  name one. By hand, a line or a mark could be missed.
+- **"New" means since the last release tag**, in the spec PR as in the release PR and the notes. Before the first
+  release, everything is new.
+- **The render's Operate files are a folder of their own**, `templates/operate-extension/`, and the extension has its own
+  `labels.json` without the label `sentry` and the word staging. R1.3 allows neither in its files.
+- **The check of settings saved by another version belongs to observability**, as the doubt review's D14 says. In the first
+  release there is nothing to compare, so it's left out there.
+- **The migrations check stays as it is.** An extension has no migrations, so it doesn't run, as for a site without any.
+- **The machine check asks for no Railway or Sentry account once the platform is known to be an extension.** The
+  spec asks this only of the product checklist, but the intent is that there's no server to set up.
+- **`extension` needs no change to the guard.** If an issue seems to need one, stop and ask the owner.
+- **`ci.yml` itself isn't protected**, as for the other platforms. The preview and the release run the same checks
+  themselves, so a Build PR that took one out of `ci` would still be stopped.
+- **The mobile render is compared with 0.12.1's** through a new list of digests, made in issue 1 before anything changes.
+- **The issue form doesn't change.** It has no field for areas; the label is what carries it.
+- **A folder in an issue's likely files** stands for one thing: a template, a test folder, the evals, or a skill
+  with its references.
 - **Area labels** are for product repos. Every issue here has `shared`.
 - **Existing tests outside an issue's likely files** may need a line where the requirement changes what
-  they assert. The commit says which. The same goes for a sentence in a skill that a change makes wrong, such
-  as `setup/SKILL.md` in issue 15.
-- **Risk:** what decides a gate, a merge, a release or the owner's files is high. Reading logs, contracts
-  and skill text are medium by the rubric.
+  they assert. The commit says which.
+- **Risk:** what decides a gate, a merge, a release, an extension's access or the owner's files is high. Contracts, the
+  checklist and skill text are medium by the rubric.
 
 ## Open questions
 
-None that stop the build. M1 answers whether the preview works on both platforms, and how long it takes. Only
-the first mobile product can show whether Expo and the stores accept what `release.yml` sends.
+None that stop the build. M1 answers whether the flows run on Linux. Only the first extension can show a real release on
+GitHub, a whole Define, the extension in Edge, and Verify in a cloud session.

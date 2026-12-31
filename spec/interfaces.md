@@ -233,3 +233,120 @@ don't change. The release PR's evidence line is ``- Preview: <run> (sha <7>)`` i
 
 `.factory/protection/factory-main.json` and `factory-develop.json`, in the form that GitHub's
 "Import a ruleset" takes. They hold only the rulesets; the environment and secret scanning are separate steps. They are made from `RULESETS` in `lib/protection.mjs`, and a test checks they match.
+
+# Cycle 4: extensions
+
+## Settings for an extension
+
+`.factory/product.json` gains, only with the platform `extension`:
+
+    "extension": { "key": "<base64>", "sites": ["https://www.example.com/*"], "permissions": ["storage"] }
+
+- `key` is the public half of an RSA key that `new-repo.mjs` (or `adopt-repo.mjs`) makes and whose private half it never
+  writes anywhere. It isn't secret. Readers refuse one that isn't a 2048-bit RSA public key.
+- `sites` has at least one Chrome match pattern: `https://`, a host with at least two labels, which may start with `*.`, no port, and a
+  path. After a `*.` there must be at least two labels. A short list in `lib/product.mjs` of shared endings (`co.uk`, `com.au`, `github.io`, `web.app` and
+  the like) doesn't count as a host. It isn't the whole public suffix list, so the interview explains every `*.`.
+- `permissions` always has `storage`, which the scripts add. `alarms` and `notifications` are the only others accepted. The rest are refused by name:
+  `activeTab` and `contextMenus` see pages outside the sites, and `tabs`, `cookies`, `webRequest` and `scripting` reach further than this cycle's checks do.
+
+`extensionSettings(sites, permissions, key)` in `lib/product.mjs` checks them and throws `ProductError`, as `mobileSettings` does.
+`platformProblem` answers `extension with <others>: an extension is a product of its own, so make two`.
+
+`new-repo.mjs` takes `--sites <pattern,…>` (required) and `--permissions <name,…>` (besides `storage`), only with `extension`.
+`adopt-repo.mjs` takes the same, and exits 1 with a problem when the repo has any file other than a README, a licence, `.gitignore` and
+`.gitattributes`.
+
+## `scripts/extension-access.mjs`
+
+`node extension-access.mjs`, in the product repo, prints the lines that start an extension's spec PR: every site and permission in the checkout's
+settings, with those added since the newest release tag marked as new. Before the first release, all are new. A site made wider counts as new. Exit 0
+printed them, 1 the settings of either can't be read, and then it prints no list, 2 bad usage. The release PR uses the same comparison.
+
+## The extension's files
+
+| Path | What |
+| --- | --- |
+| `apps/extension/src/content.ts` | runs on the sites; one classic script when built |
+| `apps/extension/src/worker.ts` | the service worker, a module |
+| `apps/extension/src/factory/recorder.ts` | runs first in the worker; keeps uncaught errors, rejections and policy violations in `globalThis.__factoryErrors`; protected |
+| `apps/extension/src/settings.html`, `settings.ts` | the settings page |
+| `apps/extension/manifest.base.json` | name, description, icons and which file does what. No sites, permissions, version, key or policy: the build refuses one that has them |
+| `apps/extension/scripts/build.mjs` | writes `dist/`; protected |
+| `apps/extension/scripts/check-package.mjs` | protected |
+| `apps/extension/scripts/zip.mjs` | protected; the same input gives the same bytes |
+| `apps/extension/playwright.config.ts` | which flows run, and how; protected |
+| `apps/extension/e2e/factory/extension.ts` | the Playwright fixture that loads the extension; protected |
+| `apps/extension/e2e/pages/<name>.html`, `apps/extension/e2e/*.spec.ts` | sample pages and flows |
+
+The render leaves out the common `e2e/`, `playwright.config.ts` and `db-migrate.mjs`. `pnpm e2e` runs the flows.
+
+`dist/manifest.json` gets `host_permissions` and each content script's `matches` from `sites`; `permissions`; `version` from the root
+`package.json`; `key`; and
+
+    content_security_policy.extension_pages:
+      default-src 'self'; script-src 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; connect-src 'self' <origins>
+
+`<origins>` is each site without its path, and for `https://*.example.com` also `https://example.com`, which Chrome's pattern covers and the policy's doesn't. `dist/build-info.json` is `{ "sha", "version" }`, from `FACTORY_SHA` or `git rev-parse HEAD`.
+At version 0.0.0, before the first release, the manifest says `0.0.0.1`, since Chrome refuses all zeros, and `check-package.mjs` expects that.
+
+## `check-package.mjs`
+
+`node apps/extension/scripts/check-package.mjs <folder> [--sha <sha>]` prints `{ok, problems: [{rule, detail}]}`. Exit 0 is fine, 1 has problems,
+2 is bad usage. Rules: `manifest`, `sites`, `permissions`, `key`, `version`, `policy`, `missing-file`, `remote-code`, `page-network`, `source-map`, `sha`.
+
+- `manifest` accepts these fields and refuses every other: `manifest_version`, `name`, `description`, `version`, `key`, `icons`, `minimum_chrome_version`,
+  `permissions`, `host_permissions`, `content_security_policy.extension_pages`, `background` (`service_worker`, `type`), `options_ui` (`page`, `open_in_tab`),
+  `action` (`default_title`, `default_icon`, `default_popup`), and `content_scripts` (`matches`, `js`, `css`, `run_at`). So a toolbar button with a popup is
+  allowed, and `optional_host_permissions`, `externally_connectable`, `web_accessible_resources`, `update_url`, `world` and `all_frames` aren't. Define compares the
+  spec with this list. A field beyond it needs the owner's own PR.
+- `remote-code` is a `<script src>` or an `import` from an `http(s)` or protocol-relative address, `importScripts` of one, `eval(` or
+  `new Function(`, in any built file.
+- `page-network` is `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`, `WebTransport` or a dynamic `import(` in a built content script.
+
+## The flow fixture
+
+`apps/extension/e2e/factory/extension.ts` exports `test` and `expect`. `test` has `extension: {id, context, open(path)}` and
+`sample(address, page, options?)`, which answers one address from `pages/`. It loads `EXTENSION_DIR`, or `apps/extension/dist`. After each
+flow it fails with the list of refused requests, page errors, and what the recorder holds in the worker and in each of the extension's pages. If the worker
+restarted, the fixture reads each one it saw. There is no way to allow an error: a flow for a failure answers with one, and the extension handles it.
+
+The constraint check refuses, in a Build PR, a change to a protected file above, and a file in `apps/extension/e2e/` that imports from `@playwright/test` or
+`playwright`, or calls `route.continue`, `route.fetch`, `unroute` or `unrouteAll`.
+
+## `scripts/preview-extension.mjs`
+
+`node preview-extension.mjs --sha <sha> [--keep]`, in the product repo, prints
+
+    { "kind": "folder", "url": "", "path": ".factory/preview/<sha>", "dist": "…/apps/extension/dist", "sha": "…", "ready": true, "detail": "…" }
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | ready: built from that commit, the package check passed with `--sha`, and Chromium started its service worker |
+| 1 | not ready, with why |
+| 2 | bad usage, or not a commit of this repo |
+
+It makes a detached git worktree at that path, or uses one whose commit and lockfile match and which has no changes, and removes those of other
+commits. It installs with `--frozen-lockfile`, and in a cloud session takes its browser from `browsers.mjs --channel chromium`. That option is new: it starts Playwright with that channel, whose program is at another path than
+the one for a plain start, and links that. Without it the script works as today. The preview reads no GitHub.
+
+## Ship contract: extension
+
+`ship/extension/contract.json`, with the skill `ship-extension`: `preview` runs `preview-extension.mjs`, `waitMinutes` 10; `release` is the job
+`release-extension`; `smoke` has the runner `preview`; `rollback` is `{ "automatic": null, "manual": null, "who": "you" }`. The schema gains the platform
+`extension`, the `kind` `folder`, and `path` and `dist`. `url` is required only for `url` and `run`. The other contracts don't change.
+
+`release.yml` for an extension has mobile's `paths-ignore`, so a spec PR that changes the settings starts nothing. Its jobs are `plan`, as for web, then `release-extension`. A `workflow_dispatch` with a tag is refused, with the link to that tag's release: there is nothing to
+redeploy. It makes a draft release with `<name>-v<version>.zip` and `<name>-v<version>.zip.sha256`, reads both back and compares them, then publishes the draft, which
+makes the tag. The zip has one folder, `<name>/`. The notes list the sites and permissions added since the previous tag. A draft that an earlier try left is deleted first. A tag that exists already with a published release and the same commit is a success with nothing to do.
+Its issue has the `factory:release-rollback` marker, so `release-watch.mjs` and Operate read it as they do today.
+
+## Verify for an extension
+
+`verify-plan.mjs` gives the workflow `platform: "extension"` and `preview: {path, dist}`, and leaves `stagingUrl` out. It waits for `ci`, then runs
+`preview-extension.mjs`. It never reads Sentry. The release PR's evidence line is ``- Preview: built from `develop` and run in Chromium (sha <7>)``.
+`args` and waits for the other platforms don't change.
+
+`dossier.mjs` gets the sites and permissions of the previous tag's settings and of `develop`, and lists what was added under "Risks and how they're handled". The gate line is
+
+    **Merging this PR is Gate 2.** It publishes v<x.y.z> as a zip on GitHub. Browsers don't update by themselves.

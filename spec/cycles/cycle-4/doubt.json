@@ -1,0 +1,92 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "A content script isn't bound by any policy, so it could send what it reads to any host.",
+    "resolution": "Fixed, after measuring that it is so: the check refuses network calls in a content script, contact goes through the worker, and forms are blocked. R2.4 and ADR 12 are corrected. Disguised code and added elements stay a known risk."
+  },
+  {
+    "id": "D2",
+    "severity": "major",
+    "problem": "activeTab and contextMenus reach pages outside the approved sites.",
+    "resolution": "Fixed: both are refused."
+  },
+  {
+    "id": "D3",
+    "severity": "major",
+    "problem": "With no permissions the template's settings page can't save.",
+    "resolution": "Fixed, after measuring: storage is always included."
+  },
+  {
+    "id": "D4",
+    "severity": "major",
+    "problem": "Flows can't see a request that the policy stopped, or an error while the worker starts.",
+    "resolution": "Fixed, after measuring both: a protected recorder at the start of the worker keeps them, and the fixture reads it."
+  },
+  {
+    "id": "D5",
+    "severity": "major",
+    "problem": "A flow can go round the fixture, and the Playwright config isn't protected.",
+    "resolution": "Fixed: the constraint check refuses such a flow, the config is protected, and errors can't be allowed."
+  },
+  {
+    "id": "D6",
+    "severity": "major",
+    "problem": "browsers.mjs finds the wrong Chromium for an extension in a cloud session.",
+    "resolution": "Fixed: it takes a channel. Not tried in a cloud session before release, which the spec says."
+  },
+  {
+    "id": "D7",
+    "severity": "major",
+    "problem": "The policy leaves out the bare host of a *. site, and a path doesn't limit the worker.",
+    "resolution": "Fixed, after measuring the first: both hosts are written, and the interview explains what a path limits."
+  },
+  {
+    "id": "D8",
+    "severity": "major",
+    "problem": "The allowed manifest fields weren't listed.",
+    "resolution": "Fixed: listed, with a toolbar button and popup allowed, and Define compares."
+  },
+  {
+    "id": "D9",
+    "severity": "major",
+    "problem": "A spec PR that changes the settings would start a release.",
+    "resolution": "Fixed: ignored, as for mobile."
+  },
+  {
+    "id": "D10",
+    "severity": "major",
+    "problem": "The first spec PR didn't have to show the sites and permissions.",
+    "resolution": "Fixed: every spec PR for an extension lists them in its first lines."
+  },
+  {
+    "id": "D11",
+    "severity": "minor",
+    "problem": "A hotfix can publish newly approved access without saying so.",
+    "resolution": "Fixed: the notes of every release list what was added."
+  },
+  {
+    "id": "D12",
+    "severity": "minor",
+    "problem": "Edge is claimed but not tested.",
+    "resolution": "Fixed: listed as not proved, and part of the trial by hand."
+  },
+  {
+    "id": "D13",
+    "severity": "minor",
+    "problem": "The zip's layout wasn't given, and trying a build shares the installed one's settings.",
+    "resolution": "Fixed: one folder without a version, matching steps, and a separate browser profile for a trial."
+  },
+  {
+    "id": "D14",
+    "severity": "minor",
+    "problem": "Nothing covered how versions read each other's stored settings.",
+    "resolution": "Fixed: in Define's interfaces step and in Verify's observability check."
+  },
+  {
+    "id": "D15",
+    "severity": "minor",
+    "problem": "A short list can't refuse every public suffix.",
+    "resolution": "Fixed: the requirement says it is a short list, and the interview explains every *. pattern."
+  }
+]
