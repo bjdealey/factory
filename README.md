@@ -1,13 +1,13 @@
 # factory
 
-A Claude Code plugin that takes a product from an idea to production, and keeps it supported afterwards. It makes websites (React, Hono, on Railway) and iPhone and Android apps (Expo), from nothing or beside the code in a repo you have. There are only two human decisions:
+A Claude Code plugin that takes a product from an idea to production, and keeps it supported afterwards. It makes websites (React, Hono, on Railway), iPhone and Android apps (Expo) and browser extensions (Chrome and Edge). A website or an app can start from nothing or beside the code in a repo you have; an extension starts in a repo of its own. There are only two human decisions:
 
 1. **Gate 1:** you merge the spec PR. That approves the spec, the plan and the tickets together.
-2. **Gate 2:** you merge the release PR. That ships a website to production, and an app to its testers.
+2. **Gate 2:** you merge the release PR. That ships a website to production, an app to its testers, and an extension as a zip on GitHub.
 
 Everything between those gates runs on Claude Code's own features: saved workflows, subagents, hooks and cloud scheduled tasks. It calls the [agent-skills](https://github.com/addyosmani/agent-skills) collection by name, and GitHub, Railway, Expo and Sentry do the hosting, builds, CI and monitoring. The plugin is a thin layer of orchestration and guardrails on top.
 
-> **Status: pre-alpha.** All stages are there for websites and apps, from `/factory:start` to the support after a release. For apps, a real build at Expo and a real upload to a store haven't been tried yet, and Operate's live run on the sandbox product is still to come. There are no desktop products.
+> **Status: pre-alpha.** All stages are there for websites, apps and extensions, from `/factory:start` to the support after a release. For apps, a real build at Expo and a real upload to a store haven't been tried yet. For extensions, a whole run from the idea to a release on GitHub hasn't, [nor have some parts](#what-hasnt-been-tried). Operate's live run on the sandbox product is still to come. There are no desktop products.
 
 ## Install
 
@@ -28,7 +28,7 @@ Everything from Define to a feature runs in a cloud session (claude.ai/code) too
 
 1. **Once for your account:** turn on both plugins, `factory` and `agent-skills`, in your claude.ai account's plugin settings, then start a new session. A cloud session doesn't load plugins from a marketplace or from the repo's settings. If `/factory:doctor` isn't there, `factory` isn't on; otherwise it says whether `agent-skills` is missing.
 2. **To start a product there**, it needs a repo. Use one you have, or make a new one on GitHub, public, with "Add a README" ticked. Start a cloud session on it and run `/factory:start "<idea>"`: it [adds the factory to the repo](#converting-an-existing-repo).
-3. **For a website only, once per product**, in the cloud environment you use for it: set the variable `STAGING_URL` to the product's staging address, and add that address's host to the allowed domains, with package managers allowed. Verify and Build's agents open staging, and without this Verify stops and names the setting to change. An app has no staging: GitHub builds and runs it.
+3. **For a website only, once per product**, in the cloud environment you use for it: set the variable `STAGING_URL` to the product's staging address, and add that address's host to the allowed domains, with package managers allowed. Verify and Build's agents open staging, and without this Verify stops and names the setting to change. An app or an extension has no staging: GitHub builds and runs an app, and Verify builds an extension itself.
 
 A paused session can lose anything that isn't on GitHub, so everything the factory needs to carry on is there: start a new session on the repo and run `/factory:resume` (or `/factory:start --continue`, for a new product whose spec PR isn't open yet). Three things differ in the cloud: the setup checklists check nothing, and list each step with how to do it in a browser; Build warns that it couldn't read the `production` environment's settings; and merged branches may stay undeleted. One step of an iPhone app needs a computer's terminal: [making its signing keys](#the-accounts-an-app-needs).
 
@@ -38,7 +38,7 @@ A paused session can lose anything that isn't on GitHub, so everything the facto
 /factory:start "a short description of the idea"
 ```
 
-This is the only stage that asks you anything. It interviews you until it can state what you want and you say yes, settles whether it's a website or an app, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, or Expo and the stores, and Sentry). Then, without stopping, it writes the spec, the constraints, the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out. Each step is committed and pushed before the next, so an interrupted Define carries on with `/factory:start --continue`.
+This is the only stage that asks you anything. It interviews you until it can state what you want and you say yes, settles whether it's a website, an app or an extension, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, or Expo and the stores, and Sentry; an extension needs none of them). Then, without stopping, it writes the spec, the constraints, the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out. Each step is committed and pushed before the next, so an interrupted Define carries on with `/factory:start --continue`.
 
 It opens all of that as one **spec PR**: merging it is gate 1. The PR states the most agent calls Build may use for these issues (1.5 times the estimate, at least 40), and merging approves that number too. The session waits for you in the background, using no tokens: comment on the PR to change anything, and it applies the comment and waits again. Only comments from people with write access to the repo count. If you close the session, `/factory:resume` picks the wait up again.
 
@@ -51,6 +51,8 @@ Run the same command in a repo that isn't a product yet:
 ```
 
 It asks whether to convert the repo (or, on your computer, to make a new one), reads the code, and interviews you. Then it opens **one PR that adds the factory's files beside yours**. No file of yours is moved, deleted or replaced. Where both need the same file, such as `package.json`, it's merged, and the PR lists each change. The PR also says what it could affect: a GitHub Pages site, a host that builds from the repo, and workflows that run when you merge. Your existing code and tests aren't checked by the factory, and stay as they are.
+
+**An extension can't be added to a repo that has code.** It takes a repo with only a README, a licence, `.gitignore` and `.gitattributes`, which is how one starts in a cloud session. In any other, the command says so and changes nothing.
 
 If something is in the way, such as a folder called `apps/`, nothing changes: it names all of it at once, with what to do. You merge the PR, then run `/factory:start --continue` in a **new** session, since the guard protects only sessions that start with it. That checks that the merge kept every file of yours, makes `develop`, the labels and the ledger, and writes the spec without asking for the idea again.
 
@@ -78,13 +80,13 @@ An issue that runs out of attempts is labelled `factory:blocked` with a comment 
 
 ## Verifying
 
-When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit. For an app, a preview run on GitHub takes staging's place: it builds the app from that commit and runs its flows on an emulator and a simulator. For a website it then checks that Sentry is set up, and runs the product's `staging-sentry.yml`, which sends one test error through staging and looks for it in Sentry. Anything missing, or a test error that doesn't arrive, blocks before any agent runs; if Sentry can't be reached or refuses the token, that's a warning in the release dossier. Then the `factory:verify-workflow` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
+When Build finishes, `/factory:verify` starts in the same session. It waits for CI on `develop` and for staging to run that commit. For an app, a preview run on GitHub takes staging's place: it builds the app from that commit and runs its flows on an emulator and a simulator. For an extension, Verify builds that commit in a folder of its own, checks the package, and runs its flows in Chromium on sample pages; the release PR then says how to try that build on the live site yourself. For a website it then checks that Sentry is set up, and runs the product's `staging-sentry.yml`, which sends one test error through staging and looks for it in Sentry. Anything missing, or a test error that doesn't arrive, blocks before any agent runs; if Sentry can't be reached or refuses the token, that's a warning in the release dossier. Then the `factory:verify-workflow` workflow runs six checks against staging at once: the full end-to-end suite, a browser sweep of the key pages, observability (Sentry), migrations (only when some changed), a security and performance sweep of the whole release diff, and the docs.
 
 Anything blocking that a code change can fix becomes a `factory:found-in-verify` issue, Build fixes it, and Verify runs again, at most twice for each release. When everything passes, a release lead agent opens a PR into `develop` that bumps the version and `CHANGELOG.md` (from the `feat:` and `fix:` titles Build gives its PRs), Verify merges it once its checks pass, and then opens **one release PR** from `develop` to `main`. Its body, the release dossier, lists what ships, the evidence, the risks, migrations, any change to the factory's own enforcement files, how a bad release is rolled back, and what the build-out cost. Merging it is **gate 2**. Verify then watches `release.yml` (read-only) and records the release, or the rollback, in the ledger.
 
 ## Operating
 
-After the first release, Operate looks after the product without your computer on. Three things run in the product repo:
+After the first release, Operate looks after the product without your computer on. An extension reports no errors, so for one it goes by the `bug` issues that you open or label, and has no Sentry steps. Three things run in the product repo:
 
 - **`sentry-issues.yml`**, a GitHub Actions workflow every 15 minutes, turns each new unresolved production error in Sentry into a `sentry` issue (reopening a closed one when the error comes back). The issue has the error's type, place and a link, never its message: the repo is public.
 - **A daily cloud task** (07:00 UK time) and **an issue task**, started when an issue gets a `sentry` or `bug` label, follow `.factory/operate/TRIAGE.md`: a triager agent classifies new `sentry` and `bug` issues (`code-bug`, `config-or-env`, `external`, `noise`), and for at most two code bugs a run, a hotfixer agent writes a failing test and the smallest fix, bumps the patch version and opens a **draft PR into `main`**. Merging it is still your call, and `release.yml` ships it like any release. What it can't fix gets `factory:needs-human` and a comment saying why.
@@ -99,6 +101,7 @@ Define will run this for you once a product has a name. It can also be run by ha
 ```text
 node <plugin>/scripts/new-repo.mjs --name my-product --platforms web,api
 node <plugin>/scripts/new-repo.mjs --name my-app --platforms mobile --app-id com.example.app --stores ios,android
+node <plugin>/scripts/new-repo.mjs --name my-extension --platforms extension --sites "https://www.example.com/*"
 ```
 
 It creates a **public** GitHub repo (rulesets and environments need GitHub Pro on private repos) with the toolchain, CI, labels, issue forms, the guard hooks and a ledger, and pushes `main` and `develop`. Then run the protection script **yourself**, in your own terminal; the guard won't let Claude run it:
@@ -120,7 +123,7 @@ To redeploy an older release yourself: `gh workflow run release.yml -f ref=v1.2.
 
 ## How an app ships
 
-`--platforms mobile` adds an Expo app (`apps/mobile`: TypeScript, Expo Router, Sentry). A product is a website or an app, not both. There's no staging and no server:
+`--platforms mobile` adds an Expo app (`apps/mobile`: TypeScript, Expo Router, Sentry). A product is a website, an app or an extension, never two of them. There's no staging and no server:
 
 - **`mobile-preview.yml`** builds the app from `develop` on GitHub and runs its flows on an Android emulator and an iPhone simulator. Verify goes by that run.
 - **`release.yml`** runs when you merge the release PR into `main` (Gate 2). Expo builds the app for each store and sends it to **testers only**: TestFlight and Google Play's internal testing. Offering it to the public is yours to do, in each store. Then it tags `v<version>` and publishes a GitHub Release. Apple can still hold or refuse a build after that.
@@ -136,6 +139,33 @@ To redeploy an older release yourself: `gh workflow run release.yml -f ref=v1.2.
 | Android | a Google Play developer account, paid once. Google can take some days to verify you, and takes an app's very first release only by hand |
 
 `setup-check.mjs --product <owner>/my-app --platforms mobile --stores ios,android` lists each step. All but one can be done in a browser: **the iPhone signing keys are made once in a terminal, on any computer** (Windows and Linux too). None of the store steps holds up the spec or the build, but all must be done before you merge the release PR.
+
+## How an extension ships
+
+`--platforms extension` adds a browser extension for Chrome and Edge (`apps/extension`: TypeScript, Vite, Manifest V3). There's no server, no staging, no Sentry and no store.
+
+**What it can reach is yours to approve.** The interview settles which sites it works on and which permissions it has. They're in `.factory/product.json`, the build writes them into the extension, and the package check fails on anything else. Every site and permission is listed at the top of the spec PR, with the new ones marked, and again in the release PR and the release notes.
+
+- **Sites** are `https` addresses, such as `https://www.example.com/*`, or `https://*.example.com/*` for every host under that name. On those, the extension can read and change pages as whoever is signed in there. A path after the host limits only where its script runs: its background part can still read the whole host. "Every site" is refused.
+- **Permissions:** `storage` always, and `alarms` and `notifications` if it needs them. It can have no others.
+
+**It's tested on sample pages, not on the live site.** The flows run the built extension in Chromium. They answer each address with a page written by hand, and fail on any request that they don't expect. No check proves that code hides nothing, so reviewers look for that too. A site can change without telling anyone, and nothing notices when it does.
+
+**A release is a zip.** When you merge the release PR into `main` (Gate 2), `release.yml` builds the extension, zips it, tries what's in the zip, and publishes it on the repo's Releases page with its checksum and the tag `v<version>`. If a step fails, nothing is published and an issue names the step.
+
+| To | Do this |
+| --- | --- |
+| install it | download the zip from the Releases page and unpack it where it can stay. Open `chrome://extensions` (in Edge, `edge://extensions`), turn on Developer mode, choose "Load unpacked" and pick the folder |
+| update it | delete that folder, put the new version's in the same place, and choose Reload. What it saved stays |
+| go back | the same, with an earlier version's zip. Verify checks that the version before can read what the new one saved, but not versions before that |
+
+**No browser updates it by itself**: everyone who uses it does this for each version.
+
+**What isn't there:** the Chrome Web Store and Edge Add-ons, automatic updates, Firefox, Safari, error reporting through Sentry, a server beside it, and adding one to a repo that has code.
+
+### What hasn't been tried
+
+Before 0.13.0 was released, these were tested only with stand-ins, or not at all: a real release on GitHub from a real product, a whole Define for an extension, an extension in Edge, and Verify for one in a cloud session.
 
 ## How the gates are enforced
 
@@ -182,6 +212,10 @@ The plugin's scripts moved from `bin/` to `scripts/`, because claude.ai refuses 
 - **Guard hooks** haven't changed.
 - **An app** made with 0.12.0 keeps its own `release.yml`, which builds for every store again when a failed release is run again. To have the new one, copy the `Build it and send it to testers` step and the issue texts from `plugins/factory/templates/mobile/.github/workflows/release.yml`, in a PR that you merge.
 - **A repo that the factory was added to** with 0.12.0 checks files that you add beside your own code later. List them under `existing` in `.factory/product.json`, in `.prettierignore` and in `release.yml`'s `paths-ignore`.
+
+### Updating a product to 0.13.0
+
+- **A website or an app** needs nothing: update the plugin. The guard hooks haven't changed. Neither can become an extension: make that a product of its own.
 
 ## Repository layout
 
