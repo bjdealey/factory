@@ -13,6 +13,7 @@ import {
   readLedgerFile,
   removeFactoryDirs,
 } from './ledger-helpers.mjs';
+import { extensionSettings, newExtensionKey } from '../../plugins/factory/scripts/lib/product.mjs';
 
 after(removeFactoryDirs);
 
@@ -146,6 +147,20 @@ describe('ledger rebuild', () => {
     writeFileSync(file, JSON.stringify(settings));
     assert.equal(ledger(dir, ['rebuild', '--new'], ghEnv('fresh')).code, 0);
     assert.deepEqual(readLedgerFile(dir).platforms, ['mobile']);
+  });
+
+  test('reads an extension from its settings, and starts a ledger for one', () => {
+    const checkout = makeFactoryDir();
+    const dir = join(checkout, '.factory');
+    mkdirSync(dir, { recursive: true });
+    const extension = extensionSettings(['https://www.example.com/*'], [], newExtensionKey());
+    const settings = { name: 'helper', owner: 'acme', factoryRepo: 'acme/factory' };
+    writeFileSync(
+      join(dir, 'product.json'),
+      JSON.stringify({ ...settings, platforms: ['extension'], extension }),
+    );
+    assert.equal(ledger(dir, ['rebuild', '--new'], ghEnv('fresh')).code, 0);
+    assert.deepEqual(readLedgerFile(dir).platforms, ['extension']);
   });
 
   test("won't start a ledger for a repo with nothing factory on GitHub, unless --new", () => {

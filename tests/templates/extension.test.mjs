@@ -4,7 +4,6 @@
 // and pnpm, so it runs only with FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `extension` job.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -18,7 +17,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
-import { PRODUCT_FILE } from '../../plugins/factory/scripts/lib/product.mjs';
+import {
+  PRODUCT_FILE,
+  extensionSettings,
+  newExtensionKey,
+} from '../../plugins/factory/scripts/lib/product.mjs';
 import {
   TEMPLATES_DIR,
   planRender,
@@ -31,15 +34,13 @@ const VALUES = templateValues({ ...PRODUCT, description: 'Marks what matters on 
 const SOURCES = ['common', 'extension'].map((name) => join(TEMPLATES_DIR, name));
 const NOWHERE = join(tmpdir(), 'factory-nonexistent-dir');
 const SITES = ['https://www.example.com/*', 'https://*.example.org/shop/*'];
-const KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  .publicKey.export({ type: 'spki', format: 'der' })
-  .toString('base64');
+const KEY = newExtensionKey();
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
 /** @param {string} dir */
 function render(dir) {
   renderTemplates(SOURCES, dir, VALUES);
-  const extension = { key: KEY, sites: SITES, permissions: ['storage', 'alarms'] };
+  const extension = extensionSettings(SITES, ['alarms'], KEY);
   const settings = { ...PRODUCT, platforms: ['extension'], extension };
   mkdirSync(dirname(join(dir, PRODUCT_FILE)), { recursive: true });
   writeFileSync(join(dir, PRODUCT_FILE), `${JSON.stringify(settings)}\n`);

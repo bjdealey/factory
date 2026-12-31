@@ -2,10 +2,14 @@
 // @ts-check
 // Renders a product for plugin-ci, as new-repo.mjs would: the common template, one platform's and
 // Operate's. Usage: node scripts/render-product.mjs <web|mobile|extension> <folder>
-import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mobileSettings, PRODUCT_FILE } from '../plugins/factory/scripts/lib/product.mjs';
+import {
+  extensionSettings,
+  mobileSettings,
+  newExtensionKey,
+  PRODUCT_FILE,
+} from '../plugins/factory/scripts/lib/product.mjs';
 import {
   renderTemplates,
   templateValues,
@@ -27,17 +31,12 @@ renderTemplates(
   folder,
   values,
 );
-/** The public half only: nothing needs the other one. */
-const key = () =>
-  generateKeyPairSync('rsa', { modulusLength: 2048 })
-    .publicKey.export({ type: 'spki', format: 'der' })
-    .toString('base64');
 const settings = {
   ...product,
   platforms: [platform],
   ...(platform === 'mobile' && { mobile }),
   ...(platform === 'extension' && {
-    extension: { key: key(), sites: ['https://www.example.com/*'], permissions: ['storage'] },
+    extension: extensionSettings(['https://www.example.com/*'], [], newExtensionKey()),
   }),
 };
 mkdirSync(join(folder, '.factory'), { recursive: true });
