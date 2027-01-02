@@ -432,6 +432,17 @@ describe('what Build may not carry out', () => {
       assert.ok(found[0].startsWith(`"a" removes tests from ${file}, `), found[0]);
       assert.match(found[0], why);
     }
+    // budget.mjs would refuse these too, but only once the issues exist.
+    for (const [removals, why] of /** @type {[typeof REMOVAL[], RegExp][]} */ ([
+      [[REMOVAL, { ...REMOVAL, why: 'another reason' }], /removes "sorts by price" from .* twice/],
+      [[{ ...REMOVAL, test: ' ' }], /name is blank/],
+      [[{ ...REMOVAL, test: 'sorts\u202eecirp yb' }], /can't be seen/],
+      [[{ ...REMOVAL, why: ' ' }], /gives no reason/],
+    ])) {
+      const found = problems({ removesTests: removals }, root);
+      assert.equal(found.length, 1);
+      assert.match(found[0], why);
+    }
     const twice = { ...REMOVAL, file: 'apps/web/src/list.tsx' };
     const found = problems({ removesTests: [twice, { ...twice, test: 'sorts by name' }] }, root);
     assert.equal(found.length, 1);
@@ -699,6 +710,7 @@ describe('create-issues.mjs', () => {
     assert.equal(t.run(['--check']).status, 0);
     const made = t.run([]);
     assert.equal(made.status, 0, made.stderr);
+    assert.equal(JSON.parse(made.stdout).numbers, `a=${t.issues()[0]?.number}`);
     const body = t.issues()[0]?.body ?? '';
     assert.match(body, /\n## Screens\n- list\n {2}- in-use: spec\/design\/list\.html, /);
     assert.match(body, /\n## Tests it removes\n- apps\/web\/src\/old\.test\.ts, the whole file: /);

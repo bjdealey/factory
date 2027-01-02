@@ -4,7 +4,7 @@
 // share of a week's allowance, against the 30% cap per build-out. When the plan is over the cap
 // it proposes cuts, so the skill can put them to you while Define is still interactive.
 // Given the cycle and its issue numbers, it also writes the approval file: merging the spec PR
-// approves the most agent calls Build may use for those issues.
+// approves the most agent calls Build may use for those issues, and the tests that each may remove.
 //
 // The numbers are starting estimates. Task T52 calibrates them from the pilot's real runs
 // (the ledger records every run's agent calls).
@@ -30,11 +30,12 @@ export const ESTIMATES = {
   maxAgentCalls: 160,
 };
 
-const USAGE = `usage: node budget.mjs --plan <plan.json> [--cycle <slug> --issues <n,n,...>]
+const USAGE = `usage: node budget.mjs --plan <plan.json> [--cycle <slug> --issues <key=n,key=n,...>]
   --cycle, --issues  write spec/cycles/<slug>/approval.json in the current folder: the plan's
-                     issue numbers, and the most agent calls Build may use for them
+                     issue numbers, the most agent calls Build may use for them, and the tests
+                     that each removes. Numbers without keys do when the plan removes none
   Prints JSON: {issues, calls, share, cap, over, buildBudget, shareAtMost, cuts, markdown},
-  and approval, the file it wrote.
+  and approval, the file it wrote, with removes, the spec PR's list of the tests that go.
 exit codes: 0 estimated (read "over"), 1 the plan or the issue numbers are wrong, 2 bad usage`;
 
 /**
@@ -125,6 +126,86 @@ export function estimate(issues, e = ESTIMATES) {
   };
 }
 
+/**
+ * The number of each planned issue, from --issues. Throws unless each has exactly one.
+ * @param {{ key?: string, number: number }[]} given
+ * @param {PlannedIssue[]} planned
+ * @returns {Map<string, number> | null} null when only numbers were given, which don't say whose they are
+ */
+function numbersByKey(given, planned) {
+  if (given.every(({ key }) => key === undefined)) return null;
+  /** @type {Map<string, number>} */
+  const numbers = new Map();
+  for (const { key, number } of given) {
+    if (key === undefined)
+      throw new Error('--issues must give every number with its key, such as a=12, or none');
+    if (!planned.some((i) => i.key === key))
+      throw new Error(`--issues has "${key}", which isn't in the plan`);
+    if (numbers.has(key)) throw new Error(`--issues has "${key}" twice`);
+    numbers.set(key, number);
+  }
+  for (const { key } of planned)
+    if (!numbers.has(key)) throw new Error(`--issues has no number for "${key}"`);
+  return numbers;
+}
+
+/**
+ * The plan's removals with each issue's number.
+ * @param {PlannedIssue[]} issues
+ * @param {Map<string, number> | null} numbers
+ */
+const numberedRemovals = (issues, numbers) =>
+  issues
+    .filter((i) => i.removesTests?.length)
+    .map(({ key, removesTests = [] }) => {
+      const number = numbers?.get(key);
+      if (number === undefined)
+        throw new Error(
+          numbers
+            ? `there is no number for "${key}", which removes tests`
+            : `"${key}" removes tests, so --issues must say which number is whose: ${issues[0].key}=12,…`,
+        );
+      return { number, removesTests };
+    });
+
+/** In a table, a | ends the cell, also inside code. @param {string} text */
+const cell = (text) => text.replaceAll('|', '\\|');
+
+/** Text as it's written, whatever it holds: code is no Markdown, no HTML and no mention. @param {string} text */
+function code(text) {
+  const ticks = text.match(/`+/g) ?? [];
+  const fence = '`'.repeat(Math.max(0, ...ticks.map((t) => t.length)) + 1);
+  const space = ticks.length ? ' ' : '';
+  return cell(`${fence}${space}${text}${space}${fence}`);
+}
+
+/** Prose that stays prose: no markup, and no @name or #number that GitHub acts on. @param {string} text */
+const prose = (text) =>
+  cell(text.replace(/[\\`*_[\]<>~&]/g, '\\$&').replace(/[@#](?=\w)/g, '$&&#8203;'));
+
+/**
+ * The spec PR's list of the tests that merging lets Build remove, or '' when there are none.
+ * @param {PlannedIssue[]} issues
+ * @param {Map<string, number> | null} numbers  by key
+ */
+export function removalsPart(issues, numbers) {
+  const removals = numberedRemovals(issues, numbers);
+  if (!removals.length) return '';
+  return [
+    '## Tests this removes',
+    'Tests are the automatic checks that what already works keeps working. Merging this PR lets Build take away the ones below, in whole or in part, each only for the issue beside it. It may remove no others. If one should stay, say so in a comment before you merge.',
+    '',
+    '| Issue | Test | File | Why it goes |',
+    '|---|---|---|---|',
+    ...removals.flatMap(({ number, removesTests }) =>
+      removesTests.map(
+        ({ file, test, why }) =>
+          `| #${number} | ${test === null ? 'the whole file' : code(test)} | ${code(file)} | ${prose(why)} |`,
+      ),
+    ),
+  ].join('\n');
+}
+
 /** @param {string[]} argv */
 function main(argv) {
   let values;
@@ -166,20 +247,35 @@ function main(argv) {
     return 1;
   }
   const result = estimate(checked.ordered);
-  /** @type {{ approval?: string }} */
+  /** @type {{ approval?: string, removes?: string }} */
   const wrote = {};
   if (values.cycle !== undefined && values.issues !== undefined) {
-    const issues = values.issues
-      .split(',')
-      .map((n) => (/^\s*#?\d+\s*$/.test(n) ? Number(n.replace('#', '')) : NaN));
+    const given = values.issues.split(',').map((text) => {
+      const [, key, n] = /^\s*(?:([^\s=]+)=)?#?(\d+)\s*$/.exec(text) ?? [];
+      return { key, number: n === undefined ? NaN : Number(n) };
+    });
+    const issues = given.map(({ number }) => number);
     const { cycle } = values;
     try {
-      const approval = checkApproval({ cycle, issues, buildBudget: result.buildBudget }, cycle);
+      const approved = { cycle, issues, buildBudget: result.buildBudget };
+      checkApproval(approved, cycle);
+      const numbers = numbersByKey(given, checked.ordered);
       if (issues.length !== checked.ordered.length) {
         throw new Error(
           `the plan has ${checked.ordered.length} issues, but --issues has ${issues.length}`,
         );
       }
+      const removals = numberedRemovals(checked.ordered, numbers).map(
+        ({ number, removesTests }) => [
+          number,
+          removesTests.map(({ file, test }) => ({ file, test })),
+        ],
+      );
+      const approval = checkApproval(
+        { ...approved, ...(removals.length ? { removals: Object.fromEntries(removals) } : {}) },
+        cycle,
+      );
+      if (removals.length) wrote.removes = removalsPart(checked.ordered, numbers);
       wrote.approval = approvalPath(cycle);
       mkdirSync(dirname(wrote.approval), { recursive: true });
       writeFileSync(wrote.approval, `${JSON.stringify(approval, null, 2)}\n`);

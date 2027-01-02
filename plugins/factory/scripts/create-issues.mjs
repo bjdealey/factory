@@ -24,7 +24,8 @@ import { checkPlan, renderTaskIssue, taskCycle, taskKey, taskLabels } from './li
 const USAGE = `usage: node create-issues.mjs --plan <plan.json> [--cycle <slug>] [--repo <owner/name>] [--check]
   --cycle   the feature's slug (default v1, the product's first cycle)
   --check   only check the plan; create nothing
-  Prints JSON: {ok, issues: [{key, number, url, title, risk, dependsOn, created}], table}.
+  Prints JSON: {ok, issues: [{key, number, url, title, risk, dependsOn, created}], table, numbers}.
+  numbers is what budget.mjs takes as --issues.
 exit codes: 0 done, 1 plan rejected or creation stopped (run again to finish), 2 bad usage,
             4 GitHub unreachable`;
 
@@ -233,7 +234,8 @@ function main(argv) {
     tell(`Stopped after ${done.length} of ${checked.ordered.length} issues: ${err.message}`);
     return done.length === 0 ? 4 : 1;
   }
-  printJson({ ok: true, issues: done, table: issueTable(done), warnings });
+  const keyed = done.map(({ key, number }) => `${key}=${number}`).join(',');
+  printJson({ ok: true, issues: done, table: issueTable(done), numbers: keyed, warnings });
   tell(
     `${done.filter((d) => d.created).length} issues created, ${done.filter((d) => !d.created).length} reused.`,
   );

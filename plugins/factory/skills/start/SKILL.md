@@ -279,11 +279,11 @@ Then create the issues. It's safe to run again if it stops part-way:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>
 ```
 
-With every number it printed, write `spec/cycles/<slug>/approval.json`. Merging the spec PR approves
-exactly what this file holds: these issues, and the most agent calls Build may use for them.
+With the `numbers` it printed, as they are, write `spec/cycles/<slug>/approval.json`. Merging the spec PR approves
+exactly what this file holds: these issues, the most agent calls Build may use for them, and the tests that each may remove.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues <n,n,...>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug> --issues <numbers>
 ```
 
 In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit it with the
@@ -293,7 +293,7 @@ approval. Never write or change `approval.json` by hand.
 
 Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
 product or in a cloud session. Push, then write the body
-from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` from
+from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` and `removes` from
 the last budget run, and open it:
 
 ```bash
@@ -335,7 +335,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table, "Tests this removes" and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

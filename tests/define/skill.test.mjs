@@ -296,6 +296,17 @@ describe('the start skill', () => {
     assert.match(body, /share for the estimate and for that number/);
   });
 
+  it('shows in the PR which tests merging lets Build remove', () => {
+    const body = read('skills/start/references/pr-body.md').replace(/\s+/g, ' ');
+    assert.match(
+      body,
+      /## Issues .*<the `removes` that budget\.mjs printed [^>]*Leave it out when nothing is removed[^>]*> ## Known risks/,
+    );
+    assert.match(step(10), /--issues <numbers>/);
+    assert.match(step(11), /`markdown` and `removes` from the last budget run/);
+    assert.match(/^\| `comment` \|.*$/m.exec(skill)?.[0] ?? '', /"Tests this removes"/);
+  });
+
   it('has the references it links to', () => {
     const refs = readdirSync(
       new URL('../../plugins/factory/skills/start/references/', import.meta.url),

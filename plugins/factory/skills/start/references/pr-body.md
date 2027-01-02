@@ -41,6 +41,9 @@ release PR (Gate 2).
 ## Issues
 <the `table` that create-issues printed>
 
+<the `removes` that budget.mjs printed when it wrote the approval, unchanged and with its heading "Tests this removes": it's what the
+owner approves. Leave it out when nothing is removed: budget.mjs then prints no `removes`>
+
 ## Known risks
 <each doubt-review finding you didn't fix: what it is, and why it's acceptable for this release.
 "None." if every finding was fixed.

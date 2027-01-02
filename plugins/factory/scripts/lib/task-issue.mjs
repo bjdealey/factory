@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { PROTECTED, TEST_FILE } from './constraint-check.mjs';
-import { FIRST_CYCLE } from './cycle.mjs';
+import { FIRST_CYCLE, isTestName } from './cycle.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
 import { validate } from './schema.mjs';
 
@@ -260,6 +260,19 @@ function notAllowed(issue, root) {
   for (const file of new Set(issue.removesTests?.map((removal) => removal.file))) {
     const why = badRemoval(file, root);
     if (why) problems.push(`"${issue.key}" removes tests from ${file}, ${why}`);
+  }
+  const seen = new Set();
+  for (const { file, test, why } of issue.removesTests ?? []) {
+    const which = test === null ? 'the whole file' : JSON.stringify(test);
+    if (test !== null && !isTestName(test))
+      problems.push(
+        `"${issue.key}" removes a test from ${file} whose name is blank or has characters that can't be seen. Give null, for the whole file`,
+      );
+    if (!why.trim())
+      problems.push(`"${issue.key}" gives no reason to remove ${which} from ${file}`);
+    const id = JSON.stringify([file, test]);
+    if (seen.has(id)) problems.push(`"${issue.key}" removes ${which} from ${file} twice`);
+    seen.add(id);
   }
   return problems;
 }
