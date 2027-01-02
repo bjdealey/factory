@@ -1,0 +1,33 @@
+{
+  "screens": [
+    {
+      "id": "shortlist",
+      "title": "Shortlist",
+      "states": {
+        "first-use": "shortlist.first-use.html",
+        "in-use": "shortlist.html",
+        "nothing-found": null,
+        "failed": "shortlist.failed.html"
+      },
+      "why": { "nothing-found": "it has no search" },
+      "width": 360
+    },
+    {
+      "id": "panel",
+      "title": "The button on a listing",
+      "on": "site",
+      "states": {
+        "first-use": null,
+        "in-use": "panel.html",
+        "nothing-found": null,
+        "failed": null
+      },
+      "why": {
+        "first-use": "it looks the same as in use",
+        "nothing-found": "it has no search",
+        "failed": "the popup says so"
+      }
+    }
+  ],
+  "dark": true
+}

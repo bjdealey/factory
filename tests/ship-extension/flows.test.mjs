@@ -4,7 +4,15 @@
 // FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `extension` job, on Linux and Windows.
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -15,6 +23,8 @@ const RENDER = fileURLToPath(new URL('../../scripts/render-product.mjs', import.
 /** A stopped worker starts again for an event that it listens to. */
 const WAKES = `chrome.runtime.onMessage.addListener(() => {});`;
 const OTHER = 'https://other.example/x';
+const DESIGN = fileURLToPath(new URL('../fixtures/design/', import.meta.url));
+const CHECK_DESIGN = new URL('../../plugins/factory/scripts/check-design.mjs', import.meta.url);
 
 /**
  * One way each to break the extension: code added to a file before the build, or a change to the built manifest.
@@ -413,4 +423,56 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
       assert.equal(status, says ? 1 : 0, out);
       assert.match(out, says ?? /1 passed/);
     });
+
+  // Cycle 5, R1: the drawn screens' pictures, with the browser that's here already.
+  it('has pictures made of its drawn screens', async () => {
+    cpSync(DESIGN, at('spec/design'), { recursive: true });
+    const check = (/** @type {string[]} */ ...args) => {
+      const script = [fileURLToPath(CHECK_DESIGN), '--root', dir, ...args];
+      const r = spawnSync(process.execPath, script, { encoding: 'utf8', timeout: 100_000 });
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    };
+    check('--make');
+    check();
+    const picture = (/** @type {string} */ name) => readFileSync(at(`spec/design/${name}.png`));
+    // A PNG says its width and height after its first 16 bytes.
+    const size = (/** @type {string} */ name) => [16, 20].map((i) => picture(name).readUInt32BE(i));
+    assert.equal(size('shortlist')[0], 720);
+    // As high as what's in it, and not as a browser's window.
+    assert.ok(size('shortlist')[1] > 200 && size('shortlist')[1] < 800, String(size('shortlist')));
+    assert.deepEqual(size('panel'), [2560, 1600]);
+    assert.notDeepEqual(picture('shortlist'), picture('shortlist.dark'));
+
+    // What the check of the page would have refused.
+    const page = 'spec/design/asks.html';
+    const html = `<style>@import "a.css";</style><img src="${OTHER}"><script>new Image().src = '/ran'</script>`;
+    writeFileSync(at(page), html);
+    const { makePictures } = await import(CHECK_DESIGN.href);
+    const make = (/** @type {string} */ name) =>
+      makePictures(
+        dir,
+        [
+          {
+            ...{ page: `spec/design/${name}.html`, width: 300, height: 100, remove: [] },
+            pictures: [{ file: `spec/design/${name}.png`, dark: false }],
+          },
+        ],
+        'chromium',
+      );
+    const problems = await make('asks');
+    assert.deepEqual(
+      problems.map((/** @type {any} */ p) => /asked for (\S+)/.exec(p.problem)?.[1]).sort(),
+      ['http://design.invalid/a.css', OTHER],
+    );
+    assert.ok(!existsSync(at('spec/design/asks.png')));
+
+    // One that is too wide gets a picture of what the screen shows.
+    writeFileSync(
+      at('spec/design/wide.html'),
+      '<p style="margin:0;width:900px;height:250px">x</p>',
+    );
+    assert.deepEqual(await make('wide'), []);
+    assert.deepEqual(size('wide')[0], 600);
+    assert.ok(size('wide')[1] >= 500, String(size('wide')));
+  });
 });

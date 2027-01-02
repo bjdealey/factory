@@ -111,6 +111,63 @@ describe('browsers.mjs', () => {
       assert.equal(run(...args).status, 2, args.join(' '));
   });
 
+  it('uses the Playwright in .factory/ only when the product has none', () => {
+    const { product, installed, run } = machine({ playwright: false });
+    const put = (/** @type {string} */ folder, /** @type {string} */ build) => {
+      const at = join(product, folder, 'node_modules', '@playwright', 'test');
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, 'index.js'), PLAYWRIGHT.replace('shell-1259', build));
+    };
+    put('.factory/playwright', 'spare-1');
+    mkdirSync(join(installed, 'spare-1'));
+    writeFileSync(join(installed, 'spare-1', 'shell'), '');
+    const spare = run(product);
+    assert.deepEqual([spare.status, spare.stdout], [0, `${installed}\n`], spare.stderr);
+    put('.', 'own-1');
+    const own = run(product);
+    assert.equal(own.status, 1);
+    assert.match(own.stderr, /own-1/);
+  });
+
+  it('installs what is missing, and nothing when Chromium starts', () => {
+    const { product, installed, run } = machine({ playwright: false });
+    const root = join(product, '..');
+    const log = join(root, 'log');
+    const note = (/** @type {string} */ name) =>
+      `require('node:fs').appendFileSync(${JSON.stringify(log)}, '${name} ' + process.argv.slice(2).join(' ') + '\\n');`;
+    const cli = `${note('playwright')}
+const at = require('node:path').join(process.env.PLAYWRIGHT_BROWSERS_PATH, 'shell-1259');
+require('node:fs').mkdirSync(at);
+require('node:fs').writeFileSync(require('node:path').join(at, 'shell'), '');`;
+    const npm = join(root, 'npm.cjs');
+    writeFileSync(
+      npm,
+      `${note('npm')}
+const { mkdirSync, writeFileSync } = require('node:fs');
+mkdirSync('node_modules/@playwright/test', { recursive: true });
+writeFileSync('node_modules/@playwright/test/index.js', ${JSON.stringify(PLAYWRIGHT)});
+writeFileSync('node_modules/@playwright/test/cli.js', ${JSON.stringify(cli)});`,
+    );
+    process.env.FACTORY_NPM_BIN = npm;
+    try {
+      for (let time = 0; time < 2; time += 1) {
+        const out = run('--install', product);
+        assert.deepEqual([out.status, out.stdout], [0, `${installed}\n`], out.stderr);
+        assert.equal(
+          readFileSync(log, 'utf8'),
+          'npm install --no-audit --no-fund @playwright/test@1\nplaywright install chromium\n',
+        );
+      }
+      assert.ok(!existsSync(join(product, 'package.json')));
+      rmSync(join(installed, 'shell-1259'), { recursive: true });
+      assert.equal(run('--install', '--channel', 'chromium', product).status, 0);
+      assert.match(readFileSync(log, 'utf8'), /\nplaywright install --no-shell chromium\n$/);
+    } finally {
+      delete process.env.FACTORY_NPM_BIN;
+    }
+    assert.equal(run('--install', '--x').status, 2);
+  });
+
   it('exits 1 with the reason when nothing starts', () => {
     const { product, run } = machine();
     const none = run(product);

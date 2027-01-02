@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shortlist</title>
+    <style>
+      /* A page may say @import or url(https://example.com/a.png) in a comment. */
+      body {
+        margin: 16px;
+        color: #111928;
+        background: #ffffff;
+        font: 16px/24px sans-serif;
+      }
+      li {
+        background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>');
+        animation: in 1s infinite;
+      }
+      li::after {
+        content: 'url(https://example.com/b.png)';
+      }
+      @keyframes in {
+        from {
+          opacity: 0;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #ffffff;
+          background: #111928;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- <script src="https://example.com/a.js"></script> and <button>, in a comment -->
+    <h1>Shortlist</h1>
+    <ul>
+      <li>
+        <a href="https://example.com/1" data-control="open" data-does="opens the listing">Oak</a>
+        <button data-control="remove" data-does="takes it off the list">Remove</button>
+      </li>
+      <li>
+        <a href="https://example.com/2" data-control="open" data-does="opens the listing"
+          >Ash > 1</a
+        >
+        <button data-control="remove" data-does="takes it off the list">Remove</button>
+      </li>
+    </ul>
+    <label
+      ><input type="checkbox" data-control="sold" data-does="shows those that were sold" />
+      Sold</label
+    >
+    <svg viewBox="0 0 8 8" width="8">
+      <path id="dot" d="M0 0h8v8z" />
+      <use href="#dot" />
+    </svg>
+  </body>
+</html>

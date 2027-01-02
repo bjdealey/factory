@@ -7,12 +7,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { PROTECTED, TEST_FILE } from './constraint-check.mjs';
 import { FIRST_CYCLE, isTestName } from './cycle.mjs';
+import { SCREENS_FILE, readScreens } from './design.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
 import { validate } from './schema.mjs';
 
 /** Most files an issue should touch before it's split (SPEC-define, "Size"). */
 export const MAX_LIKELY_FILES = 5;
-const SCREENS_FILE = 'spec/design/screens.json';
 const MARKER =
   /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?\s*-->/;
 
@@ -134,42 +134,6 @@ const specPaths = (text) =>
     .split(/[\s`'"“”‘’(),;:<>[\]{}|&=*]+/)
     .map((word) => plainPath(word.replace(/[.!?]+$/, '')).replace(/^(?:\.\.\/)+/, ''))
     .filter((path) => path.startsWith('spec/'));
-
-/**
- * The screens of the product's design, each with the files of the states that have a page. Throws
- * with the reason when the design can't be read, and returns null when there is none.
- * @param {string} root
- * @returns {Map<string, { state: string, files: string[] }[]> | null}
- */
-function readScreens(root) {
-  let text;
-  try {
-    text = readFileSync(join(root, SCREENS_FILE), 'utf8');
-  } catch (err) {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') return null;
-    throw err;
-  }
-  const design = JSON.parse(text);
-  if (!Array.isArray(design?.screens)) throw new Error('it has no list called "screens"');
-  /** @type {Map<string, { state: string, files: string[] }[]>} */
-  const screens = new Map();
-  for (const [i, screen] of design.screens.entries()) {
-    if (typeof screen?.id !== 'string' || !screen.states || typeof screen.states !== 'object')
-      throw new Error(`screen ${i + 1} needs an "id" and its "states"`);
-    const states = [];
-    for (const [state, page] of Object.entries(screen.states)) {
-      if (page === null) continue;
-      if (typeof page !== 'string' || !/^[^\s/\\]+\.html$/.test(page))
-        throw new Error(`${screen.id}'s state "${state}" must be an .html file beside it, or null`);
-      const name = `spec/design/${page.slice(0, -'.html'.length)}`;
-      const files = [`${name}.html`, `${name}.png`];
-      if (design.dark === true) files.push(`${name}.dark.png`);
-      states.push({ state, files });
-    }
-    screens.set(screen.id, states);
-  }
-  return screens;
-}
 
 /**
  * The screens that issues name and the design doesn't have.
