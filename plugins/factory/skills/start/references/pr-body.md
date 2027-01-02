@@ -3,7 +3,7 @@
 - **Branch** `<branch>`, base `main`, label `factory:spec`, title `Spec: <product title> V1`, or
   `Spec: <feature>` for a feature.
 - **Files:** `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`,
-  `docs/adr/*.md`, a feature's `spec/features/<slug>.md`, `tasks/plan.md` and `spec/cycles/<slug>/` (`doubt.json`, `plan.json`,
+  `spec/design/`, `docs/adr/*.md`, a feature's `spec/features/<slug>.md`, `tasks/plan.md` and `spec/cycles/<slug>/` (`doubt.json`, `plan.json`,
   `approval.json`). For a mobile product also `.factory/product.json`, with Expo's and Apple's IDs, and for an extension with a feature's new sites
   and permissions. Nothing else: the release workflow ignores these paths,
   so merging it deploys nothing.
@@ -25,6 +25,28 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/extension-access.mjs"
 
 A web or mobile product's body has no such part.
 
+## The screens
+
+For a product with a `spec/design/`, run this in the product repo, on `<branch>`, once everything is committed **and pushed**:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/design-pictures.mjs"
+```
+
+It prints the part "How it looks", with the picture of each screen that this PR draws or changes. Put it in unchanged, and never write an address yourself: these have the
+commit in them, so they still work when the branch is gone. On exit 1 put right what it says and run it again. On exit 4 run it once more, and if it fails again leave the PR a
+draft and say why. Without a browser there are no pictures: then the part is its heading and "The pictures aren't made yet.", and the PR is a draft.
+
+**When a comment changes a screen:**
+
+1. Make the PR a draft, so that it can't be merged with screens that nobody said yes to: `gh.mjs pr ready <number> --undo`. If GitHub refuses that, ask the user not to merge it yet.
+2. Apply **everything** that the comments ask for, and not only the look: the pages, with the formatting, pictures and new critic of [design.md](design.md), and also the spec, the plan, the issues,
+   `approval.json` and the PR body, with its new "How it looks". Commit and push it all. The reply below counts the comments as dealt with, so what isn't done by then is lost if the session ends.
+3. Only then ask, in the conversation and in the one reply on the PR: what changed, the pictures that `design-pictures.mjs` prints, and the question. It ends with the JSON's `reply` text.
+4. **Start the wait again** with `--since`, as in step 12, and end your turn. It waits on a draft too, and a yes on the PR wakes nobody without it. A yes in a comment that it reports
+   counts like one in the conversation, if it came after the last change to the pages.
+5. On the yes, record it as design.md says and push. Once `check-design.mjs` exits 0, mark the PR ready: `gh.mjs pr ready <number>`. Answer a yes that came on the PR there, and start the wait again.
+
 ## Body
 
 Fill in every `<…>`. Keep the section order and headings: `/factory:resume` and the evals read
@@ -37,6 +59,8 @@ release PR (Gate 2).
 
 ## Intent
 <five lines from spec/INTENT.md, or for a feature from spec/features/<slug>.md: outcome, user, success, constraint, out of scope>
+
+<what design-pictures.mjs printed, unchanged and with its heading "How it looks". Leave it out when it printed nothing>
 
 ## Decided for you
 You weren't asked about these. To change one, comment on this PR.

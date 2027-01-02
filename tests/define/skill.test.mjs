@@ -513,6 +513,180 @@ describe('drawing the key screens', () => {
     );
   });
 
+  it('draws between the constraints and the interfaces, and goes on only with a yes', () => {
+    const skill = read('skills/start/SKILL.md').replace(/\s+/g, ' ');
+    inOrder(skill, ['## 5. Constraints', '## 5b. Screens', '## 6. Interfaces']);
+    const step = skill.slice(skill.indexOf('## 5b. '), skill.indexOf('## 6. '));
+    assert.match(
+      step,
+      /real text and sample data, in each state that applies, and says what the user does next/,
+    );
+    assert.match(step, /screen on a site is drawn on a page made up for it, never a copy/);
+    assert.match(step, /\*\*go on to step 6 only with their explicit yes\*\*/);
+    assert.match(step, /whenever a page changes later, in any step, show them and ask again/);
+    // Nowhere else, or it would be drawn twice.
+    assert.equal(skill.split('(references/design.md)').length, 2);
+    assert.match(skill, /\(step 1\) and the drawn screens \(step 5b\) are the exceptions/);
+    assert.match(
+      section(4),
+      /\*\*An extension's screen on a site\*\* has `"on": "site"`.*`data-site`/,
+    );
+  });
+
+  it('formats the pages before it makes their pictures', () => {
+    inOrder(section(4), ['prettier --write spec/design', 'check-design.mjs" --make']);
+    assert.match(section(5), /Then format the pages, and make the pictures again/);
+  });
+
+  it('shows the owner each picture, asks one question, and records the yes', () => {
+    const text = design.slice(design.indexOf(' ## 6. '));
+    inOrder(text, [
+      'Commit and push the pages and their pictures first',
+      '`SendUserFile`',
+      "each picture's full path",
+      'what each screen shows, and what its user does next',
+      'what the second critic still found',
+      'one question, and no other',
+      '**Only an explicit yes counts.**',
+      'have a new critic look first. Then show them and ask again',
+      'commit --allow-empty -m "spec: screens approved"',
+      '**A yes is for these screens.** If a page or `screens.json` changes after it',
+      '**Without a browser,**',
+      'Show the pages themselves',
+      'the spec PR stays a draft',
+    ]);
+    // Another session looks for the same words, and for a page that changed since.
+    const sequence = read('skills/start/references/sequence.md');
+    inOrder(sequence, [
+      '| 5 Constraints',
+      '| 5b Screens',
+      '| 6 Interfaces',
+      '--grep="^spec: screens approved$" origin/main..HEAD',
+      'git diff --name-only <commit> -- "spec/design/*.html" spec/design/screens.json',
+    ]);
+  });
+
+  it('keeps the spec PR a draft until the design is whole, and has its pictures in it', () => {
+    const skill = read('skills/start/SKILL.md').replace(/\s+/g, ' ');
+    const step = skill.slice(skill.indexOf('## 11. '), skill.indexOf('## 12. '));
+    inOrder(step, [
+      '**The PR is never marked ready before this exits 0:**',
+      'check-design.mjs" --make',
+      "**Exit 3:** there's no browser here, so **the PR stays a draft**",
+      '`--draft`',
+      'Record no gate',
+      'pr create',
+    ]);
+    const sequence = read('skills/start/references/sequence.md');
+    assert.match(sequence, /--json number,isDraft` finds one that isn't a draft/);
+    const body = read('skills/start/references/pr-body.md').replace(/\s+/g, ' ');
+    inOrder(body, [
+      'design-pictures.mjs"',
+      'never write an address yourself',
+      '**When a comment changes a screen:**',
+      'pr ready <number> --undo',
+      'Apply **everything** that the comments ask for',
+      'the plan, the issues',
+      'Commit and push it all',
+      'Only then ask',
+      "ends with the JSON's `reply` text",
+      '**Start the wait again** with `--since`',
+      'On the yes, record it',
+      'mark the PR ready',
+      '## Intent',
+      '<what design-pictures.mjs printed, unchanged',
+      '## Decided for you',
+    ]);
+    assert.match(skill, /\| `comment` \|[^|]*"When a comment changes a screen" in \[pr-body/);
+    assert.match(
+      read('skills/start/references/feature.md').replace(/\s+/g, ' '),
+      /## Step 11: ready for review Check the design first, .* on exit 3 the PR stays a draft/,
+    );
+  });
+
+  it('finds a yes on the PR, by the same rule as the wait, before it asks again', () => {
+    const sequence = read('skills/start/references/sequence.md').replace(/\s+/g, ' ');
+    inOrder(sequence, [
+      '**With a spec PR open,** a draft too',
+      'wait-pr.mjs" <number> --unanswered --timeout 0',
+      'before you ask anything or mark the PR ready',
+      '| 5b Screens',
+      'First see whether the yes is among the comments on the PR',
+      'only if its `at` is later than the last change to the pages',
+      'TZ=UTC git log -1',
+      'which you ask for again',
+    ]);
+    const text = design.slice(design.indexOf(' ## 6. '));
+    inOrder(text, ['press "Download raw file"', '**With a spec PR open,**', 'Start the wait']);
+  });
+
+  it("puts a cut screen back as main has it, and has the plan's warnings dealt with", () => {
+    const skill = read('skills/start/SKILL.md').replace(/\s+/g, ' ');
+    inOrder(skill, [
+      'It can print `warnings` too',
+      'must go because the spec says so',
+      '**`origin/main` has it:** put back main',
+      'git checkout origin/main -- <files>',
+      "**It's new in this cycle:** take out",
+      'Act on its `warnings`',
+    ]);
+    const comment = /\| `comment` \|.*?\| `timeout`/.exec(skill)?.[0] ?? '';
+    assert.match(comment, /change the plan, never the issue by hand/);
+    assert.doesNotMatch(comment, /issue edit/);
+  });
+
+  it('draws for a feature only what it adds or changes, and its file says when that is none', () => {
+    const feature = read('skills/start/references/feature.md').replace(/\s+/g, ' ');
+    assert.match(
+      feature,
+      /\| `spec\/design\/` \| <the screens that it adds or changes, or "none"> \|/,
+    );
+    assert.match(feature, /When it changes none, draw none and ask nothing: the table says "none"/);
+    assert.match(feature, /\| 5b Screens \| as there, or the table says "none"/);
+  });
+
+  it('has the planner name the screens, and the doubter read the pages', () => {
+    const planner = read('agents/planner.md').replace(/\s+/g, ' ');
+    assert.match(
+      planner,
+      /Every screen that this cycle draws or changes is in the `screens` of the issue/,
+    );
+    assert.match(
+      planner,
+      /Each of its states and controls is made by an issue that has the screen/,
+    );
+    const never = /Never plan changes to `spec\/`.*?review blocks them/.exec(planner)?.[0] ?? '';
+    for (const path of ['CONSTRAINTS.md', '.claude/', '.factory/hooks/', '.factory/product.json']) {
+      assert.ok(never.includes(path), path);
+      assert.ok(
+        PROTECTED.some(({ pattern }) => pattern.test(path.replace(/\/$/, '/a'))),
+        path,
+      );
+    }
+    assert.match(
+      read('skills/start/references/issue-format.md').replace(/\s+/g, ' '),
+      /\*\*screens:\*\* .* every state and control of it is made by one that has it/,
+    );
+    const doubter = read('agents/doubter.md').replace(/\s+/g, ' ');
+    assert.match(
+      doubter,
+      /read its `screens\.json` and every page that it lists, and not only the pictures/,
+    );
+    assert.match(
+      doubter,
+      /the spec promises and no screen shows .* on a screen, .* that the spec doesn't have/,
+    );
+    const skill = read('skills/start/SKILL.md').replace(/\s+/g, ' ');
+    for (const [from, to] of [
+      ['## 8. ', '## 9. '],
+      ['## 9. ', '## 10. '],
+    ])
+      assert.match(
+        skill.slice(skill.indexOf(from), skill.indexOf(to)),
+        /the drawn screens in `spec\/design\/`/,
+      );
+  });
+
   it('has a critic that only reads, and returns what blocks and what was lost', () => {
     const { name, tools } = frontmatter(critic);
     assert.equal(name, 'design-critic');

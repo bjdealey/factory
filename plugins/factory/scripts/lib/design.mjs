@@ -59,7 +59,7 @@ const why = (/** @type {unknown} */ err) => (err instanceof Error ? err.message 
  * @param {string} root
  * @returns {{ screens: any[], dark: unknown } | null}
  */
-function readDesign(root) {
+export function readDesign(root) {
   let text;
   try {
     text = readFileSync(join(root, SCREENS_FILE), 'utf8');
@@ -67,6 +67,11 @@ function readDesign(root) {
     if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') return null;
     throw err;
   }
+  return parseDesign(text);
+}
+
+/** The text of a screens.json. Throws with the reason when it can't be used. @param {string} text */
+export function parseDesign(text) {
   const design = JSON.parse(text);
   if (!Array.isArray(design?.screens)) throw new Error('it has no list called "screens"');
   for (const [i, screen] of design.screens.entries()) {

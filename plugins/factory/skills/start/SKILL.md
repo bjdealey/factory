@@ -1,6 +1,6 @@
 ---
 name: start
-description: Starts a new factory product from an idea, converts an existing repo into one, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
+description: Starts a new factory product from an idea, converts an existing repo into one, or in a released product's repo adds a feature to it, and runs Define - interview, product repo, spec, constraints, screens, interfaces, ADRs, doubt review, plan, issues, budget - then opens the spec PR (gate 1) and waits for it. Use when the user runs /factory:start with an idea or a feature, or /factory:start --continue to pick Define up again, or /factory:start --wait to wait for gate 1.
 allowed-tools: Read, Write, Edit, Glob, Grep, Skill, Agent, Bash(node:*), Bash(git:*), Bash(pnpm:*), mcp__claude-code-remote__subscribe_pr_activity
 ---
 
@@ -59,10 +59,10 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
   step because it seems unnecessary; step 8 (the doubt review) is never skipped.
 - **The agent-skills approval stops are folded into gate 1.** Where a skill says to stop and wait
   for approval of a spec, plan or task list, carry on instead: the user approves everything at
-  once by merging the spec PR. The interview (step 1) is the exception: it needs the user's
+  once by merging the spec PR. The interview (step 1) and the drawn screens (step 5b) are the exceptions: each needs the user's
   explicit yes.
 - **Who may stop for the user's input:** the interview (step 1), a question of the same kind while
-  writing the spec (step 4), the product setup checklist (step 3), and budget cuts (step 10).
+  writing the spec (step 4), the product setup checklist (step 3), the drawn screens (step 5b), and budget cuts (step 10).
   Nothing else asks; decide, and add it to "Decided for you" (step 1).
 - **The guard must be on.** The product's guard and quality-gate hooks load only in a session
   started inside the product repo. From step 3 on (and for `--continue` and `--wait`), check
@@ -223,12 +223,20 @@ expected, the site is slow or refuses, the user is signed out there, and nothing
 that without telling anyone. Anything left for later goes under "Out of
 scope".
 
-Then, if it has screens, draw the key ones as [design.md](references/design.md) says: from one real screen, measured and rebuilt, and judged by a critic.
+If the product has no screens, say so in the spec: step 5b then has nothing to draw.
 
 ## 5. Constraints → `CONSTRAINTS.md`
 
 Invoke `agent-skills:constraint-driven-development` and extend the template's `CONSTRAINTS.md`
 for this product. Ask nothing here, though the skill does: use its defaults wherever the user gave no number.
+
+## 5b. Screens → `spec/design/`
+
+Draw the key screens as [design.md](references/design.md) says: from one real screen, measured and rebuilt, and judged by a critic. Each has real text and
+sample data, in each state that applies, and says what the user does next. An extension's screen on a site is drawn on a page made up for it, never a copy of the site's.
+
+Then show the user the pictures, and **go on to step 6 only with their explicit yes**. That yes is for these screens: whenever a page changes later, in any step,
+show them and ask again, as "Show them, and get a yes" in design.md says.
 
 ## 6. Interfaces → `spec/interfaces.md`
 
@@ -254,9 +262,9 @@ Use the Agent tool with `subagent_type: "factory:doubter"`. Its prompt names onl
 the product folder: never your own summary or opinion of them.
 
 > Review the product spec in `<product dir>`: `spec/INTENT.md`, `spec/SPEC.md`,
-> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`.
+> `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/` and the drawn screens in `spec/design/`.
 
-For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
+Leave out `spec/design/` here and in step 9 when there is none. For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
 "Known risks" with the reason. Every `blocking` finding is fixed. Save the findings and what
 you did with each to `spec/cycles/<slug>/doubt.json` (`[{id, severity, problem, resolution}]`),
 and commit it with the fixes. No findings is `[]`: the file says that the review was done.
@@ -266,7 +274,7 @@ and commit it with the fixes. No findings is `[]`: the file says that the review
 Use the Agent tool with `subagent_type: "factory:planner"`:
 
 > Plan the product in `<product dir>` from `spec/INTENT.md`, `spec/SPEC.md`,
-> `spec/interfaces.md`, `CONSTRAINTS.md` and `docs/adr/`. Write the plan JSON to
+> `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/` and the drawn screens in `spec/design/`. Write the plan JSON to
 > `spec/cycles/<slug>/plan.json`. `<plugin>` is `${CLAUDE_PLUGIN_ROOT}`.
 
 Then check its plan yourself; on exit 1, send the `problems` back to the planner (or fix the plan
@@ -276,6 +284,9 @@ JSON) until it passes:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --check
 ```
 
+It can print `warnings` too. A screen that main has and the design no longer has must go because the spec says so, with an issue that takes it out of the product. Otherwise put
+back main's version, as for a cut in step 10, and check again.
+
 ## 10. Budget, issues and approval
 
 ```bash
@@ -284,13 +295,22 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.j
 
 If `over` is true, put the proposed `cuts` to the user now: leave them out (move them to the
 spec's "Out of scope", drop them from the plan, run this again), or keep the plan as it is. This
-runs before any issue exists, so a cut never leaves an orphan issue.
+runs before any issue exists, so a cut never leaves an orphan issue. When a cut takes a screen's work with it, undo what this cycle did to that screen in `spec/design/`:
+
+- **`origin/main` has it:** put back main's version, and never delete it, since the product still has that screen: its pages and pictures with `git checkout origin/main -- <files>`, and
+  its entry in `screens.json` and its lines in `digests.json` as they are there.
+- **It's new in this cycle:** take out its pages, its pictures, its entry and its lines.
+
+The user chose that, so don't ask again: commit it as `spec: screens approved`, and check the plan again as in step 9.
 
 Then create the issues. It's safe to run again if it stops part-way:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/create-issues.mjs" --plan spec/cycles/<slug>/plan.json --cycle <slug>
 ```
+
+Act on its `warnings`. When it changed an issue that was there already, they name the lines that are gone from it. If a person added one, such as a wish or a limit, put it in the plan and run
+this again: GitHub keeps the old text only in the issue's history.
 
 With the `numbers` it printed, as they are, write `spec/cycles/<slug>/approval.json`. Merging the spec PR approves
 exactly what this file holds: these issues, the most agent calls Build may use for them, and the tests that each may remove.
@@ -305,9 +325,24 @@ approval. Never write or change `approval.json` by hand.
 ## 11. Open the spec PR
 
 Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
-product or in a cloud session. Push, then write the body
+product or in a cloud session.
+
+If there is a `spec/design/`, check it. **The PR is never marked ready before this exits 0:**
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/check-design.mjs" --make
+```
+
+- **Exit 0:** go on. If it made pictures just now (`git status` shows them), a critic looks at them first, as design.md says. Then commit them.
+- **Exit 1:** put right what it lists, as in step 5b.
+- **Exit 3:** there's no browser here, so **the PR stays a draft**. Push, write its body with "The pictures aren't made yet." under "How it looks", and open it with
+  `--draft` added to the command below, or leave it a draft if it's open. Record no gate, and don't wait for the merge. Tell the user that it can't be merged yet, and that
+  `/factory:start --continue` in a session with a browser, such as on their computer, makes the pictures and marks it ready. Stop.
+
+Push, then write the body
 from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` and `removes` from
-the last budget run, and open it:
+the last budget run, and open it. If a draft is open already, give it this body and mark it ready instead, with the two commands under "Step 11" in
+[feature.md](references/feature.md):
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
@@ -348,7 +383,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions of step 1's kind are allowed. If one changes something under "Decided for you", change its line too, in the file and in the PR body. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table, "Tests this removes" and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions of step 1's kind are allowed. If one changes something under "Decided for you", change its line too, in the file and in the PR body. If one changes how something looks, or a page in `spec/design/` has to change for it, do all of this row in the order of "When a comment changes a screen" in [pr-body.md](references/pr-body.md): the PR is a draft first, and the question comes last. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues brings existing issues in line with the plan: change the plan, never the issue by hand, and act on its `warnings` as in step 10; close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table, "Tests this removes" and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

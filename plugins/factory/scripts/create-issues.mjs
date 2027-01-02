@@ -2,30 +2,33 @@
 // @ts-check
 // Define step 9 (SPEC-define): turns the planner's plan JSON into GitHub issues. It checks the
 // plan first (schema, known dependencies, no cycles, at most 5 likely files per issue, nothing
-// that Build may not do) and creates nothing if any check fails. Run it in the product's folder:
+// that Build may not do, every screen that this cycle draws or changes in an issue) and creates nothing if any check fails. Run it in the product's folder:
 // the screens and the tests that a plan names are looked up there. Issues are created in
 // dependency order, so each body can name its dependencies by number, and labelled
 // factory:task + factory:planned + risk + area.
 //
 // Safe to run again after a failure: an open factory:planned issue whose marker carries the
-// same key and cycle is reused, not duplicated. Each issue is recorded in the ledger as `planned`.
+// same key and cycle is reused, not duplicated. If the plan changed since, its text and its risk and area labels are
+// brought in line, unless Build may have begun it. Each issue is recorded in the ledger as `planned`.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { FIRST_CYCLE, isSlug } from './lib/cycle.mjs';
+import { checkScreens } from './lib/design-changes.mjs';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { redactRailwayUrls } from './lib/public-text.mjs';
 import { checkPlan, renderTaskIssue, taskCycle, taskKey, taskLabels } from './lib/task-issue.mjs';
 
 /** @typedef {import('./lib/task-issue.mjs').PlannedIssue} PlannedIssue */
 
 const USAGE = `usage: node create-issues.mjs --plan <plan.json> [--cycle <slug>] [--repo <owner/name>] [--check]
   --cycle   the feature's slug (default v1, the product's first cycle)
-  --check   only check the plan; create nothing
-  Prints JSON: {ok, issues: [{key, number, url, title, risk, dependsOn, created}], table, numbers}.
-  numbers is what budget.mjs takes as --issues.
+  --check   only check the plan; create nothing. Prints {ok, order}, and warnings if there are any
+  Prints JSON: {ok, issues: [{key, number, url, title, risk, dependsOn, created, updated}], table, numbers, warnings}.
+  numbers is what budget.mjs takes as --issues. warnings says what to look at, such as text of an issue that was replaced.
 exit codes: 0 done, 1 plan rejected or creation stopped (run again to finish), 2 bad usage,
             4 GitHub unreachable`;
 
@@ -38,7 +41,9 @@ exit codes: 0 done, 1 plan rejected or creation stopped (run again to finish), 2
  * @property {string} risk
  * @property {number[]} dependsOn
  * @property {boolean} created  false when an existing issue was reused
+ * @property {boolean} updated  true when a reused issue was changed to what the plan says now
  */
+/** @typedef {{ title: string, body: string, labels: { name: string }[] }} IssueText */
 
 /** @param {unknown} value */
 const printJson = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
@@ -49,10 +54,10 @@ const tell = (text) => process.stderr.write(`${text}\n`);
  * The open factory:planned issues already carrying this cycle's task marker, by key.
  * @param {string | undefined} repo
  * @param {string} cycle
- * @returns {Map<string, { number: number, url: string }>}
+ * @returns {Map<string, IssueText & { number: number, url: string }>}
  */
 function existingIssues(repo, cycle) {
-  /** @type {{ number: number, url: string, body: string }[]} */
+  /** @type {(IssueText & { number: number, url: string })[]} */
   const issues = ghJson([
     'issue',
     'list',
@@ -64,14 +69,13 @@ function existingIssues(repo, cycle) {
     '--limit',
     '500',
     '--json',
-    'number,url,body',
+    'number,url,title,body,labels',
   ]);
-  /** @type {Map<string, { number: number, url: string }>} */
+  /** @type {Map<string, IssueText & { number: number, url: string }>} */
   const byKey = new Map();
   for (const issue of issues) {
     const key = taskKey(issue.body ?? '');
-    if (key && taskCycle(issue.body) === cycle && !byKey.has(key))
-      byKey.set(key, { number: issue.number, url: issue.url });
+    if (key && taskCycle(issue.body) === cycle && !byKey.has(key)) byKey.set(key, issue);
   }
   return byKey;
 }
@@ -102,6 +106,72 @@ function createIssue(issue, body, repo) {
     throw new GitHubUnavailableError(`\`gh issue create\` didn't print an issue URL: ${url}`);
   }
   return { number, url };
+}
+
+const linesOf = (/** @type {string} */ text) => text.replaceAll('\r\n', '\n').trimEnd().split('\n');
+
+/**
+ * What has to change for an issue to say what the plan says, or null. Other labels are left alone.
+ * @param {PlannedIssue} issue @param {string} body the plan's @param {IssueText} now
+ */
+function difference(issue, body, now) {
+  // As it goes out: gh.mjs swaps these addresses in whatever it sends.
+  const wanted = linesOf(redactRailwayUrls(body));
+  const had = linesOf(now.body ?? '');
+  const labels = taskLabels(issue);
+  const names = now.labels.map(({ name }) => name);
+  const add = labels.filter((name) => !names.includes(name));
+  const remove = names.filter((name) => /^(?:risk|area):/.test(name) && !labels.includes(name));
+  const same = wanted.join('\n') === had.join('\n') && now.title === redactRailwayUrls(issue.title);
+  if (same && !add.length && !remove.length) return null;
+  return { add, remove, replaced: had.filter((line) => line.trim() && !wanted.includes(line)) };
+}
+
+/**
+ * Brings an issue that an earlier run made in line with the plan. Warnings come before the change, so that text which
+ * a person added is named even if the change then fails halfway.
+ * @param {PlannedIssue} issue @param {string} body
+ * @param {IssueText & { number: number }} found @param {string | undefined} repo
+ * @param {string[]} warnings
+ * @returns {boolean} whether it was changed
+ */
+function updateIssue(issue, body, found, repo, warnings) {
+  if (!difference(issue, body, found)) return false;
+  const number = String(found.number);
+  const where = repo ? ['--repo', repo] : [];
+  // Read again: the spec PR can have merged since the list was read, and Build takes it from there.
+  /** @type {IssueText & { state: string }} */
+  const now = ghJson(['issue', 'view', number, ...where, '--json', 'state,title,body,labels']);
+  const change = difference(issue, body, now);
+  if (!change) return false;
+  const has = (/** @type {string} */ name) => now.labels.some((label) => label.name === name);
+  const begun = ['factory:ready', 'factory:in-progress', 'factory:blocked'].some(has);
+  if (now.state.toUpperCase() !== 'OPEN' || begun || !has('factory:planned')) {
+    warnings.push(
+      `#${number} isn't what the plan says now, and wasn't changed: it's closed, or Build may have begun it`,
+    );
+    return false;
+  }
+  if (change.replaced.length)
+    warnings.push(
+      `#${number} was changed to what the plan says now. These lines of it are gone: ${change.replaced.map((line) => JSON.stringify(line.trim())).join(', ')}. If a person added one, put it in the plan and run this again`,
+    );
+  ghRun(
+    [
+      'issue',
+      'edit',
+      number,
+      ...where,
+      '--title',
+      issue.title,
+      '--body-file',
+      '-',
+      ...change.add.flatMap((label) => ['--add-label', label]),
+      ...change.remove.flatMap((label) => ['--remove-label', label]),
+    ],
+    { input: body },
+  );
+  return true;
 }
 
 /**
@@ -185,30 +255,34 @@ function main(argv) {
     return 1;
   }
   const checked = checkPlan(plan);
-  if (!checked.ok) {
-    printJson({ ok: false, problems: checked.problems });
+  const { problems, warnings } = checked.ok
+    ? checkScreens(checked.ordered, process.cwd())
+    : { problems: checked.problems, warnings: [] };
+  if (!checked.ok || problems.length) {
+    printJson({ ok: false, problems });
     tell(
-      `The plan was rejected; nothing was created:\n${checked.problems.map((p) => `- ${p}`).join('\n')}`,
+      `The plan was rejected; nothing was created:\n${problems.map((p) => `- ${p}`).join('\n')}`,
     );
     return 1;
   }
   if (values.check) {
-    printJson({ ok: true, order: checked.ordered.map((i) => i.key) });
+    const order = checked.ordered.map((i) => i.key);
+    printJson({ ok: true, order, ...(warnings.length ? { warnings } : {}) });
     return 0;
   }
 
   const repo = values.repo;
   /** @type {Created[]} */
   const done = [];
-  /** @type {string[]} */
-  const warnings = [];
   /** @type {Map<string, number>} */
   const numbers = new Map();
   try {
     const existing = existingIssues(repo, values.cycle ?? FIRST_CYCLE);
     for (const issue of checked.ordered) {
       const found = existing.get(issue.key);
-      const made = found ?? createIssue(issue, renderTaskIssue(issue, numbers, values.cycle), repo);
+      const body = renderTaskIssue(issue, numbers, values.cycle);
+      const updated = found ? updateIssue(issue, body, found, repo, warnings) : false;
+      const made = found ?? createIssue(issue, body, repo);
       numbers.set(issue.key, made.number);
       done.push({
         key: issue.key,
@@ -218,6 +292,7 @@ function main(argv) {
         risk: issue.risk,
         dependsOn: issue.dependsOn.map((k) => /** @type {number} */ (numbers.get(k))),
         created: !found,
+        updated,
       });
       const warning = recordInLedger(made.number);
       if (warning) warnings.push(warning);
@@ -228,6 +303,7 @@ function main(argv) {
       ok: false,
       error: err.message,
       issues: done,
+      warnings,
       remaining: checked.ordered.slice(done.length).map((i) => i.key),
       next: 'Run the same command again: issues already created are reused, not duplicated.',
     });
@@ -237,7 +313,7 @@ function main(argv) {
   const keyed = done.map(({ key, number }) => `${key}=${number}`).join(',');
   printJson({ ok: true, issues: done, table: issueTable(done), numbers: keyed, warnings });
   tell(
-    `${done.filter((d) => d.created).length} issues created, ${done.filter((d) => !d.created).length} reused.`,
+    `${done.filter((d) => d.created).length} issues created, ${done.filter((d) => !d.created).length} reused, ${done.filter((d) => d.updated).length} of them updated.`,
   );
   return 0;
 }

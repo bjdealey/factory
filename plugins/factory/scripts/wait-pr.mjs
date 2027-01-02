@@ -283,6 +283,7 @@ function main(argv) {
     const feedback = newFeedback(view, seen);
     const event = wakeReason(view, feedback);
     const left = deadline - Date.now();
+    const reply = `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`;
     const report = (/** @type {Feedback[]} */ comments, linesUnread = false) => {
       printJson({
         event,
@@ -293,7 +294,7 @@ function main(argv) {
         ...(linesUnread ? { linesUnread } : {}),
         ignored: feedback.ignored,
         since: feedback.latest,
-        reply: `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`,
+        reply,
       });
       return 0;
     };
@@ -320,6 +321,7 @@ function main(argv) {
         comments: [],
         ignored: feedback.ignored,
         since: feedback.latest,
+        reply,
       });
       return 8;
     }

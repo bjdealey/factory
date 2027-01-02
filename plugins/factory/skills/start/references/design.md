@@ -10,7 +10,7 @@ anything of another product into `spec/design/`: no picture, icon, text, name, l
 
 ## Where to start
 
-A feature draws only the screens that it adds or changes.
+A feature draws only the screens that it adds or changes. When it changes none, it draws none, and its file says so: do nothing here.
 
 | What there is | Where you start |
 | --- | --- |
@@ -143,10 +143,17 @@ Draw each key screen and each of its states as a page in `spec/design/`, all wit
 - **The main action** is in sight, and looks like nothing else on the screen.
 - **First use, nothing found and failed** each say what happened and what to do next, with the control for it. So does what follows a control that changes or
   removes something: that's a screen of its own in `screens.json`, such as `shortlist-removed`, whose page is its `in-use`, with the other states `null` and why.
+- **An extension's screen on a site** has `"on": "site"` in `screens.json`. Its page is made up for it, never a copy of the site's: a few plain parts with words of your own, each
+  inside an element with `data-site`, and around them what the extension adds.
 - **Dark** has its own colours and the same measurements.
 - **A page** has its own styles, no script, and loads nothing. A font is in it as data, and only if its licence lets the product ship it. Each control has `data-control` and `data-does`.
 
-Make the pictures, and put right what it lists:
+**Format the pages before each time you make their pictures:** every commit formats `spec/`, and a page that changes makes its picture old. Then make the pictures, and
+put right what it lists:
+
+```bash
+pnpm exec prettier --write spec/design
+```
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-design.mjs" --make
@@ -165,7 +172,39 @@ Use the Agent tool with `subagent_type: "factory:design-critic"`. Its prompt has
 If the reference is the product's own screen, say so. If there never was one, say "There is no reference".
 
 1. **First round.** Make the exact change that each finding in `blocking` gives, and put back what is in `lost`, unless the spec says that it goes. If a
-   finding goes against the spec, keep the spec and count it as still open. Then make the pictures again with `--make`. If there was nothing to change, you're done.
+   finding goes against the spec, keep the spec and count it as still open. Then format the pages, and make the pictures again with `--make`. If there was nothing to change, you're done.
 2. **Second round.** A new critic, with the same prompt and the final pictures. Change nothing after it: what it still finds is shown to the owner with the pictures, one plain line each.
 
 **Never show the owner a picture that a critic hasn't seen.** If a picture changes after that, also when the owner asks for it, a new critic looks at it first.
+
+## 6. Show them, and get a yes
+
+Commit and push the pages and their pictures first, as `spec: screens drawn`: a session that is cut off while the owner looks would lose them.
+
+Show every picture in the conversation, screen by screen, with the tool that the session has for sending the user a file (`SendUserFile` or the like; load it with ToolSearch if it's
+listed there). Without one, give each picture's full path, or in a cloud session, whose files they can't open, its address on GitHub:
+`https://github.com/<owner>/<name>/blob/<commit>/<path>`. For a page, GitHub shows only its code there: tell them to press "Download raw file" and open the file in their browser. Say with them, in plain words:
+
+- what each screen shows, and what its user does next;
+- what the second critic still found, one line each, or that it found nothing;
+- one question, and no other: "Is this how it should look? Say yes, or tell me what to change."
+
+**With a spec PR open,** which a feature always has, ask there as well. First run `wait-pr.mjs <number> --unanswered --timeout 0`, and deal with what it reports as step 12 says. Then post the
+question with `gh.mjs pr comment <number> --body-file -`: the pictures as `design-pictures.mjs` prints them, or the pages' addresses without a browser, and at the end the `reply` text from that JSON. Start the wait
+of step 12 in the background, with `--since` from it, so that a yes there wakes this session too.
+
+Then end your turn and wait.
+
+- **Only an explicit yes counts.** A question, praise for one screen, or no answer isn't one.
+- **They ask for a change:** make it, format the pages, make the pictures again, and have a new critic look first. Then show them and ask again.
+- **On the yes,** record it, so that another session finds it, and push:
+
+  ```bash
+  git commit --allow-empty -m "spec: screens approved"
+  ```
+
+- **A yes is for these screens.** If a page or `screens.json` changes after it, for whatever reason, it's as if they had asked for a change.
+
+**Without a browser,** when `--make` exits 3 also after the command that it names, there is no picture, and nothing for the critic to judge. Show the pages themselves in
+the same way, say that no critic has seen them and how to open them, and ask the same question. Their yes lets Define go on, but the spec PR stays a draft. A later session with a browser makes the pictures
+and has the critic judge them. If a page changes for that, it asks again.

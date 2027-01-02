@@ -17,6 +17,8 @@ goes (`spec/cycles/<slug>/plan.json`), both used in the paths below. Read all of
 planning:
 
 - `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/*.md`
+- the drawn screens, if the product has `spec/design/`: `screens.json` there, and each page that it names. The pages have every control, as `data-control`,
+  and what it does, as `data-does`
 - the product's existing code: it was rendered from the factory's templates and already builds,
   tests and deploys a hello-world (`apps/web`, `apps/api`, `packages/shared`). A mobile product (`mobile` in the
   platforms of `.factory/product.json`) has one Expo app in `apps/mobile`, and `packages/shared`. Its issues are in
@@ -61,10 +63,14 @@ planning:
 - Every requirement in `spec/SPEC.md` is covered by at least one issue's acceptance criteria. For a
   feature (the prompt names a `spec/features/` file), that file's requirements, and no others.
   Nothing outside it is planned: ideas go under the spec's "Out of scope".
+- Every screen that this cycle draws or changes is in the `screens` of the issue that makes it: the check refuses a plan that leaves one out. Each of its states and controls is made by an
+  issue that has the screen. When several issues share one, the criteria of each say which states and controls are its own. A control's criterion says what
+  happens when it's used, as its `data-does` has it. The check's `warnings` name a screen that main has and the design no longer has: if the spec says that it goes, plan an
+  issue that takes it out of the product, and otherwise say so under "Assumptions" and leave the design as it is.
 - At most 5 likely files per issue. Vertical slices, never horizontal layers.
 - Each issue's `verify` command must run in the product, be scoped to that issue's tests, and fail when there are
   none: use the forms in the issue format, with `--passWithNoTests=false`.
-- Never plan changes to `.claude/`, `.factory/hooks/` or `.github/workflows/release*.yml`: Build's
+- Never plan changes to `spec/`, which has the drawn screens too, `CONSTRAINTS.md`, `.claude/`, `.factory/hooks/`, `.factory/product.json` or `.github/workflows/release*.yml`: Build's
   review blocks them. Release and CI changes the product needs are their own high-risk issue.
 - For a mobile product, also never plan changes to `mobile-preview.yml`, `.factory/product.json` or `apps/mobile/eas.json`:
   the owner's setup and the plugin change those. An issue that adds or changes a key screen also adds or changes its

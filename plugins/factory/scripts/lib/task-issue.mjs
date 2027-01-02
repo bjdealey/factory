@@ -7,8 +7,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { PROTECTED, TEST_FILE } from './constraint-check.mjs';
 import { FIRST_CYCLE, isTestName } from './cycle.mjs';
-import { SCREENS_FILE, readScreens } from './design.mjs';
+import { SCREENS_FILE, readControls, readScreens } from './design.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
+import { quietText } from './public-text.mjs';
 import { validate } from './schema.mjs';
 
 /** Most files an issue should touch before it's split (SPEC-define, "Size"). */
@@ -359,6 +360,9 @@ function extraSections({ screens = [], removesTests = [] }, root) {
       lines.push(`- ${id}`, ...states.map((s) => `  - ${s.state}: ${s.files.join(', ')}`));
     }
     lines.push('');
+    const controls = (readControls(root) ?? []).filter((c) => screens.includes(c.screen));
+    if (controls.length)
+      lines.push('## Controls', ...controls.map((c) => `- ${c.control}: ${quietText(c.does)}`), '');
   }
   if (removesTests.length) {
     lines.push('## Tests it removes');
@@ -449,7 +453,9 @@ export function parseTaskIssue(body) {
       .replace(/^```\w*\n?|\n?```$/g, '')
       .replace(/^`([^`]*)`$/, '$1')
       .trim();
-  const [riskText = ''] = (sections.Risk ?? '').split(/\n## (?:Screens|Tests it removes)\n/);
+  const [riskText = ''] = (sections.Risk ?? '').split(
+    /\n## (?:Screens|Controls|Tests it removes)\n/,
+  );
   const [risk = '', ...why] = riskText.split(':');
   return {
     key: MARKER.exec(text)?.[1],

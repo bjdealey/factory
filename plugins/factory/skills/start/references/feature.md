@@ -79,6 +79,7 @@ and what's out of scope. End it with this table, which says for each file whethe
 | --- | --- |
 | `spec/SPEC.md` | <what, or "none"> |
 | `CONSTRAINTS.md` | <what, or "none"> |
+| `spec/design/` | <the screens that it adds or changes, or "none"> |
 | `spec/interfaces.md` | <what, or "none"> |
 | `docs/adr/` | <what, or "none"> |
 ```
@@ -107,6 +108,8 @@ extension, and what people saved is gone. Commit and push it, then run the comma
 Do steps 4 to 7 only for the files the table says the feature changes, and change only what the feature
 needs. If a step shows that the table was wrong, correct it. Then:
 
+- **Step 5b, the screens:** draw only those that the feature adds or changes, in the product's own look. When it changes none, draw none and ask nothing: the table says "none"
+  for `spec/design/`.
 - **Step 8, the doubt review**, is never skipped here either. Add `spec/features/<slug>.md` to the files its
   prompt names, say "the feature in `spec/features/<slug>.md`" in place of "the product spec", and add that this
   file, not `spec/INTENT.md`, says what the user asked for.
@@ -117,7 +120,7 @@ needs. If a step shows that the table was wrong, correct it. Then:
 
 ## Step 11: ready for review
 
-The PR is open already, so write its real body from [pr-body.md](pr-body.md), then mark it ready:
+Check the design first, as step 11 of the skill says: on exit 3 the PR stays a draft. The PR is open already, so write its real body from [pr-body.md](pr-body.md), then mark it ready:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr edit <number> --body-file <body file>
@@ -144,7 +147,8 @@ that reopening the PR and running `/factory:start --continue` picks it up again.
 | --- | --- |
 | 1 Interview | `spec/features/<slug>.md` is listed |
 | 3 Repo and setup | always |
-| 4 to 7 | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
+| 4 to 7, but for 5b | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
+| 5b Screens | as there, or the table says "none" for `spec/design/` |
 | 11 Spec PR | the PR is open and not a draft |
 
 ## Merged without an approval

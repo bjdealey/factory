@@ -23,6 +23,15 @@ export function redactRailwayUrls(text) {
   });
 }
 
+/**
+ * A product's own words, such as a screen's title, with nothing in them that GitHub acts on: an @name would notify a
+ * stranger, and #1 or an issue's address would link another issue. A character without a width after the sign stops
+ * that, and reads the same. An HTML entity wouldn't: GitHub looks at the finished page.
+ * @param {string} text
+ */
+export const quietText = (text) =>
+  text.replace(/@(?=\w)|#(?=\d)|\bGH-(?=\d)|\bgithub(?=\.com\/)/gi, (sign) => `${sign}\u200b`);
+
 const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b', '--comment', '-c']);
 
 /**
