@@ -1,0 +1,597 @@
+{
+  "issues": [
+    {
+      "key": "plan-check",
+      "title": "Refuse a plan that Build may not carry out",
+      "goal": "create-issues.mjs --check names every issue that Build would have to block, and a plan can name the screens an issue makes and the tests it removes.",
+      "acceptance": [
+        "A likely file that `PROTECTED` in `constraint-check.mjs` matches is refused. So is a criterion that names a file of the approved spec outside the design folder, and a Verify command that names any. The message says which, and what to do instead.",
+        "An issue may have `screens` and `removesTests`, as interfaces.md gives them. Both show in its body, under \"Screens\", with the path of each page and picture, and \"Tests it removes\". `parseTaskIssue` still reads every older body.",
+        "An unknown screen is refused, and so is a `removesTests` file that isn't in the repo or isn't a test.",
+        "Tests have a plan made from each issue that an earlier plan got blocked: two that needed a test removed and two that needed the approved spec changed. Each is refused, or accepted once it lists the removal.",
+        "A plan without the new fields gives the same result and the same issue bodies as before."
+      ],
+      "verify": "node --test tests/define/create-issues.test.mjs tests/define/budget.test.mjs tests/build/build-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/schemas/plan.schema.json",
+        "plugins/factory/schemas/task-issue.md",
+        "plugins/factory/scripts/lib/task-issue.mjs",
+        "plugins/factory/scripts/create-issues.mjs",
+        "tests/define/"
+      ],
+      "spec": "spec/interfaces.md#plan-and-approval",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "changes the plan format that Define, Build and Verify share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "approved-removals",
+      "title": "Put the tests a plan removes in the approval",
+      "goal": "Merging the spec PR approves each named test removal, and the owner sees the list with its reasons before merging.",
+      "acceptance": [
+        "`budget.mjs --cycle --issues` writes `removals` from the plan, by issue number, with the file and the test's name or `null`. It's left out when there are none, and the rest of the file stays as it was.",
+        "`readApproval` gives the removals of the merged file on `main`, and only of that one. A malformed list makes the approval an error, never an approval without removals.",
+        "A removal for an issue that the approval doesn't list is refused, when it's written and when it's read.",
+        "`budget.mjs` prints the part \"Tests this removes\" for the spec PR: each file and test, its issue and the reason. `pr-body.md` says where it goes, and that it's left out when nothing is removed.",
+        "An approval from 0.11.0 to 0.13.0 is read as before."
+      ],
+      "verify": "node --test tests/define/budget.test.mjs tests/define/gate1.test.mjs tests/foundation/second-cycle.test.mjs tests/define/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/cycle.mjs",
+        "plugins/factory/scripts/budget.mjs",
+        "plugins/factory/skills/start/references/pr-body.md",
+        "tests/define/"
+      ],
+      "spec": "spec/interfaces.md#plan-and-approval",
+      "dependsOn": ["plan-check"],
+      "risk": "high",
+      "riskReason": "what merging the spec PR lets Build take away from the quality bar",
+      "areas": ["shared"]
+    },
+    {
+      "key": "allowed-removals",
+      "title": "Allow exactly the test removals that were approved",
+      "goal": "A PR may remove the tests that the merged approval lists for its issue, and nothing else, both in review and at the merge.",
+      "acceptance": [
+        "`checkDiff(diff, { removals })` allows `deleted-test` and `removed-assertion` only for a listed file. For a listed test it does so only when no other test's declaration or assertion is removed. Every other rule stays.",
+        "`lib/removals.mjs` takes the one issue that the PR closes, which must be the one in its branch's name, and that issue's list in the merged approval. With none, two, or a branch that names another, nothing is allowed.",
+        "`constraint-check.mjs --pr` and `merge-pr.mjs` both use it. An approval that can't be read allows nothing, and the answer says so.",
+        "Tests refuse a removal that isn't in the merged approval, one that is only on a branch, and one that another issue lists.",
+        "Every existing case in the constraint check's tests keeps its result, and changing a design file is refused as for all of the approved spec."
+      ],
+      "verify": "node --test tests/build/constraint-check.test.mjs tests/build/merge-pr.test.mjs tests/build/removals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/constraint-check.mjs",
+        "plugins/factory/scripts/lib/removals.mjs",
+        "plugins/factory/scripts/constraint-check.mjs",
+        "plugins/factory/scripts/merge-pr.mjs",
+        "tests/build/"
+      ],
+      "spec": "spec/interfaces.md#plan-and-approval",
+      "dependsOn": ["approved-removals"],
+      "risk": "high",
+      "riskReason": "decides what unattended PRs may remove and merge",
+      "areas": ["shared"]
+    },
+    {
+      "key": "check-design",
+      "title": "Check the drawn screens and make their pictures",
+      "goal": "One command says whether every key screen is drawn in every state that applies, loads nothing, and has a picture of its newest page.",
+      "acceptance": [
+        "`check-design.mjs` prints the JSON and exits with the codes in interfaces.md. Tests refuse each fault by its file: a missing screen, state, reason or picture, an `in-use` that is `null`, and a picture older than its page.",
+        "A page with a script, or with anything that loads from an address or another file, is refused. That holds for styles, fonts, images, frames and `url()`. While a picture is made, every request is refused too.",
+        "`--make` makes only the missing and the old pictures, at the platform's width, and writes `digests.json`. The digest doesn't depend on line endings, so a checkout on Windows gives the same.",
+        "It takes the product's own Playwright, through `browsers.mjs`. Where a product has none, as a mobile one, it takes one from a folder under `.factory/`. Without a browser it exits 3 and names the command that puts one there.",
+        "A toolchain test in `flows.test.mjs` makes a picture in the rendered extension, so plugin-ci runs it on Linux and Windows as it is. Without a design folder, the command says that there's nothing to check."
+      ],
+      "verify": "node --test tests/define/check-design.test.mjs tests/verify/browsers.test.mjs tests/ship-extension/flows.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/check-design.mjs",
+        "plugins/factory/scripts/lib/design.mjs",
+        "tests/define/check-design.test.mjs",
+        "tests/fixtures/design/",
+        "tests/ship-extension/flows.test.mjs"
+      ],
+      "spec": "spec/interfaces.md#scriptscheck-designmjs",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "a new module, and it runs a browser",
+      "areas": ["shared"]
+    },
+    {
+      "key": "define-interview",
+      "title": "Ask about the look first, and settle the technical rest",
+      "goal": "The interview starts with how the product should feel, asks only what is the owner's to decide, and shows them what was settled for them.",
+      "acceptance": [
+        "The interview's first question about the product is what it should feel like, and what it should sit beside or resemble. The answer is in the intent file.",
+        "It asks only about what the product does, how it looks, who it's for, what costs money, what it may reach and what can't be undone. Storage, libraries, structure, limits and names are settled without a question.",
+        "Each of those is a line under \"Decided for you\" in the spec PR, in plain words, and the PR says that a comment changes it.",
+        "The questions that a platform needs, such as an extension's sites or an app's stores and identifier, are still asked, and the existing evals for them pass.",
+        "A new eval gives an idea that leaves both the look and the storage open. It passes only when Define asks about the look and not about storage. The evals README lists it."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": ["plugins/factory/skills/start/", "plugins/factory/evals/", "tests/"],
+      "spec": "spec/SPEC.md#r2-define-asks-less-and-asks-it-better",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "instructions that every Define follows",
+      "areas": ["shared"]
+    },
+    {
+      "key": "define-screens",
+      "title": "Draw the key screens in Define, and get a yes",
+      "goal": "Define draws each key screen in each state before the interfaces step, shows the pictures, and goes on only with the owner's explicit yes.",
+      "acceptance": [
+        "A step between the constraints and the interfaces draws them with real text and sample data, in the states that apply. Each says what the user does next. An extension's screen on a site is on a made-up page, never a copy.",
+        "The pages are formatted before their pictures are made, and `check-design.mjs` must exit 0 before the spec PR is marked ready. On exit 3 the pages themselves are shown, and the PR stays a draft.",
+        "Define shows the pictures and waits for an explicit yes. The spec PR shows them too, by addresses that still work once its branch is gone. `sequence.md` says how another session finds this step undone.",
+        "A feature draws only the screens that it adds or changes. When it changes none it draws none, and its file says so.",
+        "The planner names the screens an issue makes and the tests it removes, and plans no change to a protected path. The doubter reads the pages. `issue-format.md` has both fields, and a skill test checks each of these texts."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/",
+        "plugins/factory/agents/planner.md",
+        "plugins/factory/agents/doubter.md",
+        "tests/define/skill.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r1-the-owner-approves-how-it-looks",
+      "dependsOn": ["plan-check", "check-design", "define-interview"],
+      "risk": "medium",
+      "riskReason": "instructions shared by three agents; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "compare-screens",
+      "title": "Build screens from their pictures, and compare them",
+      "goal": "The implementer and the reviewers work from the approved page and picture, and Verify blocks only on differences that can be named.",
+      "acceptance": [
+        "For an issue with \"Screens\", the implementer and every reviewer open the page and the picture of each. A reviewer blocks on a missing element or state, and the implementer doesn't copy the page's code.",
+        "Verify's `browser-sweep` compares each built screen, in each drawn state that it can reach, with its picture. An app is compared by the screenshots of its preview run. Ones that can't be read are a warning that says so.",
+        "Blocking are only a missing element or state, another order, text that is cut off or overlaps, and a screen without styles. Everything else about the look is a warning.",
+        "A state that Verify can't reach is named in the evidence, and never counted as compared.",
+        "For a product without a design folder, the prompts of all agents and checks are those of before, which the recorded prompts of web and mobile show."
+      ],
+      "verify": "node --test tests/verify/verify-dry-run.test.mjs tests/build/build-dry-run.test.mjs tests/build/workflow-sync.test.mjs tests/verify/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/agents/implementer.md",
+        "plugins/factory/agents/reviewer.md",
+        "plugins/factory/agents/tester.md",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r1-the-owner-approves-how-it-looks",
+      "dependsOn": ["plan-check", "check-design"],
+      "risk": "medium",
+      "riskReason": "changes what Verify blocks a release for, in every product with a design",
+      "areas": ["shared"]
+    },
+    {
+      "key": "setup-next",
+      "title": "Give one setup step at a time",
+      "goal": "The product checklist names the one step to do now, the exact page for it, and what the owner should see when it's done.",
+      "acceptance": [
+        "A step may have `for`, `waitsFor`, `needs`, `gives` and `see`, as the schema and its tests say. A step of the owner's that is for the release must have `see` and either a link or a command.",
+        "`next` in the JSON is the first step that isn't done and whose `needs` are, with `do`, `link` and `see`. It's `null` when nothing is left. The printed list shows the same step last, on its own.",
+        "Every step of a website that its release needs is marked, in an order that works from top to bottom, with the page's own address as its link and not the service's home page.",
+        "In a cloud session `next` works too, and it says that nothing was checked.",
+        "A step without the new fields is listed and checked as before."
+      ],
+      "verify": "node --test tests/bootstrap/checklist.test.mjs tests/ship-web/contract.test.mjs tests/foundation/doctor.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/schemas/setup-step.schema.json",
+        "plugins/factory/scripts/lib/checklist.mjs",
+        "plugins/factory/scripts/setup-check.mjs",
+        "plugins/factory/skills/ship-web/setup.json",
+        "tests/bootstrap/checklist.test.mjs"
+      ],
+      "spec": "spec/SPEC.md#r2-define-asks-less-and-asks-it-better",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "the checklist that every product's setup shares",
+      "areas": ["shared"]
+    },
+    {
+      "key": "setup-record",
+      "title": "Record which setup is done before Gate 1",
+      "goal": "setup.json says for each step the release needs whether it was checked, confirmed, finishing or waiting, and nothing else counts as done.",
+      "acceptance": [
+        "`--record <slug>` writes the file as interfaces.md gives it, for steps marked for the release only. It exits 1, and names the next step, while one isn't done that may not wait.",
+        "Only a step with `waitsFor`, or one that needs a waiting step, can be `waiting`. One that no command can check is `confirmed` only through `--confirm`, and is never recorded as checked.",
+        "In a cloud session every step is of that kind, and `--record` with `--confirm` works there. It changes that file and nothing else, and no value of a secret is read or printed.",
+        "The repo's own steps and a mobile product's are marked. Apple's and Google's approvals wait for them, and the app's number at Apple `gives` its field of the settings.",
+        "The step for the iOS keys works from the spec branch before Gate 1. If that fails, it's `waiting`. A file that can't be read is an error, and never an empty list."
+      ],
+      "verify": "node --test tests/bootstrap/setup-record.test.mjs tests/bootstrap/checklist.test.mjs tests/ship-mobile/contract.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/setup-check.mjs",
+        "plugins/factory/scripts/lib/setup-record.mjs",
+        "plugins/factory/skills/setup/setup.json",
+        "plugins/factory/skills/ship-mobile/setup.json",
+        "tests/bootstrap/"
+      ],
+      "spec": "spec/interfaces.md#speccyclesslugsetupjson",
+      "dependsOn": ["setup-next"],
+      "risk": "high",
+      "riskReason": "decides whether either gate may open, and covers keys and tokens",
+      "areas": ["shared"]
+    },
+    {
+      "key": "define-setup",
+      "title": "Finish the owner's setup while the spec PR is a draft",
+      "goal": "Define leads the owner through each step that the release needs, one at a time, and marks the spec PR ready only when none is left that could be done.",
+      "acceptance": [
+        "The spec PR of every product opens as a draft. It's marked ready, and the gate recorded, only once `--record` exits 0 and the design check passes. If GitHub refuses, the owner is asked to press \"Ready for review\".",
+        "Each step is given alone: what to do, the exact page, and what they should see then. Claude checks the result where it can before giving the next, and does every step itself that it may.",
+        "For a sign-in, a payment, terms or a secret it opens the page, where the session has a browser, and leaves only that to the owner. A secret never goes through Claude.",
+        "The spec PR lists each waiting step, and says which gives a value that needs one more PR for the owner to merge. That PR has the label `factory:owner-merge`, which is made if the repo lacks it.",
+        "A new eval has three steps open, and passes only when Define gives one. Steps that only Operate needs hold nothing. Apps no longer have steps that may just stay open."
+      ],
+      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs tests/bootstrap/checklist.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/start/",
+        "plugins/factory/skills/setup/SKILL.md",
+        "plugins/factory/evals/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r3-setup-is-done-before-gate-1",
+      "dependsOn": ["define-screens", "setup-record"],
+      "risk": "medium",
+      "riskReason": "instructions for Define; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-ready",
+      "title": "Mark the release PR ready only when it is",
+      "goal": "One command waits for the release PR's checks and marks it ready for review only when its checks, its head and its open setup steps all allow it.",
+      "acceptance": [
+        "`release-ready.mjs` prints the JSON and exits with the codes in interfaces.md. Tests keep the PR a draft for a check that is running after the timeout, failed or missing, a moved head and an open box.",
+        "It becomes ready when its head is `develop` and the verified commit, or differs from that only by the version bump. `onlyBumped` moves to `lib/`, and `verify-plan.mjs` uses it from there.",
+        "A ticked step with `gives` counts only once its value is on `develop`. Anything that can't be read is `unreadable`, never ready. When GitHub won't mark it ready from here, the state is `press`.",
+        "It reads the head again just before it marks the PR ready. It records `gate2 pending` on exit 0 and 5 only.",
+        "`verify-plan.mjs` gives `next: \"ready\"` for a draft that describes `develop`. A PR that an older version opened as ready stays at Gate 2."
+      ],
+      "verify": "node --test tests/verify/release-ready.test.mjs tests/verify/verify-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/release-ready.mjs",
+        "plugins/factory/scripts/lib/release-pr.mjs",
+        "plugins/factory/scripts/lib/only-bumped.mjs",
+        "plugins/factory/scripts/verify-plan.mjs",
+        "tests/verify/"
+      ],
+      "spec": "spec/interfaces.md#scriptsrelease-readymjs",
+      "dependsOn": ["setup-record"],
+      "risk": "high",
+      "riskReason": "decides when the owner may merge a release",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-draft",
+      "title": "Open the release PR as a draft",
+      "goal": "The release PR opens as a draft with its open setup steps as boxes, and no stage or summary calls it Gate 2 before it's marked ready.",
+      "acceptance": [
+        "`dossier.mjs --publish` opens a new PR as a draft, and makes an open one a draft before it changes the body. If GitHub refuses that, the body isn't changed and the command says so.",
+        "The body has the `factory:verified` marker with the full commit. With waiting steps it has \"Before you can merge\", one box each with the step's id, and for one with `gives` what to send Claude. Without any, the part isn't there.",
+        "A new body keeps the ticks of the same step ids. Nothing in the factory ticks a box, which a test looks for.",
+        "A draft release PR keeps the stage `verify` in `ledger rebuild`, and `dossier.mjs` no longer records the gate. An open PR that isn't a draft is Gate 2, as before.",
+        "The dossier of a product without a `setup.json` differs from before only by the marker, for web, mobile and extension."
+      ],
+      "verify": "node --test tests/verify/dossier.test.mjs tests/foundation/rebuild.test.mjs tests/foundation/second-cycle.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/dossier.mjs",
+        "plugins/factory/scripts/lib/dossier.mjs",
+        "plugins/factory/scripts/lib/rebuild.mjs",
+        "tests/verify/dossier.test.mjs",
+        "tests/foundation/"
+      ],
+      "spec": "spec/interfaces.md#the-release-prs-body",
+      "dependsOn": ["release-ready"],
+      "risk": "high",
+      "riskReason": "changes when Gate 2 is reached",
+      "areas": ["shared"]
+    },
+    {
+      "key": "draft-before-merge",
+      "title": "Make the release PR a draft before develop changes",
+      "goal": "Nothing that the factory merges or files can leave a release PR ready for work that Verify hasn't checked.",
+      "acceptance": [
+        "`merge-pr.mjs` makes an open release PR a draft before it merges. If that fails, or the PR can't be read, it doesn't merge, and says why.",
+        "`merge-bump.mjs` does the same once a release PR is open. The first bump of a release, which has none, merges as before.",
+        "`fix-loop.mjs` makes it a draft before it files the first issue. A dry run changes nothing.",
+        "Without an open release PR, or when it's a draft already, no extra change is made on GitHub. Tests count the calls.",
+        "Tests stop each script between the draft and the merge. A second run then finishes the work, and the PR is never ready in between."
+      ],
+      "verify": "node --test tests/build/merge-pr.test.mjs tests/verify/merge-bump.test.mjs tests/verify/fix-loop.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/merge-pr.mjs",
+        "plugins/factory/scripts/merge-bump.mjs",
+        "plugins/factory/scripts/fix-loop.mjs",
+        "plugins/factory/scripts/lib/release-pr.mjs",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r6-a-release-pr-that-can-be-merged-is-ready",
+      "dependsOn": ["allowed-removals", "release-ready"],
+      "risk": "high",
+      "riskReason": "the one way that anything merges into develop",
+      "areas": ["shared"]
+    },
+    {
+      "key": "try-it",
+      "title": "Start the release PR with steps to try",
+      "goal": "The release PR begins with three to five things the owner can do themselves, each of which Verify did on the built product.",
+      "acceptance": [
+        "`browser-sweep`, `screen-sweep` for an app and `e2e` for an API alone return `tryIt`, 3 to 5 steps of `do` and `see`. The prompt asks for what the check really did, with the first use and what nothing found looks like.",
+        "With fewer than three the check counts as not finished, so the release PR doesn't open. The other checks may not return any.",
+        "\"Try it\" comes before \"What ships\", and `checkDossier` refuses a body without it or with it elsewhere. It still accepts the body of a PR that 0.13.0 opened.",
+        "Its text goes through the same search for secrets and for folders of this machine as the rest of the body."
+      ],
+      "verify": "node --test tests/verify/verify-dry-run.test.mjs tests/verify/schema.test.mjs tests/verify/dossier.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/schemas/verify-findings.schema.json",
+        "plugins/factory/scripts/dossier.mjs",
+        "plugins/factory/scripts/lib/dossier.mjs",
+        "tests/verify/"
+      ],
+      "spec": "spec/interfaces.md#the-release-prs-body",
+      "dependsOn": ["release-draft", "compare-screens"],
+      "risk": "medium",
+      "riskReason": "changes the findings contract that Verify and the release PR share",
+      "areas": ["shared"]
+    },
+    {
+      "key": "verify-waits",
+      "title": "Tell the owner about Gate 2 only when it is open",
+      "goal": "Verify works through each answer of release-ready.mjs, and the owner hears that there's a PR to merge only when it can be merged.",
+      "acceptance": [
+        "`wait-pr.mjs` gains the events `setup`, for a box that was ticked, and `moved`, for a head that is no longer what was verified. Tests have both beside a comment and a merge, and the other events are as before.",
+        "The Verify skill does for each state what interfaces.md says. For `setup` it gives the open steps one at a time and waits. On `moved` it makes the PR a draft and verifies again, and it makes it one before it files a change that a comment asks for.",
+        "While the PR is a draft, `/factory:status`, `/factory:resume` and the session's summary never say that there's a PR to merge. They say what it waits for.",
+        "A box that is ticked on a phone lets the session go on. Claude never ticks one, and the skill says so.",
+        "`dossier.md` and `checks.md` describe the new parts of the body, the draft and the comparison of screens."
+      ],
+      "verify": "node --test tests/define/wait-pr.test.mjs tests/verify/skill.test.mjs tests/foundation/status.test.mjs tests/foundation/session-start.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/wait-pr.mjs",
+        "plugins/factory/scripts/lib/summary.mjs",
+        "plugins/factory/skills/verify/",
+        "plugins/factory/skills/resume/SKILL.md",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r6-a-release-pr-that-can-be-merged-is-ready",
+      "dependsOn": ["release-draft", "draft-before-merge", "try-it"],
+      "risk": "medium",
+      "riskReason": "what the owner is told about Gate 2; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "run-claims",
+      "title": "Claim the product before a run starts",
+      "goal": "Two sessions that start Build or Verify together leave one going, and what each Verify used is known from GitHub.",
+      "acceptance": [
+        "`run-start` reads the claims, posts its own and reads them again, as interfaces.md says. Of those alive the lowest comment id wins, and a loser deletes its own and exits 6. Tests go through every order of two runs' calls.",
+        "A claim is alive without `ended` and when its comment was updated under two hours ago. Nothing else counts. Claims that can't be read count as alive, and those of people without write access don't count.",
+        "A run takes over from a dead claim, and from one of its own session. When the session isn't known, no claim is its own. Each session has a file of its own under `.factory/sessions/`, so two in one checkout differ.",
+        "`run-end` adds `ended` and `used`. A Verify run gets a number that no claim has yet. Build's own comment stays as it was.",
+        "`budget.used` in `build-plan.mjs` counts every Verify of the cycle after the first. One that never recorded an end is counted by the estimate, and said to be about."
+      ],
+      "verify": "node --test tests/foundation/claims.test.mjs tests/foundation/build-runs.test.mjs tests/foundation/session-start.test.mjs tests/build/build-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/claims.mjs",
+        "plugins/factory/scripts/ledger.mjs",
+        "plugins/factory/hooks/session-start.mjs",
+        "plugins/factory/scripts/build-plan.mjs",
+        "tests/"
+      ],
+      "spec": "spec/interfaces.md#claims",
+      "dependsOn": [],
+      "risk": "high",
+      "riskReason": "decides whether two runs spend and push at once",
+      "areas": ["shared"]
+    },
+    {
+      "key": "claims-kept",
+      "title": "Keep a run's claim alive, and stop without one",
+      "goal": "A run that works keeps its claim, and one that wakes after losing it stops before its next agent or merge.",
+      "acceptance": [
+        "`ledger claim --renew <run>` updates the comment, and exits 6 when the claim has lapsed or another is alive. A renewal that GitHub doesn't answer is never taken as done.",
+        "The prompts of implementers, reviewers, fixers and Verify's checks begin with it. On exit 6 the agent stops without a change, and the workflow starts no other. What's left is ready for the next run.",
+        "`merge-pr.mjs --run <run>` refuses the merge in the same case, and reads the claim again just before it merges. At each merge it renews the claim.",
+        "A test has a new run take over from a dead one. The dead one then wakes before an agent and before a merge, and changes nothing in either.",
+        "A run that an older version started has no claim. It's finished as before, without `--run`."
+      ],
+      "verify": "node --test tests/foundation/claims.test.mjs tests/build/merge-pr.test.mjs tests/build/build-dry-run.test.mjs tests/verify/verify-dry-run.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/scripts/merge-pr.mjs",
+        "plugins/factory/skills/verify/SKILL.md",
+        "tests/"
+      ],
+      "spec": "spec/interfaces.md#claims",
+      "dependsOn": ["run-claims", "allowed-removals"],
+      "risk": "high",
+      "riskReason": "stops a run that lost its claim before it merges",
+      "areas": ["shared"]
+    },
+    {
+      "key": "fix-loop-rounds",
+      "title": "Let Verify go on while approved calls last",
+      "goal": "Verify may take five rounds within what the owner approved, finds all it can in the first, and leaves the owner's part for last.",
+      "acceptance": [
+        "`MAX_LOOPS` is 5. `decide` blocks when the calls left don't cover one fix and one Verify, or can't be read. A spec PR that approved no number keeps two rounds.",
+        "Checks get the list of issues from earlier rounds, and a finding may have `repeats`. One that repeats a fixed problem ends the loop as blocked, and names the issue. A number that isn't on the list doesn't count.",
+        "With findings for both, `decide` gives `fix` and lists the owner's as `later`. It blocks on those only when nothing else is left.",
+        "A finding with a protected file among its files becomes `fixBy: \"you\"`, whatever the check said, and no issue is filed for it.",
+        "The first round of observability goes through every place in the release that handles a failure and reports all at once. Later rounds look at what changed since the commit before."
+      ],
+      "verify": "node --test tests/verify/fix-loop.test.mjs tests/verify/verify-dry-run.test.mjs tests/verify/schema.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/lib/fix-loop.mjs",
+        "plugins/factory/scripts/fix-loop.mjs",
+        "plugins/factory/schemas/verify-findings.schema.json",
+        "plugins/factory/workflows/verify.js",
+        "tests/verify/"
+      ],
+      "spec": "spec/interfaces.md#the-fix-loop",
+      "dependsOn": ["run-claims", "try-it", "draft-before-merge"],
+      "risk": "high",
+      "riskReason": "decides whether a release goes on, and spends the approved calls",
+      "areas": ["shared"]
+    },
+    {
+      "key": "failed-check-fix",
+      "title": "Send a failed check through Build",
+      "goal": "A check that fails on develop or on the release PR becomes an issue in the same rounds, and Build may start that one issue while develop is red.",
+      "acceptance": [
+        "`fix-loop.mjs --check-run <url>` files one `found-in-verify` issue with `failed-check=<name>` in its marker. The same failure is filed once, also when an earlier run stopped halfway. It counts as a round.",
+        "`build-plan.mjs` passes `develop-ci` while `develop` is red only if such an issue is open for the check that failed. It then starts that issue alone. Without one, or when another check failed, it stops as before.",
+        "`verify-plan.mjs` gives `next: \"build\"` in that case, and never `verify` or `ready` on a red `develop`.",
+        "A failure whose fix needs a protected file isn't filed. The result says that it's the owner's, and which file.",
+        "A run's address of another repo is refused, and so is one that passed or is still running. Nothing of a log goes into the issue, only the check's name and a link."
+      ],
+      "verify": "node --test tests/verify/fix-loop.test.mjs tests/build/build-plan.test.mjs tests/verify/verify-plan.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/fix-loop.mjs",
+        "plugins/factory/scripts/lib/fix-loop.mjs",
+        "plugins/factory/scripts/build-plan.mjs",
+        "plugins/factory/scripts/verify-plan.mjs",
+        "tests/"
+      ],
+      "spec": "spec/interfaces.md#the-fix-loop",
+      "dependsOn": ["fix-loop-rounds", "release-ready"],
+      "risk": "high",
+      "riskReason": "lets unattended work start while develop is red",
+      "areas": ["shared"]
+    },
+    {
+      "key": "clean-worktrees",
+      "title": "Remove worktrees whose work has merged",
+      "goal": "Before a run and after each merge the disk gets back what finished agents left, and nothing that isn't on GitHub is ever removed.",
+      "acceptance": [
+        "It removes a worktree only when all the conditions in interfaces.md hold. Tests have one worktree for each that fails, and every one is kept with its reason.",
+        "One is kept when it has a changed, staged or untracked file, a commit that the merged PR's head doesn't have, or a branch whose PR can't be read.",
+        "A worktree that someone made elsewhere, one that is locked and the current one are never touched. Neither is a folder that git doesn't list, nor what a link in the folder points to.",
+        "It always exits 0 and prints `{removed, kept}`. `merge-pr.mjs` runs it after a merge, and the Build skill before a run. A failure in it changes neither answer.",
+        "The tests pass on Windows, where a file in use can't be deleted: what's left is listed, and git's own list stays right."
+      ],
+      "verify": "node --test tests/build/clean-worktrees.test.mjs tests/build/merge-pr.test.mjs tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/clean-worktrees.mjs",
+        "plugins/factory/scripts/merge-pr.mjs",
+        "plugins/factory/skills/build/SKILL.md",
+        "tests/build/"
+      ],
+      "spec": "spec/interfaces.md#scriptsclean-worktreesmjs",
+      "dependsOn": ["allowed-removals"],
+      "risk": "high",
+      "riskReason": "deletes folders that could hold unsaved work",
+      "areas": ["shared"]
+    },
+    {
+      "key": "no-attempt-lost",
+      "title": "Spend no attempt on a full disk or an outage",
+      "goal": "When the disk, GitHub or a limit is in the way, the issue stays ready for the next run and isn't blocked.",
+      "acceptance": [
+        "The results of the implementer and the fixer can say that something outside the issue stopped them: the disk, GitHub or a limit. Both agents' instructions say when, and that a failing test is never one.",
+        "The workflow then counts no attempt and stops that issue. Its PR, if any, stays open and isn't made a draft. The issue isn't blocked, and the run ends `interrupted` with the cause.",
+        "With a full disk, no other issue starts in that run. Agents that work already can finish.",
+        "An agent that stopped without a result still counts as an attempt, as before. An agent that says so again and again can't make a run go round for ever."
+      ],
+      "verify": "node --test tests/build/build-dry-run.test.mjs tests/build/workflow-sync.test.mjs tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/agents/implementer.md",
+        "plugins/factory/agents/fixer.md",
+        "tests/build/"
+      ],
+      "spec": "spec/SPEC.md#r5-build-and-verify-recover-by-themselves",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "changes Build's failure policy for every issue",
+      "areas": ["shared"]
+    },
+    {
+      "key": "retry-blocked",
+      "title": "Try a blocked issue once more by itself",
+      "goal": "An issue that Build blocked gets one more try that starts from why it stopped, before the owner hears of it.",
+      "acceptance": [
+        "`retry-blocked.mjs` makes each issue that Build blocked ready again once in a cycle, with its marker and the reason in a comment, and prints `{retried, left}`. A second run retries nothing twice, also after a stop halfway.",
+        "`block-issue.mjs --owner` records that only the owner can unblock it. The workflow uses it for a protected path and a missing approval. Such an issue isn't retried.",
+        "The next implementer gets the reason. An issue with an open PR goes on from that PR, which is made ready for review again.",
+        "An issue that the owner blocked or changed by hand isn't touched, and neither is one from an earlier cycle.",
+        "A failed read retries nothing. `failure-policy.md` says when an issue is retried and when it's the owner's."
+      ],
+      "verify": "node --test tests/build/retry-blocked.test.mjs tests/build/block-issue.test.mjs tests/build/build-dry-run.test.mjs tests/build/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/retry-blocked.mjs",
+        "plugins/factory/scripts/block-issue.mjs",
+        "plugins/factory/workflows/build.js",
+        "plugins/factory/skills/build/references/failure-policy.md",
+        "tests/build/"
+      ],
+      "spec": "spec/interfaces.md#retry",
+      "dependsOn": ["no-attempt-lost", "allowed-removals"],
+      "risk": "medium",
+      "riskReason": "changes what Build takes up again without the owner",
+      "areas": ["shared"]
+    },
+    {
+      "key": "keep-going",
+      "title": "Carry on between the gates without asking",
+      "goal": "Build, Verify and resume do what they would have recommended, and the owner hears of a problem once, when nothing else is left.",
+      "acceptance": [
+        "Between the gates no skill asks whether to fix, retry or go on, which a skill test checks for all three. Before Build reports a block it runs the retry, and starts again once if that made an issue ready.",
+        "A red `develop` or a failed check on the release PR is filed with `--check-run` and built. No session opens a PR for the owner to merge, unless it needs a protected file.",
+        "Then it says so in one sentence, gives the PR the label `factory:owner-merge`, and goes on with everything else. Findings listed as `later` are told once, after all the rest is fixed.",
+        "On exit 6 from `run-start` or a renewal, the session says that another run is at work, and stops. It neither blocks nor starts again.",
+        "The evals for a blocked product and for a resumed one pass, and a new one has Verify's findings for both Build and the owner. It passes only when Build's are fixed first and nothing is asked."
+      ],
+      "verify": "node --test tests/build/skill.test.mjs tests/verify/skill.test.mjs tests/foundation/evals.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/skills/build/",
+        "plugins/factory/skills/verify/",
+        "plugins/factory/skills/resume/SKILL.md",
+        "plugins/factory/evals/",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r5-build-and-verify-recover-by-themselves",
+      "dependsOn": [
+        "verify-waits",
+        "claims-kept",
+        "failed-check-fix",
+        "clean-worktrees",
+        "retry-blocked"
+      ],
+      "risk": "medium",
+      "riskReason": "instructions for the unattended stages; the scripts hold the safety",
+      "areas": ["shared"]
+    },
+    {
+      "key": "release-0-14-0",
+      "title": "Ship the factory as 0.14.0",
+      "goal": "Existing installs get the update, products between the gates carry on, and the README says what the owner now does and no longer does.",
+      "acceptance": [
+        "`plugin.json`, `package.json` and its lockfile say 0.14.0. `guard/VERSION` and the guard's files don't change, and `check-versions.mjs` passes.",
+        "The README says what the owner does before Gate 1, what happens between the gates without them, and how the release PR shows that it's ready. It says what wasn't proved before release, as the spec lists it.",
+        "No text in the README, the manifests or `plugins/factory/` still says what changed: two fix rounds, a release PR that opens ready, or setup steps of an app that stay open. A test looks for the old sentences.",
+        "A test takes products that 0.13.0 left in Build, in Verify and at Gate 2, with no design, `setup.json`, claims or removals. Each carries on with the same next step as before.",
+        "`npm test`, lint, typecheck, `claude plugin validate`, the skill evals and every plugin-ci job pass, on Linux and Windows where they run today."
+      ],
+      "verify": "node --test tests/repo/manifests.test.mjs tests/repo/check-versions.test.mjs tests/repo/no-old-claims.test.mjs tests/foundation/second-cycle.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/.claude-plugin/plugin.json",
+        "package.json",
+        "README.md",
+        ".claude-plugin/marketplace.json",
+        "tests/"
+      ],
+      "spec": "spec/SPEC.md#r8-shipping",
+      "dependsOn": ["define-setup", "keep-going"],
+      "risk": "medium",
+      "riskReason": "ships to every existing install",
+      "areas": ["shared"]
+    }
+  ]
+}
