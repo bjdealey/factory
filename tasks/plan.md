@@ -2,7 +2,7 @@
 
 Source spec: [spec/SPEC.md](../spec/SPEC.md), with "Cycle 5" in [interfaces.md](../spec/interfaces.md),
 [CONSTRAINTS.md](../CONSTRAINTS.md) and the [ADRs](../docs/adr/) 14 to 17.
-Tasks are tracked as GitHub issues; the list below is their order, by key until the issues exist. The plan itself is
+Tasks are tracked as GitHub issues; the list below is their order. The plan itself is
 [plan.json](../spec/cycles/cycle-5/plan.json).
 
 ## Overview
@@ -37,51 +37,51 @@ rest is the next cycle: [docs/next-cycle.md](../docs/next-cycle.md).
 
 ### Phase 1: Build can finish what was approved (R4.1 to R4.3)
 
-1. `plan-check` (medium)
-2. `approved-removals` (high), after 1
-3. `allowed-removals` (high), after 2
+1. #126 (medium)
+2. #127 (high), after 1
+3. #128 (high), after 2
 
 **Checkpoint 1:** success criteria 1 and 2 hold in tests. Every existing case of the constraint check keeps its result.
 
 ### Phase 2: The owner approves how it looks (R1, R2.1)
 
-4. `check-design` (medium)
-5. `define-interview` (medium)
-6. `define-screens` (medium), after 1, 4 and 5
-7. `compare-screens` (medium), after 1 and 4
+4. #129 (medium)
+5. #130 (medium)
+6. #131 (medium), after 1, 4 and 5
+7. #132 (medium), after 1 and 4
 
 **Checkpoint 2, done by the main session itself:** step M1 below, after issue 4. Don't start issue 6 until it passes.
 
 ### Phase 3: Setup before Gate 1 (R2.2, R2.3, R3)
 
-8. `setup-next` (medium)
-9. `setup-record` (high), after 8
-10. `define-setup` (medium), after 6 and 9
+8. #133 (medium)
+9. #134 (high), after 8
+10. #135 (medium), after 6 and 9
 
 **Checkpoint 3:** success criterion 6 holds in the evals. The main session follows `/factory:start` on paper for a website, an app
 and an extension, on a computer and in a cloud session, and finds no setup step that could be done but is left for later.
 
 ### Phase 4: A release PR that can be merged is ready (R6)
 
-11. `release-ready` (high), after 9
-12. `release-draft` (high), after 11
-13. `draft-before-merge` (high), after 3 and 11
-14. `try-it` (medium), after 7 and 12
-15. `verify-waits` (medium), after 12, 13 and 14
+11. #136 (high), after 9
+12. #137 (high), after 11
+13. #138 (high), after 3 and 11
+14. #139 (medium), after 7 and 12
+15. #140 (medium), after 12, 13 and 14
 
 **Checkpoint 4:** success criterion 4 holds in tests. The main session reads every place that merges into `develop` or marks a PR ready, and
 finds none that could leave a release PR ready for unchecked work.
 
 ### Phase 5: Build and Verify recover by themselves (R5, R4.4, R7)
 
-16. `run-claims` (high)
-17. `claims-kept` (high), after 3 and 16
-18. `fix-loop-rounds` (high), after 13, 14 and 16
-19. `failed-check-fix` (high), after 11 and 18
-20. `clean-worktrees` (high), after 3
-21. `no-attempt-lost` (medium)
-22. `retry-blocked` (medium), after 3 and 21
-23. `keep-going` (medium), after 15, 17, 19, 20 and 22
+16. #141 (high)
+17. #142 (high), after 3 and 16
+18. #143 (high), after 13, 14 and 16
+19. #144 (high), after 11 and 18
+20. #145 (high), after 3
+21. #146 (medium)
+22. #147 (medium), after 3 and 21
+23. #148 (medium), after 15, 17, 19, 20 and 22
 
 **Before issue 16, done by the main session itself:** step M2 below.
 
@@ -89,7 +89,7 @@ finds none that could leave a release PR ready for unchecked work.
 
 ### Phase 6: Ship (R8)
 
-24. `release-0-14-0` (medium), after 10 and 23
+24. #149 (medium), after 10 and 23
 
 **Checkpoint, before Gate 2:** every success criterion holds, CI and the evals pass on the PR, and the PR
 says what the spec lists as not proved before release.
