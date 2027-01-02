@@ -342,11 +342,14 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
       }
       queue.push({ name, id, flows: spec ?? 'content' });
     }
-    // Three browsers at a time: each flow has its own, and a busy machine would make them slow.
-    const lanes = [0, 1, 2].map(() => Promise.resolve());
+    // Three browsers at a time: each flow has its own, and a busy machine would make them slow. GitHub's
+    // Windows machine is busy already, with the job's other files, and flows ran out of time there.
+    const busy = process.platform === 'win32' && process.env.CI;
+    const lanes = Array.from({ length: busy ? 1 : 3 }, () => Promise.resolve());
     queue.forEach(({ name, id, flows }, i) => {
-      const result = lanes[i % 3].then(() => flow(id, flows));
-      lanes[i % 3] = result.then(() => undefined);
+      const lane = i % lanes.length;
+      const result = lanes[lane].then(() => flow(id, flows));
+      lanes[lane] = result.then(() => undefined);
       runs.set(name, result);
     });
     await Promise.all(lanes);
