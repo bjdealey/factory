@@ -135,7 +135,7 @@ function waitsForWhom(step, steps, states) {
  * What the settings lack of the value that a step gives, in plain words, or ''.
  * @param {Step} step @param {Settings} settings
  */
-function lacksValue(step, settings) {
+export function lacksValue(step, settings) {
   if (!step.gives) return '';
   const { name, form } = FIELDS[step.gives] ?? { name: 'value', form: /\S/ };
   /** @type {unknown} */

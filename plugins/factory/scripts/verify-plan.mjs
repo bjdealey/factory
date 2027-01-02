@@ -23,8 +23,10 @@ import { readDropped } from './lib/dropped.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
+import { onlyBumped } from './lib/only-bumped.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { describedSha } from './lib/release-pr.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 import {
   checkMobileSentry,
@@ -47,6 +49,7 @@ const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--staging-t
 Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIssues}.
   next: verify  run the verify workflow with args
         build   factory:ready or in-progress issues are left: run /factory:build first
+        ready   the release PR is a draft that describes develop HEAD: run release-ready.mjs on it
         gate2   the release PR is open and describes develop HEAD: wait for Gate 2
         watch   the release PR merged but its release isn't recorded: watch release.yml
         nothing develop has nothing main lacks
@@ -54,8 +57,6 @@ Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIss
 exit codes: 0 decided, 1 blocked, 2 bad usage, 4 GitHub unreachable`;
 
 const MIGRATIONS = /(^|\/)(migrations?|drizzle|prisma\/migrations)\//;
-/** The release PR's line that names the commit Verify checked, for every kind of product. */
-const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
@@ -73,7 +74,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {boolean} [pending] develop changes files that main lacks
  * @property {boolean} [onlyBumped] develop is the commit the release PR describes, but for its version bump
  * @property {Probe} guard
- * @property {{ number: number, url: string, body: string } | null} releasePr open, develop → main
+ * @property {{ number: number, url: string, body: string, isDraft?: boolean } | null} releasePr open, develop → main
  * @property {string} developSha
  * @property {number} ahead commits develop has that main lacks
  * @property {number} mainAhead commits main has that develop lacks
@@ -295,14 +296,12 @@ export function assess(facts, { plugin }) {
       releasePr: facts.gate2.pr,
     };
   }
-  if (facts.releasePr) {
-    const dossierSha = DOSSIER_SHA.exec(facts.releasePr.body)?.[1] ?? '';
-    if (dossierSha && (facts.developSha.startsWith(dossierSha) || facts.onlyBumped)) {
-      return decided(
-        'gate2',
-        `release PR #${facts.releasePr.number} is open and describes develop HEAD`,
-      );
-    }
+  const { releasePr } = facts;
+  const described = releasePr ? describedSha(releasePr) : '';
+  const current =
+    described !== '' && (facts.developSha.startsWith(described) || Boolean(facts.onlyBumped));
+  if (releasePr && current && !releasePr.isDraft) {
+    return decided('gate2', `release PR #${releasePr.number} is open and describes develop HEAD`);
   }
   const ready = [
     check(
@@ -327,6 +326,13 @@ export function assess(facts, { plugin }) {
       `${buildIssues.length} issue(s) still to build: ${buildIssues.map((i) => `#${i.number}`).join(', ')}`,
     );
   }
+  // After the issues: a fix that was filed makes the PR a draft, which still describes develop until it's built. And only
+  // with all of main in develop: release-ready.mjs refuses a PR that conflicts, and bringing main in is what puts it right.
+  if (releasePr && current && facts.mainAhead === 0)
+    return decided(
+      'ready',
+      `release PR #${releasePr.number} is a draft and describes develop HEAD: see whether it can be marked ready`,
+    );
   if (facts.ahead === 0)
     return decided('nothing', 'develop has nothing main lacks, so there is nothing to release');
 
@@ -611,29 +617,6 @@ function releaseRun(repo, merge) {
   return run.conclusion === 'success' ? 'done' : 'failed';
 }
 
-/**
- * Whether develop is the commit that the release PR describes, but for the version bump that Verify itself
- * merged after its checks: only the version in package.json, and CHANGELOG.md.
- * @param {string} body @param {string} head
- */
-function onlyBumped(body, head) {
-  const sha = DOSSIER_SHA.exec(body)?.[1];
-  if (!sha || head.startsWith(sha)) return false;
-  try {
-    git(['merge-base', '--is-ancestor', sha, head]);
-    const files = git(['diff', '--name-only', sha, head]).split('\n').filter(Boolean);
-    if (files.some((file) => !['package.json', 'CHANGELOG.md'].includes(file))) return false;
-    const [before, after] = [sha, head].map((at) => {
-      const json = JSON.parse(git(['show', `${at}:package.json`]));
-      return JSON.stringify({ ...json, version: '' });
-    });
-    return before === after;
-  } catch {
-    // This checkout doesn't have that commit, or no package.json: verify again.
-    return false;
-  }
-}
-
 /** How often this starts over because develop moved on, and until when it does so without a preview's time limit. */
 const RESTARTS = 3;
 const RESTART_MS = 45 * 60_000;
@@ -723,7 +706,7 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
       '--state',
       'open',
       '--json',
-      'number,url,body',
+      'number,url,body,isDraft',
     ]);
     const releasing = ledger.gates?.gate2?.pr;
     const view = releasing
@@ -743,7 +726,7 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
           releaseRun: releaseRun(repo, view.mergeCommit?.oid),
           pending: git(['diff', '--name-only', 'origin/main...origin/develop']).trim() !== '',
         }),
-      onlyBumped: releasePr ? onlyBumped(releasePr.body, developSha) : false,
+      onlyBumped: releasePr ? onlyBumped(describedSha(releasePr), developSha) : false,
       guard,
       releasePr,
       developSha,

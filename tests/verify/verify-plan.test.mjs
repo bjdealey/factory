@@ -13,6 +13,7 @@ import { readDropped } from '../../plugins/factory/scripts/lib/dropped.mjs';
 import { ghRun } from '../../plugins/factory/scripts/lib/gh.mjs';
 import { decide, findingIssue } from '../../plugins/factory/scripts/lib/fix-loop.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
+import { verifiedMarker } from '../../plugins/factory/scripts/lib/release-pr.mjs';
 import {
   assess,
   deployBlockers,
@@ -396,6 +397,33 @@ describe('verify-plan assess', () => {
     const releasePr = { number: 41, url: '', body };
     assert.equal(plan({ releasePr, onlyBumped: true }).next, 'gate2');
     assert.equal(plan({ releasePr, onlyBumped: false }).next, 'verify');
+  });
+
+  it('a draft that describes develop is to be marked ready, once nothing is left to build', () => {
+    const developSha = 'd'.repeat(40);
+    const next = (/** @type {Record<string, any>} */ extra) => plan({ developSha, ...extra }).next;
+    const old = `## Evidence\n- Staging: ${STAGING} (sha ${developSha.slice(0, 7)})\n`;
+    const draft = (/** @type {string} */ body) => ({
+      ...{ number: 41, url: '', body, isDraft: true },
+    });
+    const releasePr = draft(`${old}${verifiedMarker(developSha)}\n`);
+    const result = plan({ developSha, releasePr });
+    assert.deepEqual([result.next, result.ok, result.releasePr], ['ready', true, 41]);
+    assert.equal(next({ releasePr, ahead: 0 }), 'ready');
+    const before = draft(verifiedMarker('9'.repeat(40)));
+    assert.equal(next({ releasePr: before, onlyBumped: true }), 'ready');
+    assert.equal(next({ releasePr: before, onlyBumped: false }), 'verify');
+    // release-ready.mjs goes by the marker alone, so a draft without one is verified again.
+    assert.equal(next({ releasePr: draft(old) }), 'verify');
+    // A fix that was filed made it a draft, and is built first.
+    assert.equal(next({ releasePr, openTasks: [task(5, 'factory:ready')] }), 'build');
+    assert.equal(next({ releasePr, openTasks: [task(5, 'factory:blocked')] }), 'blocked');
+    // main has commits that develop lacks: those come into develop first, or the PR could conflict for ever.
+    const behind = plan({ developSha, releasePr, mainAhead: 1 });
+    assert.equal(behind.next, 'blocked');
+    assert.equal(behind.checks.find((c) => !c.ok)?.id, 'develop-has-main');
+    // Ready for review, it's at Gate 2, whoever pressed the button.
+    assert.equal(next({ releasePr: { ...releasePr, isDraft: false } }), 'gate2');
   });
 
   it('checks the guard before anything else, even a merged release PR', () => {
@@ -919,14 +947,16 @@ describe('verify-plan.mjs', () => {
       assert.ok(start);
       const verified = commit({ version: '0.1.0', dependencies: { a: '1' } });
       const body = `## Evidence\n- Staging: https://x.example (sha ${verified.slice(0, 7)})\n`;
-      const next = async () => {
-        const prs = [{ number: 41, url: 'u', body, base: 'main', head: 'develop', state: 'OPEN' }];
+      const next = async (/** @type {Record<string, unknown>} */ more = {}) => {
+        const pr = { number: 41, url: 'u', body, base: 'main', head: 'develop', state: 'OPEN' };
+        const prs = [{ ...pr, ...more }];
         const state = { variables: [], secrets: [], releases: [], issues: [], runs: [], prs };
         writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
         return (await plan({ STAGING_URL: '' }, '', ['--ci-timeout', '0'])).json.next;
       };
       commit({ version: '0.2.0', dependencies: { a: '1' } }, 'CHANGELOG.md');
       assert.equal(await next(), 'gate2');
+      assert.equal(await next({ isDraft: true, body: verifiedMarker(verified) }), 'ready');
       commit({ version: '0.2.0', dependencies: { a: '2' } });
       assert.equal(await next(), 'blocked', 'no ci: it went on to verify again');
       commit({ version: '0.2.0', dependencies: { a: '1' } }, 'app.js');

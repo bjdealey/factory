@@ -36,8 +36,8 @@ export function issueOf(pull, repo) {
   return { issue: closes[0] };
 }
 
-/** This cycle's spec PR, as Build and Gate 1 have it. @param {string} repo */
-function specPr(repo) {
+/** This product's ledger. Throws ApprovalError when it can't be used. @param {string} [repo] the repo that it must be for */
+export function ledgerOf(repo) {
   const path = join(resolveFactoryDir(), 'ledger.json');
   if (!existsSync(path)) throw new ApprovalError('there is no factory ledger here to find it with');
   let ledger;
@@ -46,9 +46,16 @@ function specPr(repo) {
   } catch {
     throw new ApprovalError("the factory ledger can't be read. /factory:resume rebuilds it");
   }
-  if (String(ledger?.repo).toLowerCase() !== repo.toLowerCase())
+  if (repo !== undefined && String(ledger?.repo).toLowerCase() !== repo.toLowerCase())
     throw new ApprovalError(`the factory ledger here isn't for ${repo}`);
-  const pr = ledger.gates?.gate1?.pr;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(ledger?.repo ?? ''))
+    throw new ApprovalError("the factory ledger doesn't say which repo it's for");
+  return ledger;
+}
+
+/** This cycle's spec PR, as Build and Gate 1 have it. @param {string} repo */
+export function specPr(repo) {
+  const pr = ledgerOf(repo).gates?.gate1?.pr;
   if (!Number.isSafeInteger(pr) || pr < 1)
     throw new ApprovalError('the factory ledger has no spec PR');
   return pr;
