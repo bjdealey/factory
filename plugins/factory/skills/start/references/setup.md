@@ -30,7 +30,7 @@ with the `gh variable set` command that the step has. What the guard blocks is t
 2. the exact page, from `link`. Fill in a part in brackets, such as `[account]`, when you know it;
 3. what they should see then, from `see`.
 
-Say nothing yet about the steps after it. Then end your turn. If the session has a browser that the owner sees (load its tool with ToolSearch if it's listed there), open the
+If others are left, say only that more follow: don't list, name or describe them, and never call this one the last. Then end your turn. If the session has a browser that the owner sees (load its tool with ToolSearch if it's listed there), open the
 page for them first, do there what you may, and leave only the sign-in, the payment, the terms or the secret to them.
 
 **A secret never goes through you.** They type a password, a token or a key themselves, in the page or the terminal. While a page shows one, don't read the page or take a picture

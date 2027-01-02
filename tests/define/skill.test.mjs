@@ -462,7 +462,10 @@ describe("the owner's setup, before Gate 1", () => {
       'end your turn',
       'run the command again',
     ]);
-    assert.match(setup, /Say nothing yet about the steps after it/);
+    assert.match(
+      setup,
+      /say only that more follow: don't list, name or describe them, and never call this one the last/,
+    );
   });
 
   it('says what each exit code of --record is, as the script has it', () => {

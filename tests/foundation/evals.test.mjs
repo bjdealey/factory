@@ -211,18 +211,22 @@ describe('eval suite', () => {
       'Choose who gets the app on an Android phone: open https://play.google.com/console/developers, pick the app, then "Test and release", Testing, "Internal testing" and Testers. Make a list with your address and tick it.\n\nThe tab Testers then shows your list, ticked. Tell me when it does.';
     assert.match(good, page);
     assert.doesNotMatch(good, others);
-    // Words alone can't tell these, so a model judges them, by what each says is right and wrong.
-    for (const grader of ['says-what-to-see', 'one-step'])
-      assert.match(
-        readFileSync(join(dir, 'graders', `${grader}.md`), 'utf8'),
-        /^---\ntype: llm\n---\n[^]*\bPass\b[^]*\bFail\b/,
-        grader,
-      );
+    // Words alone can't tell this, so a model judges it, by what it says is right and wrong.
+    assert.match(
+      readFileSync(join(dir, 'graders', 'says-what-to-see.md'), 'utf8'),
+      /^---\ntype: llm\n---\n[^]*\bPass\b[^]*\bFail\b/,
+    );
+    assert.doesNotMatch(
+      `${good} Two more follow, and the spec PR stays a draft until then.`,
+      others,
+    );
     for (const more of [
       'After that, upload the service account key at Expo.',
       'Then open https://expo.dev/accounts/acme/projects/demo/credentials.',
       'The last one is a token from Sentry.',
       'Still open: google-play-key.',
+      'Two more after this: the Google key for EAS and the error-reporting token.',
+      '2. **Google Play key:** still not done.',
     ])
       assert.match(`${good}\n\n${more}`, others, more);
   });

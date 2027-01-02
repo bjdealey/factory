@@ -348,7 +348,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --
 ```
 
 Commit and push the record, and bring the body's "Setup" up to date with it. While a step is left, record no gate and don't wait for the merge: tell the user that the PR is a
-draft until the step is done.
+draft until the setup is done. **Give them only `next`**: what to do, its `link` written out, and what they should see then. The others that are open are for you: say at most that more
+follow, and never which.
 
 **Mark it ready only when `check-design.mjs` and `--record` have both exited 0** on what is pushed now:
 
