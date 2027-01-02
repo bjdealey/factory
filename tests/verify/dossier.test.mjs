@@ -116,6 +116,59 @@ describe('renderDossier', () => {
       'utf8',
     );
     assert.match(input, /result\.drawn && \{ drawn: result\.drawn \}/);
+    assert.match(input, /result\.controls && \{ controls: result\.controls \}/);
+  });
+
+  it('says how many drawn controls worked, which were not tried and why, and which were dropped', () => {
+    const comment = 'https://github.com/o/r/pull/41#issuecomment-9';
+    const one = (/** @type {string} */ control, /** @type {string} */ reason) => ({
+      ...{ control, does: 'pays for it', reason, note: 'a real card' },
+    });
+    const notTried = [
+      one('list.a', 'payment'),
+      one('list.b', 'account'),
+      one('list.c', 'device'),
+      {
+        ...one('list.d', 'third-party'),
+        ...{
+          does: 'asks @team\n## Budget <!-- x',
+          note: 'see #12 </details> ![x](https://x.test/y)',
+        },
+      },
+    ];
+    const dropped = [{ control: 'list.sold', does: 'shows the sold', issue: 12, comment }];
+    const controls = { total: 7, worked: 3, notTried, dropped };
+    const text = renderDossier({ ...INPUT, controls });
+    assert.deepEqual(checkDossier(text), []);
+    const evidence = text.split('\n## Evidence\n')[1].split('\n## ')[0];
+    assert.match(evidence, /- Controls on the drawn screens: 3 of 7 worked when tried\.\n/);
+    const [, tried, gone] = evidence.split(/- \*\*(?:Not tried|Dropped since the design):\*\*\n/);
+    assert.match(tried, /- `list\.a` \(pays for it\): it needs a payment\. a real card\n/);
+    assert.match(tried, /- `list\.b` .*: it needs a real account\./);
+    assert.match(tried, /- `list\.c` .*: it needs a device\./);
+    assert.match(
+      tried,
+      /- `list\.d` \(asks @\u200bteam ## Budget &lt;!-- x\): it needs another company\. see #\u200b12 &lt;\/details> !\u200b\[x\]\(https:\/\/x\.test\/y\)\n/,
+    );
+    assert.ok(
+      gone.startsWith(
+        `  - \`list.sold\` (shows the sold): [the owner's comment](${comment}), done in #12\n`,
+      ),
+      gone,
+    );
+    assert.match(text, /Read before merging:.*4 drawn controls not tried, 1 control dropped since/);
+
+    const mail = [{ ...one('list.a', 'account'), note: 'needs qa1@example.com' }];
+    const named = renderDossier({ ...INPUT, controls: { ...controls, notTried: mail } });
+    assert.match(checkDossier(named).join(), /an email address/);
+
+    const fine = renderDossier({
+      ...INPUT,
+      controls: { total: 2, worked: 2, notTried: [], dropped: [] },
+    });
+    assert.match(fine, /2 of 2 worked/);
+    assert.doesNotMatch(fine, /Not tried|Dropped since|not tried/);
+    assert.doesNotMatch(renderDossier(INPUT), /[Cc]ontrols/);
   });
 
   it('warns when the release changes factory files, and says None otherwise', () => {

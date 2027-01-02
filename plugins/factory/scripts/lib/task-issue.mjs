@@ -15,7 +15,7 @@ import { validate } from './schema.mjs';
 /** Most files an issue should touch before it's split (SPEC-define, "Size"). */
 export const MAX_LIKELY_FILES = 5;
 const MARKER =
-  /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?\s*-->/;
+  /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?(?:\s+(?:drops|comment)=[^>]*)?\s*-->/;
 
 /**
  * @typedef {object} Removal
@@ -487,6 +487,20 @@ export const taskKey = (body) => MARKER.exec(body)?.[1];
  * @param {string} body
  */
 export const taskCycle = (body) => MARKER.exec(body)?.[2] ?? FIRST_CYCLE;
+
+/**
+ * The controls of the design that an issue takes out, and the address of the owner's comment that asks for it. Null for an
+ * issue that drops none.
+ * @param {string} body
+ * @returns {{ controls: string[], comment: string } | null}
+ */
+export function taskDrops(body) {
+  const marker = /<!--\s*factory:task v1\s([^>]*)-->/.exec(body)?.[1] ?? '';
+  const drops = /(?:^|\s)drops=(.*?)(?=\s+\w+=|\s*$)/s.exec(marker)?.[1];
+  if (drops === undefined) return null;
+  const comment = /(?:^|\s)comment=(\S+)/.exec(marker)?.[1] ?? '';
+  return { controls: [...new Set(drops.split(/[\s,]+/).filter(Boolean))], comment };
+}
 
 /** The labels a planned issue gets. @param {PlannedIssue} issue */
 export const taskLabels = (issue) => [

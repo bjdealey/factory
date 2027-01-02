@@ -31,7 +31,7 @@ line comments in "lines", unless linesUnread is true: they couldn't be read. An 
 exit codes: 0 something happened, 2 bad usage, 4 GitHub unreachable, 8 --timeout passed`;
 
 /** Who counts as a reviewer: GitHub's author associations for people with write access. */
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 export const REPLY_MARKER = '<!-- factory:reply -->';
 /** In a reply: everything up to this time was answered. A comment made later wasn't, even if it's older than the reply. */
 const HANDLED = /<!-- factory:handled (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) -->/;

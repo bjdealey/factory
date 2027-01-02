@@ -32,6 +32,16 @@ export function redactRailwayUrls(text) {
 export const quietText = (text) =>
   text.replace(/@(?=\w)|#(?=\d)|\bGH-(?=\d)|\bgithub(?=\.com\/)/gi, (sign) => `${sign}\u200b`);
 
+/**
+ * The words of a page, or of a tester who quotes one, on one line of an issue or a PR: nothing in them that GitHub acts on,
+ * no HTML, such as a comment that hides what comes after it, and no picture that loads.
+ * @param {string} text
+ */
+export const harmlessText = (text) =>
+  quietText(text.replace(/\s+/g, ' ').trim())
+    .replaceAll('<', '&lt;')
+    .replace(/!(?=\[)/g, '!\u200b');
+
 const TEXT_FLAGS = new Set(['--title', '-t', '--body', '-b', '--comment', '-c']);
 
 /**

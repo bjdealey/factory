@@ -57,7 +57,23 @@ picture, in each drawn state:
 - **A mobile app** is compared by the screenshots that its preview run kept, as the artifacts `preview-android` and `preview-ios`: `app-pictures.mjs`
   downloads them. When it can't, as may happen in a cloud session, a warning says so. **An extension** is compared by pictures of its built screens in Chromium.
 
-Without `spec/design/` nothing is compared, and the checks are as above.
+The same check also tries every control on those screens: each link, button, field, tick box and choice, as `args.controls` lists them from the pages on `develop`.
+
+- **`worked`** needs a note of what was done and seen. For a mobile app, the note names the flow that used it, and that flow must have passed in the preview run.
+- **`failed`** blocks. It becomes an issue for Build that names the control, the screen and what it has to do. Those with one cause share an issue.
+- **`not-tried`** counts only for `payment`, `account`, `device` or `third-party`. The release PR lists it with the reason.
+- **Anything else** is asked for once more. What is missing then makes the check unfinished, and Verify blocks. A warning names those controls.
+- **Dropped by the owner:** `verify-plan.mjs` leaves out a control that an issue's marker `drops`, once a merged PR has closed that issue and the comment that it names is there, by someone who may write to the
+  repo. The comment must be on a release PR (into `main`, labelled `factory:release`), and unchanged since the issue was made. A drop ends when a page of that control's screen changes on `develop` after the
+  comment: the design was drawn again. The release PR lists those that are dropped. When one of these isn't so, the control is still expected, and a warning says why. So does one for a name that the design doesn't have.
+- **How many calls:** one agent tries at most 20 controls. The sweep takes the first 20, so a product with up to 20 costs no extra call. Each further 20 is one more, and each batch with something left out is asked once more.
+  With 150 controls that is 7 calls more than without them, and at most 15. They are in the run's `agentCalls`, and so in the release PR's budget, but not in the estimate of 20 for Verify in the spec PR.
+- **Still failing after the last fix loop:** `fix-loop.mjs` tells the user which control, what it does instead, and what they can do: drop it in a comment on the release PR, if one is open, say what it should do
+  instead, or have it tried again.
+
+After a fix, every control is tried again, as every check runs again.
+
+Without `spec/design/` nothing is compared or tried, and the checks are as above.
 
 ## Weighing findings
 

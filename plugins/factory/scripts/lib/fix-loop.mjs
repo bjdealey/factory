@@ -2,6 +2,7 @@
 // Verify's fix loop (SPEC-verify, Phase B): what happens after the checks, and how many loops
 // have run. Pure. A loop is one round of found-in-verify issues built and verified again; the
 // loop number is read back from the issues' markers, so it survives a closed session.
+import { harmlessText } from './public-text.mjs';
 import { renderTaskIssue } from './task-issue.mjs';
 
 export const MAX_LOOPS = 2;
@@ -18,6 +19,8 @@ export const FOUND_MARKER = /<!--\s*factory:found-in-verify loop=(\d+)/;
  * @property {'web' | 'api' | 'mobile' | 'extension' | 'shared'} area
  * @property {string} verify
  * @property {string[]} files
+ * @property {(import('./design.mjs').Control & { note: string })[]} [controls] the drawn controls that failed for this
+ *   reason, each with what the tester saw
  *
  * @typedef {object} VerifyResult
  * @property {'pass' | 'fail' | 'incomplete'} status
@@ -53,19 +56,45 @@ export function currentLoop(issues, since) {
 }
 
 /**
+ * What failed on the drawn screens, in the owner's words: what it should do, on which screen, and what it does. It goes in a
+ * shell command and in the ledger, so without quotes and signs that a shell reads.
+ * @param {Finding[]} findings
+ */
+function failedControls(findings) {
+  const controls = new Map(findings.flatMap((f) => (f.controls ?? []).map((c) => [c.control, c])));
+  return [...controls.values()]
+    .map(
+      ({ control, screen, does, note }) =>
+        `'${does}' on the screen ${screen} (${control})${note ? `: ${note}` : ''}`,
+    )
+    .join('; ')
+    .replace(/["`]/g, "'")
+    .replace(/[$\\]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+/** Whether what remains after the last fix loop is something drawn, which the owner can also drop. @param {any} result @param {number} loop */
+export const isStuckOnControl = (result, loop) =>
+  result?.status === 'fail' &&
+  loop >= MAX_LOOPS &&
+  result.blocking.some((/** @type {Finding} */ f) => f.controls?.length);
+
+/**
  * What to do with a Verify result.
  * @param {VerifyResult | null} result
  * @param {number} loop fix loops already run
  * @param {number} [maxLoops]
+ * @param {{ url: string } | null} [releasePr] the open one, where the owner can drop something drawn
  * @returns {Decision}
  */
-export function decide(result, loop, maxLoops = MAX_LOOPS) {
+export function decide(result, loop, maxLoops = MAX_LOOPS, releasePr = null) {
   if (!result || result.status === 'incomplete') {
     const missing = result?.missing?.join(', ') || 'every';
+    const failed = failedControls(result?.blocking ?? []);
     return {
       next: 'blocked',
       loop,
-      reason: `the ${missing} check(s) didn't finish: run /factory:verify again`,
+      reason: `the ${missing} check(s) didn't finish: run /factory:verify again${failed ? `. This already failed: ${failed}` : ''}`,
       file: [],
     };
   }
@@ -83,6 +112,19 @@ export function decide(result, loop, maxLoops = MAX_LOOPS) {
   const forBuild = result.blocking.filter((f) => f.fixBy === 'build');
   const forYou = result.blocking.filter((f) => f.fixBy === 'you');
   if (loop >= maxLoops) {
+    const stuck = result.blocking.filter((f) => f.controls?.length);
+    if (stuck.length) {
+      const others = result.blocking.filter((f) => !f.controls?.length);
+      const drop = releasePr
+        ? `To go without it, say so in a comment on the release PR, ${releasePr.url}, and then run /factory:verify.`
+        : "It can't be dropped yet, as that takes a comment on the release PR, and none is open.";
+      return {
+        next: 'blocked',
+        loop,
+        reason: `Something that you approved in the design still doesn't work after ${maxLoops} fix loops: ${failedControls(stuck)}. ${drop} Or say here what it should do instead, or run /factory:verify to have it tried again.${others.length ? ` Also still blocking: ${others.map((f) => f.title).join('; ')}.` : ''}`,
+        file: [],
+      };
+    }
     const first = result.blocking[0];
     return {
       next: 'blocked',
@@ -133,9 +175,20 @@ export function findingIssue(finding, loop, index, platform) {
     {
       key,
       title: finding.title,
-      goal: finding.problem,
+      goal: [
+        finding.controls?.length ? harmlessText(finding.problem) : finding.problem,
+        ...(finding.controls?.length
+          ? [
+              '',
+              'What the approved design promises, and has to work:',
+              ...finding.controls.map(
+                (c) => `- ${c.control}, on the screen ${c.screen}: ${harmlessText(c.does)}`,
+              ),
+            ]
+          : []),
+      ].join('\n'),
       acceptance: [
-        finding.fix,
+        finding.controls?.length ? harmlessText(finding.fix) : finding.fix,
         `Verify's ${checks} ${ids.length > 1 ? 'pass' : 'passes'} ${WHERE[platform ?? ''] ?? 'against staging'}`,
       ],
       verify: finding.verify || 'pnpm factory:check',

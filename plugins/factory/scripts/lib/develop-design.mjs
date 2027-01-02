@@ -7,15 +7,18 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DESIGN_DIR, SCREENS_FILE, readDesign, readScreens } from './design.mjs';
+import { DESIGN_DIR, SCREENS_FILE, readControls, readDesign, readScreens } from './design.mjs';
 import { resolveFactoryDir } from './paths.mjs';
+import { PRODUCT_FILE } from './product.mjs';
 
 /**
  * @typedef {object} DevelopDesign
@@ -30,6 +33,13 @@ function git(...args) {
   if (out.status === 0) return out.stdout;
   const [line] = (out.stderr?.toString() || String(out.error ?? '')).trim().split('\n');
   throw new Error(`git ${args[0]}: ${line}`);
+}
+
+/** The files of a commit at these paths, by their names in the repo. @param {string} commit @param {string[]} paths */
+function filesAt(commit, ...paths) {
+  const listed = git('ls-tree', '-z', '--full-tree', commit, '--', ...paths).toString();
+  const blobs = [...listed.matchAll(/100\d{3} blob ([0-9a-f]+)\t([^\0]+)\0/g)];
+  return new Map(blobs.map(([, blob, path]) => [path, git('cat-file', 'blob', blob)]));
 }
 
 /** Whether a folder has these files as they are here. @param {string} folder @param {Map<string, Buffer>} files */
@@ -154,11 +164,28 @@ function copyDesign(files, { pictures }) {
  * @returns {DevelopDesign | null}
  */
 export function developDesign(commit) {
-  const listed = git('ls-tree', '-z', '--full-tree', commit, '--', `${DESIGN_DIR}/`).toString();
-  if (!listed) return null;
-  const blobs = [...listed.matchAll(/100\d{3} blob ([0-9a-f]+)\t([^\0]+)\0/g)];
-  const files = new Map(blobs.map(([, blob, path]) => [path, git('cat-file', 'blob', blob)]));
-  return copyDesign(files, { pictures: true });
+  if (!git('ls-tree', '--full-tree', commit, '--', `${DESIGN_DIR}/`).length) return null;
+  return copyDesign(filesAt(commit, `${DESIGN_DIR}/`), { pictures: true });
+}
+
+/**
+ * The controls of the design at a commit, or null when it has none. Throws with the reason when they can't be read. They come from
+ * the pages themselves, since a copy has other line breaks, and beside the commit's own settings, which say what the product is.
+ * @param {string} commit
+ */
+export function developControls(commit) {
+  const files = filesAt(commit, `${DESIGN_DIR}/`, PRODUCT_FILE);
+  const folder = mkdtempSync(join(tmpdir(), 'factory-controls-'));
+  try {
+    for (const [path, bytes] of files) {
+      if (path.endsWith('.png')) continue;
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), bytes);
+    }
+    return readControls(folder);
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 /**

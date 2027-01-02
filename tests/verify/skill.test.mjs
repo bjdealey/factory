@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { taskDrops, taskKey } from '../../plugins/factory/scripts/lib/task-issue.mjs';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/factory/', import.meta.url));
 const read = (/** @type {string} */ path) =>
@@ -143,6 +144,59 @@ describe('the verify skill', () => {
     assert.match(
       text,
       /lists `problems`, .* or a picture can't be opened, add a warning that says/,
+    );
+  });
+
+  it('says how controls are tried, what each reason means, and what is never done to try one', () => {
+    const tester = read('agents/tester.md');
+    const part = tester.split('## Trying every control')[1]?.split('\n## ')[0] ?? '';
+    const text = part.replace(/\s+/g, ' ');
+    const workflow = read('workflows/verify.js');
+    assert.match(workflow, /"Trying every control" in your instructions/);
+    assert.match(text, /^ Only when the prompt lists controls\./);
+    const reasons = [...part.matchAll(/^ {2}- `([\w-]+)`: /gm)].map((m) => m[1]);
+    assert.deepEqual(reasons, ['payment', 'account', 'device', 'third-party']);
+    assert.match(workflow, new RegExp(`REASONS = \\['${reasons.join("', '")}'\\]`));
+    assert.match(text, /not "couldn't find it", "no time"/);
+    assert.match(text, /A control that you couldn't find has failed/);
+    assert.match(text, /Never pay with real money, never send anything to a real person/);
+    assert.match(text, /delete only what you made yourself/);
+    assert.match(
+      text,
+      /stop its request in your own browser with `page\.route`.*answer it there as the server would/,
+    );
+    assert.match(text, /the `note` says that the server's answer was made up/);
+    assert.match(text, /Never write the address or the password of an account that you made/);
+    assert.match(text, /Make one finding for each cause/);
+    assert.match(text, /only when a flow of the preview run used it/);
+    assert.match(text, /git show <sha>:apps\/mobile\/\.maestro\/<flow>\.yaml/);
+  });
+
+  it('marks an issue that drops a control so that verify-plan.mjs can read it', () => {
+    const marker = /<!-- factory:task v1 key=<key> drops=.*-->/.exec(SKILL)?.[0] ?? '';
+    const url = 'https://github.com/o/r/pull/41#issuecomment-9';
+    const body = marker
+      .replaceAll('<screen>.<control>', 'list.sold')
+      .replace('<key>', 'no-sold')
+      .replace('<url>', url);
+    assert.deepEqual(taskDrops(body), { controls: ['list.sold'], comment: url });
+    assert.equal(taskKey(body), 'no-sold');
+    assert.equal(taskDrops('<!-- factory:task v1 key=no-sold -->\n drops=list.sold'), null);
+    const spaced = body.replace('list.sold,', 'list.sold, ');
+    assert.equal(taskKey(spaced), 'no-sold');
+  });
+
+  it('makes each way out of a control that still fails work', () => {
+    const part =
+      SKILL.split('### What the user said of a drawn control')[1]?.split('\n## ')[0] ?? '';
+    assert.match(SKILL, /\| `verify` .*"What the user said of a drawn control"/);
+    assert.match(part, /wait-pr\.mjs" <releasePr> --unanswered --poll --timeout 0/);
+    assert.match(part, /`ledger unblock` before `set-stage`/);
+    assert.match(part, /The user merges that one/);
+    const batch = /const BATCH = (\d+);/.exec(read('workflows/verify.js'))?.[1];
+    assert.match(
+      read('skills/verify/references/checks.md'),
+      new RegExp(`tries at most ${batch} controls`),
     );
   });
 

@@ -52,7 +52,7 @@ unblock` first: the user has dealt with the block. Then:
 
 | `next`    | What you do                                                                                                                                                                                                                 |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify`  | Go to step 2.                                                                                                                                                                                                               |
+| `verify`  | If `args` has `design` and `releasePr` isn't null, first see "What the user said of a drawn control" in step 3. Then go to step 2.                                                                                                                                                                                                               |
 | `build`   | Issues are still to build (`buildIssues`). `ledger set-stage build`, say so in one line, and invoke `factory:build` with the Skill tool. Build hands back here when it's done.                                              |
 | `gate2`   | The release PR (`releasePr`) is open and describes `develop` HEAD: go to step 5.                                                                                                                                            |
 | `watch`   | The release PR (`releasePr`) merged, but its release isn't recorded yet, or it's being run again: go to step 6.                                                                                                                                      |
@@ -84,6 +84,16 @@ your turn: you're woken when it finishes. Don't poll it.
 | `release` | Go to step 4.                                                                                                                                                                                                |
 | `fix`     | It filed `issues` as `factory:ready`, `factory:found-in-verify`. Say in one line what Verify found and that Build fixes it (`reason` gives the loop). `ledger set-stage build`, then invoke `factory:build`. |
 | `blocked` | `ledger block "<reason>" [--issue <first issue>]`, then report a table of the blocking findings (check, title, fix, issue) and the warnings. Stop.                                                           |
+
+### What the user said of a drawn control
+
+When something drawn still fails after the last loop, the `reason` names it and says what the user can do. Show them the whole of it. Each way has to work when they take it:
+
+- **They commented on the open release PR.** Nothing waits for that while the stage is `blocked`. So step 1 looks: run
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.mjs" <releasePr> --unanswered --poll --timeout 0`. On `comment`, deal with each as step 5 says, but run `ledger unblock` before `set-stage`. On `timeout`, go on.
+- **They said here what it should do instead.** File that as a change request, as step 5 says, without `drops`. Verify goes by what the page in `spec/design/` says that the control does, and Build may not change that. So also open a PR into
+  `develop` with only that page's new `data-does`, and what it changes in the picture (`check-design.mjs --make`). The user merges that one. Tell them so, and that the control is expected as it was drawn until then.
+- **They ran `/factory:verify` again.** Every control is tried again. If it still fails, Verify blocks again.
 
 ## 4. Merge the version bump, then open the release PR
 
@@ -148,7 +158,9 @@ and act on its JSON alone. If two waits report the same comment, act on it once.
 
 A change request: file it with `gh.mjs issue create` in the issue format Define uses (Goal,
 Acceptance criteria, Verify, Likely files, Spec, Depends on, Risk), labelled `factory:task`,
-`factory:ready`, `risk:<level>` and `area:<area>`; run `ledger.mjs issue <n> ready`; reply with
+`factory:ready`, `risk:<level>` and `area:<area>`. When the comment drops something that was drawn, such as a button, the
+issue's first line names each control of it, as the release PR or `data-control` in `spec/design/` has them, and the comment's `url`, or Verify goes on expecting it:
+`<!-- factory:task v1 key=<key> drops=<screen>.<control>,<screen>.<control> comment=<url> -->`. What a review says has no such address, so ask for it as an ordinary comment first. Then run `ledger.mjs issue <n> ready`; reply with
 the issue's link; then `ledger set-stage build` and invoke `factory:build`. Build hands back
 here, step 1 sees `develop` moved past the dossier, and Verify runs again and updates the same
 release PR.

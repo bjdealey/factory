@@ -18,7 +18,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
 import { untried } from './lib/dossier.mjs';
-import { developDesign } from './lib/develop-design.mjs';
+import { developControls, developDesign } from './lib/develop-design.mjs';
+import { readDropped } from './lib/dropped.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
@@ -86,6 +87,8 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {Probe} skills
  * @property {import('./lib/develop-design.mjs').DevelopDesign | { problem: string } | null} [design] the drawn screens on
  *   develop: null when it has none, and a problem when they can't be read
+ * @property {import('./lib/design.mjs').Control[]} [controls] what can be pressed, filled in or followed on those screens
+ * @property {{ dropped: import('./lib/dropped.mjs').Dropped[], warnings: string[] }} [drops] those that the owner dropped since
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
  * @property {MobilePreview | null} [app] a mobile product's preview run, read with ci
@@ -426,6 +429,7 @@ export function assess(facts, { plugin }) {
     if (!check('sentry', ok, detail, fix)) return failed();
   }
 
+  const dropped = facts.drops?.dropped ?? [];
   const migrations = facts.changedSinceTag.filter((file) => MIGRATIONS.test(file));
   return {
     ...decided('verify', 'every precondition holds'),
@@ -439,25 +443,33 @@ export function assess(facts, { plugin }) {
           : { stagingUrl: preview?.url ?? '' }),
       sha: facts.developSha,
       // Left out without a design, so that such a product's checks stay as they were.
-      ...(design && !('problem' in design) && { design }),
+      ...(design &&
+        !('problem' in design) && {
+          design,
+          controls: facts.controls?.filter((c) => !dropped.some((d) => d.control === c.control)),
+          ...(dropped.length && { dropped }),
+        }),
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
       loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
-      warnings: [facts.sentry?.warning ?? '', extension ? untried(ci?.url ?? '') : ''].filter(
-        Boolean,
-      ),
+      warnings: [
+        facts.sentry?.warning ?? '',
+        extension ? untried(ci?.url ?? '') : '',
+        ...(facts.drops?.warnings ?? []),
+      ].filter(Boolean),
     },
   };
 }
 
-/** The drawn screens at a commit of develop. @param {string} sha @returns {Facts['design']} */
+/** The drawn screens at a commit of develop, and their controls. @param {string} sha @returns {Pick<Facts, 'design' | 'controls'>} */
 function readDesignOn(sha) {
   try {
-    return developDesign(sha);
+    const design = developDesign(sha);
+    return design ? { design, controls: developControls(sha) ?? undefined } : { design };
   } catch (err) {
-    return { problem: /** @type {Error} */ (err).message };
+    return { design: { problem: /** @type {Error} */ (err).message } };
   }
 }
 
@@ -781,7 +793,9 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
     };
     let result = assess(facts, { plugin });
     if (result.next === 'read-deploy') {
-      facts.design = readDesignOn(developSha);
+      Object.assign(facts, readDesignOn(developSha));
+      if (facts.controls && facts.design && 'screens' in facts.design)
+        facts.drops = readDropped(repo, developSha, facts.controls, facts.design.screens);
       // One that can't be read stops here, before the long wait.
       result = assess(facts, { plugin });
     }

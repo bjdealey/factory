@@ -130,6 +130,51 @@ warning that says so and why. Return a state that you then saw on no platform wi
 Return `states` with one entry for each line of the list: its `screen`, its `state`, `compared`, and a `note`. The `note` is empty for a state that you compared, and otherwise says in a few words why you didn't: one with a note counts as
 not compared. What you compared only in part, such as without its dark picture, goes in a warning. The release PR shows all this, so leave out addresses and folders.
 
+## Trying every control
+
+Only when the prompt lists controls. The owner was promised that everything drawn works, so use each one on the built product, the way a user would, and look at
+what happens. Each is named `<screen>.<control>`, and its page has it as `data-control`, with the text and the place to find it by. The built product doesn't have that name. Where it's
+in each row of a list, try it in one row.
+
+- **Make your own data first,** through the product's own screens: a new account with a made-up address at example.com, and the entries that the controls need. Change and
+  delete only what you made yourself, and never anything that was there before you.
+- **What would change or delete what others made,** such as "Clear all" where everyone shares the data and there are no accounts: stop its request in your own browser with `page.route`, so that it never
+  reaches the server. Check that it asks for the right thing, answer it there as the server would, and look at what the screen then shows. That counts as tried, and the `note` says that the
+  server's answer was made up: "pressed Clear all with its request stopped here: it asked to delete all, and the list showed empty".
+- **Do no real harm.** Never pay with real money, never send anything to a real person, and never act on another company's live service. Go up to that step, and no further.
+- **Look for what it has to do,** and not only for no error: what was saved is still there after a reload, a filter leaves out what it should, and a link opens the page that it names.
+- A control that shows only in one state, such as "Try again", is tried in that state. The section above says how to get there.
+
+Return `controls` with one entry for each line of the list:
+
+- `worked`: you used it, and saw it do what the list says. The `note` says in a few words what you did and what you then saw: "pressed it, and the listing was gone after a reload".
+  One or two words, such as "ok", count as not answered, and so does a note that says that it wasn't tried. Reading the code isn't trying it.
+- `failed`: it isn't there, does nothing, or does something else. The `note` says what happened instead. A control that you couldn't find has failed.
+- `not-tried`, with a `reason`, and only when one of these four is in the way:
+  - `payment`: using it takes real money, and staging has no test payment for it.
+  - `account`: it needs an account that you can't make here, such as a real person's at a bank or at Google.
+  - `device`: it needs something that this machine doesn't have, such as a camera, a printer or a phone.
+  - `third-party`: another company has to answer, or a real person would get something, and nothing stands in for them here.
+
+  The `note` says what it would take. Nothing else is a reason: not "couldn't find it", "no time", "no data" or "looks the same as another one". If you have no result, leave the control out. It's then asked
+  for once more, and a release never goes out on a guess.
+
+Everything that you return is public. Never write the address or the password of an account that you made, also not in a warning: one address stops the release PR. Say "my test account".
+
+**One that failed blocks.** Make one finding for each cause, and name in its `problem` every control that failed for it, by its full name, with its screen and what it has to do. One that is missing is one finding, also
+when the comparison above saw it. The `fix` changes the product, never the design.
+
+**In a mobile app** you can't press anything. There a control was tried only when a flow of the preview run used it. Read the flows as the run had them, with the commit from the prompt:
+`git show <sha>:apps/mobile/.maestro/<flow>.yaml`, and each file that it runs with `runFlow`. A flow finds a control by its `testID` in `apps/mobile/src/` or by its text. It used the control when it taps it or types in it, and then
+checks what that did: that the control is on the screen isn't enough. The prompt says which flows passed.
+
+- `worked`: a flow that used it passed on every platform that it ran on. The `note` starts with that flow's name and a colon: "shortlist: taps Remove, and the listing is gone".
+- `failed`: each flow that uses it failed, or no flow uses it. For the second, the `fix` is a flow that does.
+- `not-tried`: no flow can use it, for one of the four reasons.
+
+**In a browser extension** use them in the flows that you write for the sweep, on the sample pages and the extension's own pages. Never open the live site for it. A link to the site works when it asks for
+the right address.
+
 ## Weighing what you find
 
 - **blocking:** exactly what the prompt says blocks this check. Set `fixBy: "build"` when a code

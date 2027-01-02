@@ -52,6 +52,8 @@ medium: new module boundary between compiler and exporter
   instead of creating a second one, and brings its title, its text and its risk and area labels in line with the plan, unless it's closed or Build may
   have begun it. Lines that this replaces are named in `warnings`, so a change belongs in the plan, and not in the issue. The cycle decides nothing else: Build takes what's labelled
   `factory:ready`.
+  An issue that takes out something drawn, because the owner asked for it on the release PR, also has `drops=<screen>.<control>,<screen>.<control>` and then
+  `comment=<the address of that comment>`, in that order, at the marker's end. The names are as the design has them, in the same capitals. `verify-plan.mjs` reads both with `taskDrops`.
 - **Acceptance criteria:** none names a path in `spec/` outside `spec/design/`, since Build may not
   change the approved spec.
 - **Verify:** one command, in backticks; a fenced `sh` block if the command itself contains a

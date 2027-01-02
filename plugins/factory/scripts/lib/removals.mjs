@@ -78,7 +78,7 @@ export function removalsFor(pull) {
 }
 
 /** What GitHub has at a path, or null when it has nothing there. @param {string} path @returns {any} */
-function getIfThere(path) {
+export function getIfThere(path) {
   try {
     return ghJson(['api', path]);
   } catch (err) {
