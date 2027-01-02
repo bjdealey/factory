@@ -13,7 +13,7 @@
     "module": "bootstrap",
     "scope": "machine",
     "who": "you",
-    "do": "Install pnpm 9 or later.",
+    "do": "Install pnpm 9 or later (on Windows PowerShell, run npm.cmd).",
     "command": "npm install -g pnpm",
     "verify": { "run": ["pnpm", "--version"], "minVersion": "9" }
   },
@@ -41,7 +41,7 @@
     "scope": "machine",
     "who": "you",
     "do": "Sign in to the GitHub CLI with the repo and workflow scopes.",
-    "command": "gh auth login --scopes repo,workflow",
+    "command": "gh auth login --scopes \"repo,workflow\"",
     "verify": {
       "run": ["gh", "auth", "status"],
       "stdoutMatches": "(?=[\\s\\S]*'repo')(?=[\\s\\S]*'workflow')"
@@ -66,7 +66,7 @@
     "scope": "machine",
     "who": "you",
     "do": "Install the factory and agent-skills plugins for your user, so they load in every product repo. A repo can name plugins, but they load only once installed, and an install scoped to one project doesn't count.",
-    "command": "claude plugin marketplace add bjdealey/factory && claude plugin install factory@factory && claude plugin marketplace add addyosmani/agent-skills && claude plugin install agent-skills@addy-agent-skills",
+    "command": "claude plugin marketplace add bjdealey/factory; claude plugin install factory@factory; claude plugin marketplace add addyosmani/agent-skills; claude plugin install agent-skills@addy-agent-skills",
     "verify": {
       "run": ["claude", "plugin", "list", "--json"],
       "includes": {

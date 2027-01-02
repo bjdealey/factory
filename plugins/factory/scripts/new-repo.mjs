@@ -11,7 +11,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { allSteps, checkStep, defaultExec, formatResults, selectSteps } from './lib/checklist.mjs';
+import {
+  allSteps,
+  checkStep,
+  defaultExec,
+  formatNext,
+  formatResults,
+  nextStep,
+  selectSteps,
+} from './lib/checklist.mjs';
 import { GitHubUnavailableError, ghJson, ghRun, ghSucceeds } from './lib/gh.mjs';
 import { installHooks } from './lib/hooks.mjs';
 import { PLUGIN_ROOT, factoryRepo, pluginVersion } from './lib/plugin.mjs';
@@ -332,16 +340,17 @@ function main(argv) {
     say(`  node "${root}/scripts/protect-repo.mjs" ${repo}`);
     say('');
     say(`Setup checklist for ${repo}:`);
-    say(
-      formatResults(
-        steps.map((s) => checkStep(s, { exec })),
-        { product: repo, pluginRoot: root },
-      ),
-    );
+    const results = steps.map((s) => checkStep(s, { exec }));
+    const shown = { product: repo, pluginRoot: root };
+    say(formatResults(results, shown));
     say('');
     say(
       `Check it again any time: node "${root}/scripts/setup-check.mjs" --product ${repo} --platforms ${platforms.join(',')}`,
     );
+    const { next, note } = nextStep(results);
+    if (next || note) say('');
+    if (next) say(formatNext(next, shown));
+    else if (note) say(note);
     return 0;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

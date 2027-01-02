@@ -14,12 +14,13 @@ import { renderText } from './templates.mjs';
 /**
  * @typedef {object} Verify
  * @property {string[]} run
+ * @property {string} [linkedProject] the Railway project that this folder must be linked with
  * @property {string} [minVersion]
  * @property {string} [stdoutMatches]
  * @property {{ field: string, values: string[], where?: Record<string, unknown> }} [includes]
  * @property {Record<string, unknown>} [json]
  * @property {{ field: string, days: number }} [warnIfExpiresWithinDays]
- * @property {{ run: string[], stdoutMatches?: string, note: string }} [pendingIf]
+ * @property {{ run: string[], linkedProject?: string, stdoutMatches?: string, note: string }} [pendingIf]
  *   checked only when the rest fails: if it passes, the step is waiting, not undone
  */
 /**
@@ -34,6 +35,11 @@ import { renderText } from './templates.mjs';
  * @property {string} [link]
  * @property {string} [browser] what to do with only a browser, in place of `do`
  * @property {string[]} [stores]
+ * @property {string} [see] what the owner sees when it has worked
+ * @property {'release' | 'operate'} [for] what needs it
+ * @property {string} [waitsFor] who else must act before it's done
+ * @property {string[]} [needs] ids of the steps that come before it
+ * @property {string} [gives] the field of the settings that it gives a value for
  * @property {boolean} [optional]
  * @property {Verify} [verify]
  */
@@ -51,6 +57,7 @@ import { renderText } from './templates.mjs';
 const SCHEMA = JSON.parse(
   readFileSync(join(PLUGIN_ROOT, 'schemas', 'setup-step.schema.json'), 'utf8'),
 );
+const RAILWAY_PROJECTS = 'https://railway.com/dashboard';
 const SHELL_UNSAFE = /[&|<>^%"`$;()\r\n]/;
 
 /**
@@ -73,11 +80,51 @@ export function allSteps(root = PLUGIN_ROOT) {
   const ids = steps.map((s) => s.id);
   const dup = ids.find((id, k) => ids.indexOf(id) !== k);
   if (dup) throw new Error(`setup step id "${dup}" is used twice`);
+  checkNeeds(steps);
   return steps;
 }
 
 /**
- * The steps for one scope and set of platforms, with `{{placeholders}}` filled.
+ * Throws when a step could wait for ever: for a step that isn't in every list it is in itself, for
+ * one that nobody has to do, or for itself.
+ * @param {Step[]} steps
+ */
+function checkNeeds(steps) {
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  /** @param {string[] | undefined} all @param {string[] | undefined} some */
+  const covers = (all, some) => !all || (some?.every((x) => all.includes(x)) ?? false);
+  for (const step of steps) {
+    for (const id of step.needs ?? []) {
+      const need = byId.get(id);
+      const at = `setup step "${step.id}" needs "${id}"`;
+      if (!need) throw new Error(`${at}, which no step has`);
+      if (
+        need.scope !== step.scope ||
+        !covers(need.platforms, step.platforms) ||
+        !covers(need.stores, step.stores)
+      )
+        throw new Error(`${at}, which isn't always in its list`);
+      if (need.optional && !step.optional) throw new Error(`${at}, which is optional`);
+    }
+  }
+  /** @type {Set<string>} */
+  const clear = new Set();
+  /** @param {string} id @param {string[]} path */
+  const visit = (id, path) => {
+    if (clear.has(id)) return;
+    if (path.includes(id))
+      throw new Error(
+        `setup steps need each other: ${[...path.slice(path.indexOf(id)), id].join(' → ')}`,
+      );
+    for (const need of byId.get(id)?.needs ?? []) visit(need, [...path, id]);
+    clear.add(id);
+  };
+  for (const step of steps) visit(step.id, []);
+}
+
+/**
+ * The steps for one scope and set of platforms, with `{{placeholders}}` filled. Without the address
+ * of the product's own project at Railway, its steps link to the list of projects.
  * @param {Step[]} steps
  * @param {{ scope: 'machine' | 'product', platforms?: string[], stores?: string[], values?: Record<string, string> }} filter
  * @returns {Step[]}
@@ -87,7 +134,7 @@ export function selectSteps(steps, { scope, platforms, stores, values = {} }) {
     .filter((s) => s.scope === scope)
     .filter((s) => !s.platforms || !platforms || s.platforms.some((p) => platforms.includes(p)))
     .filter((s) => !s.stores || !stores || s.stores.some((p) => stores.includes(p)))
-    .map((s) => fill(s, values));
+    .map((s) => fill(s, { railwayProject: RAILWAY_PROJECTS, ...values }));
 }
 
 /**
@@ -102,14 +149,20 @@ function fill(step, values) {
   if (step.command) out.command = renderText(step.command, values, at);
   if (step.link) out.link = renderText(step.link, values, at);
   if (step.browser) out.browser = renderText(step.browser, values, at);
+  if (step.see) out.see = renderText(step.see, values, at);
   if (step.verify) {
     out.verify = { ...step.verify, run: step.verify.run.map((a) => renderText(a, values, at)) };
+    if (step.verify.linkedProject)
+      out.verify.linkedProject = renderText(step.verify.linkedProject, values, at);
     const pending = step.verify.pendingIf;
     if (pending) {
       out.verify.pendingIf = {
         ...pending,
         run: pending.run.map((a) => renderText(a, values, at)),
         note: renderText(pending.note, values, at),
+        ...(pending.linkedProject
+          ? { linkedProject: renderText(pending.linkedProject, values, at) }
+          : {}),
       };
     }
   }
@@ -185,6 +238,41 @@ export function defaultExec(env = process.env) {
 }
 
 /**
+ * Why this folder isn't linked with the Railway project `name`, or ''. It never names the one that
+ * it is linked with, which may be a client's.
+ * @param {string} name
+ * @param {Exec} exec
+ */
+function linkProblem(name, exec) {
+  const r = exec(['railway', 'status', '--json']);
+  if (r.missing) return "railway isn't installed";
+  let linked;
+  try {
+    linked = r.status === 0 ? JSON.parse(r.stdout)?.name : undefined;
+  } catch {
+    // Not JSON: Railway said something else, so what it's linked with isn't known.
+  }
+  if (linked === name) return '';
+  return typeof linked === 'string'
+    ? `this folder is linked with another Railway project, not ${name}: run railway link and pick ${name}`
+    : `this folder isn't linked with the Railway project ${name}: if it exists, run railway link and pick it`;
+}
+
+/**
+ * The page of the product's project at Railway. Railway tells it only to its own CLI, for the
+ * project that this folder is linked with, so only when that is the product's.
+ * @param {string} name
+ * @param {Exec} exec
+ * @returns {string | undefined}
+ */
+export function railwayProject(name, exec) {
+  if (linkProblem(name, exec)) return undefined;
+  const r = exec(['railway', 'open', '--print']);
+  if (r.status !== 0) return undefined;
+  return /https:\/\/railway\.com\/project\/[\w-]+/.exec(r.stdout)?.[0];
+}
+
+/**
  * @param {string} text
  */
 function firstVersion(text) {
@@ -220,6 +308,7 @@ export function checkStep(step, { exec, confirmed = {}, now = new Date() }) {
   const result = verifyStep(step, v, exec, now);
   const p = v.pendingIf;
   if (result.state !== 'missing' || !p) return result;
+  if (p.linkedProject && linkProblem(p.linkedProject, exec)) return result;
   const r = exec(p.run);
   if (r.missing || r.status !== 0) return result;
   if (p.stdoutMatches && !new RegExp(p.stdoutMatches).test(r.stdout.trim())) return result;
@@ -235,6 +324,8 @@ export function checkStep(step, { exec, confirmed = {}, now = new Date() }) {
  * @returns {Result}
  */
 function verifyStep(step, v, exec, now) {
+  const problem = v.linkedProject ? linkProblem(v.linkedProject, exec) : '';
+  if (problem) return { step, state: 'missing', note: problem };
   const r = exec(v.run);
   if (r.missing) return { step, state: 'missing', note: `${v.run[0]} isn't installed` };
   if (r.status !== 0) return { step, state: 'missing' };
@@ -292,31 +383,76 @@ function verifyStep(step, v, exec, now) {
   return { step, state: 'ok' };
 }
 
+/**
+ * The one step to do now: the first that isn't done and whose needs are. A step that finishes by
+ * itself is nobody's to do, so it's passed over, and what needs it waits.
+ * @param {Result[]} results
+ * @returns {{ next: Result | null, note: string | null }} note: why there is none, while something
+ *   isn't done yet
+ */
+export function nextStep(results) {
+  const ids = (/** @type {Result[]} */ list) => list.map((r) => r.step.id);
+  const done = new Set(ids(results.filter((r) => r.state === 'ok' || r.state === 'warn')));
+  const pending = results.filter((r) => r.state === 'pending');
+  const open = results.filter(
+    (r) => !done.has(r.step.id) && r.state !== 'pending' && !r.step.optional,
+  );
+  const next = open.find((r) => (r.step.needs ?? []).every((id) => done.has(id)));
+  if (next) return { next, note: null };
+  if (open.length) {
+    const holding = pending.filter((p) => open.some((r) => r.step.needs?.includes(p.step.id)));
+    return {
+      next: null,
+      note: `There's nothing to do right now, but it isn't all done: ${ids(open).join(', ')} can only be done once ${ids(holding).join(', ')} has finished by itself. Run this again later.`,
+    };
+  }
+  return {
+    next: null,
+    note: pending.length
+      ? `There's nothing left to do: ${ids(pending).join(', ')} finishes by itself.`
+      : null,
+  };
+}
+
 const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confirm: '❓' };
+
+/**
+ * @typedef {object} Shown
+ * @property {string} [product]  owner/name, for the product steps' confirm command
+ * @property {string} [pluginRoot]  the plugin's folder, so the confirm command runs as shown
+ */
+
+/**
+ * The command that records a step as done, for one that only the owner can say is.
+ * @param {Result} result
+ * @param {Shown} [options]
+ * @returns {string | null}
+ */
+export function confirmCommand({ step, state }, { product, pluginRoot } = {}) {
+  if (state !== 'confirm') return null;
+  const script = pluginRoot ? `"${pluginRoot}/scripts/setup-check.mjs"` : 'setup-check.mjs';
+  const whose = step.scope === 'product' && product ? ` --product ${product}` : '';
+  return `node ${script} --confirm ${step.id}${whose}`;
+}
 
 /**
  * The checklist as text: one line per step, and for each one not done, what to do.
  * @param {Result[]} results
- * @param {object} [options]
- * @param {string} [options.product]  owner/name, for the product steps' confirm command
- * @param {string} [options.pluginRoot]  the plugin's folder, so the confirm command runs as shown
+ * @param {Shown} [options]
  */
-export function formatResults(results, { product, pluginRoot } = {}) {
-  const script = pluginRoot ? `"${pluginRoot}/scripts/setup-check.mjs"` : 'setup-check.mjs';
+export function formatResults(results, options = {}) {
   const lines = [];
-  for (const { step, state, note } of results) {
+  for (const result of results) {
+    const { step, state, note } = result;
     const optional = step.optional ? ' (optional)' : '';
     lines.push(`${MARK[state]} ${step.id}${optional}${note ? ` — ${note}` : ''}`);
     if (state === 'ok' || state === 'pending') continue;
     lines.push(`   ${step.who === 'claude' ? 'Claude: ' : ''}${step.do}`);
     if (step.command) lines.push(`   run: ${step.command}`);
     if (step.link) lines.push(`   see: ${step.link}`);
-    if (state === 'confirm')
-      lines.push(
-        `   then confirm: node ${script} --confirm ${step.id}${
-          step.scope === 'product' && product ? ` --product ${product}` : ''
-        }`,
-      );
+    if (step.see) lines.push(`   when it's done: ${step.see}`);
+    const confirm = confirmCommand(result, options);
+    if (confirm) lines.push(`   then confirm: ${confirm}`);
   }
   return lines.join('\n');
 }
@@ -343,7 +479,29 @@ export function formatForBrowser(steps) {
     if (step.command && !step.browser && step.who === 'you')
       lines.push(`   on a computer, in a terminal: ${step.command}`);
     if (step.link) lines.push(`   see: ${step.link}`);
+    if (step.see) lines.push(`   when it's done: ${step.see}`);
   }
+  return lines.join('\n');
+}
+
+/**
+ * The next step as text, on its own.
+ * @param {Result} result
+ * @param {Shown & { browser?: boolean }} [options]  browser: for someone who has only a browser
+ */
+export function formatNext(result, { browser = false, ...shown } = {}) {
+  const { step, note } = result;
+  const claude = step.who === 'claude' && !(browser && step.browser);
+  const lines = [
+    `Next step${claude ? ', for Claude' : ''}: ${step.id}${note ? ` — ${note}` : ''}`,
+    `   ${browser ? browserText(step) : step.do}`,
+  ];
+  if (step.command && !(browser && (step.browser || step.who === 'claude')))
+    lines.push(`   ${browser ? 'on a computer, in a terminal' : 'run'}: ${step.command}`);
+  if (step.link) lines.push(`   see: ${step.link}`);
+  if (step.see) lines.push(`   when it's done: ${step.see}`);
+  const confirm = browser ? null : confirmCommand(result, shown);
+  if (confirm) lines.push(`   then confirm: ${confirm}`);
   return lines.join('\n');
 }
 

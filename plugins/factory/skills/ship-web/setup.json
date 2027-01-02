@@ -1,11 +1,41 @@
 [
   {
+    "id": "railway-account",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "for": "release",
+    "who": "you",
+    "do": "Sign in to Railway, which runs the website, with your GitHub account. If you have no Railway account, this makes one. The command puts Railway's tool on your computer and opens the sign-in page. On Windows PowerShell, type npm.cmd and railway.cmd for npm and railway. New accounts get a free trial: when it ends, the website stops until you choose a plan at https://railway.com/workspace/plans.",
+    "command": "npm install --global \"@railway/cli\"; railway login",
+    "browser": "Sign in to Railway, which runs the website, with your GitHub account. If you have no Railway account, this makes one. If Railway then offers to make a project, leave that page: the project comes later. New accounts get a free trial: when it ends, the website stops until you choose a plan at https://railway.com/workspace/plans.",
+    "link": "https://railway.com/new",
+    "see": "Railway shows that you are signed in, with your own account.",
+    "verify": {
+      "run": ["railway", "whoami"]
+    }
+  },
+  {
+    "id": "railway-github-app",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "for": "release",
+    "who": "you",
+    "needs": ["railway-account"],
+    "do": "Let Railway read the product's code: on the page, choose your GitHub account, then \"Only select repositories\" and {{repo}}, and choose Install or Save. This can't be checked read-only, so confirm it once.",
+    "link": "https://github.com/apps/railway-app/installations/new",
+    "see": "GitHub's page for the Railway app lists {{repo}} under its repository access."
+  },
+  {
     "id": "railway-staging",
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "claude",
-    "do": "In the product repo, create the Railway project, its app service and a staging environment with a public domain, then save that domain as the repo's STAGING_URL variable. None of this touches production.",
+    "needs": ["railway-account"],
+    "do": "In the product repo, create the Railway project, its app service and a staging environment with a public domain, then save that domain as the repo's STAGING_URL variable. Before `railway add`, see that `railway status` names the project {{name}}: the rest acts on the project that the folder is linked with. None of this touches production.",
     "command": "railway init --name {{name}} && railway add --service app && railway environment new staging --duplicate production && railway domain --service app --environment staging && gh variable set STAGING_URL --repo {{repo}} --body https://<the staging domain>",
     "verify": {
       "run": ["gh", "variable", "get", "STAGING_URL", "--repo", "{{repo}}"],
@@ -13,33 +43,32 @@
     }
   },
   {
-    "id": "railway-github-staging",
-    "module": "ship-web",
-    "scope": "product",
-    "platforms": ["web"],
-    "who": "you",
-    "do": "In the Railway dashboard, open the app service in the staging environment and connect it to {{repo}} on the develop branch, with automatic deploys on. Then check the app service in production has no GitHub trigger: production deploys only from release.yml.",
-    "link": "https://railway.com/dashboard"
-  },
-  {
     "id": "railway-config-staging",
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "claude",
-    "do": "In the product folder, apply .railway/railway.ts to staging: the app service's build, start, health check and pre-deploy commands, which Railway no longer reads from railway.json. It never touches variables. Checked from the product folder.",
+    "needs": ["railway-staging", "railway-github-app"],
+    "do": "In the product folder, apply .railway/railway.ts to staging: it connects the app service to {{repo}} on the branch develop, and sets its build, start, health check and pre-deploy commands, which Railway no longer reads from railway.json. First see that `railway status` names the project {{name}}. It never touches variables or production. Checked from the product folder. If it fails, ask the owner to do it in Railway: open the project {{name}}, pick the environment staging at the top, click the service app and open its Settings. Under \"Service Source\" choose \"Connect Repo\" and {{repo}}, with the branch develop. Set the commands and the health check there as .railway/railway.ts has them. Then, in the banner that counts the changes, choose Deploy.",
     "command": "railway config apply --environment staging --yes",
     "verify": {
-      "run": ["railway", "config", "plan", "--environment", "staging", "--detailed-exit-code"]
-    }
+      "run": ["railway", "config", "plan", "--environment", "staging", "--detailed-exit-code"],
+      "linkedProject": "{{name}}"
+    },
+    "browser": "Connect staging, the test copy of the website, to the code: in Railway open the project {{name}}, pick the environment staging at the top, click the service app and open its Settings. Under \"Service Source\" choose \"Connect Repo\" and {{repo}}, with the branch develop. In the same Settings, set the build, start and pre-deploy commands and the health check as the file .railway/railway.ts on https://github.com/{{repo}} has them. Railway holds all this back until you say so: in the banner that counts the changes, choose Deploy. Leave the environment production without a repo: it changes only when you release.",
+    "link": "{{railwayProject}}",
+    "see": "In the environment staging, the Settings of app show {{repo}} and the branch develop under \"Service Source\", and no banner counts changes."
   },
   {
     "id": "staging-healthy",
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "claude",
-    "do": "Staging answers /healthz once its first deploy from develop finishes (a few minutes after the GitHub connection).",
+    "needs": ["railway-config-staging"],
+    "do": "Staging answers /healthz once its first deploy from develop finishes, a few minutes after the repo is connected. If Railway shows no deploy there, but a banner that counts changes, ask the owner to choose Deploy in it.",
     "verify": {
       "run": [
         "node",
@@ -48,20 +77,22 @@
         "{{repo}}",
         "--timeout",
         "0"
-      ]
-    }
-  },
-  {
-    "id": "production-url",
-    "module": "ship-web",
-    "scope": "product",
-    "platforms": ["web"],
-    "who": "you",
-    "do": "Give the app service a public domain in the production environment (Railway dashboard: app, then Settings, then Networking), then save it as the repo's PRODUCTION_URL variable. The release job smoke-tests this URL.",
-    "command": "gh variable set PRODUCTION_URL --repo {{repo}} --body https://<the production domain>",
-    "verify": {
-      "run": ["gh", "variable", "get", "PRODUCTION_URL", "--repo", "{{repo}}"],
-      "stdoutMatches": "^https://"
+      ],
+      "pendingIf": {
+        "run": [
+          "railway",
+          "service",
+          "status",
+          "--service",
+          "app",
+          "--environment",
+          "staging",
+          "--json"
+        ],
+        "linkedProject": "{{name}}",
+        "stdoutMatches": "\"status\":\\s*\"(QUEUED|WAITING|INITIALIZING|BUILDING|DEPLOYING)\"",
+        "note": "staging is being built: it finishes by itself, in a few minutes"
+      }
     }
   },
   {
@@ -69,11 +100,33 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "you",
-    "do": "In the product folder, in your own terminal, apply .railway/railway.ts to production: the same commands, and no source, because only release.yml deploys production. It deploys nothing and never touches variables. Claude can't do this one: the guard keeps it out of production. Checked from the product folder.",
+    "needs": ["railway-staging"],
+    "do": "In the product folder, in your own terminal, give production the settings in .railway/railway.ts. First see that `railway status` names the project {{name}}. Railway lists the changes and asks you to confirm them. It deploys nothing, never touches variables, and leaves production without a repo, because only release.yml deploys it. On Windows PowerShell, type railway.cmd for railway. Claude can't do this one: the guard keeps it out of production. Checked from the product folder.",
     "command": "railway config apply --environment production",
+    "see": "The command ends without an error.",
     "verify": {
-      "run": ["railway", "config", "plan", "--environment", "production", "--detailed-exit-code"]
+      "run": ["railway", "config", "plan", "--environment", "production", "--detailed-exit-code"],
+      "linkedProject": "{{name}}"
+    }
+  },
+  {
+    "id": "production-url",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "for": "release",
+    "who": "you",
+    "needs": ["railway-staging"],
+    "do": "Give the live website its address: in Railway open the project {{name}}, pick the environment production at the top, click the service app, open Settings, and under \"Public Networking\" choose \"Generate Domain\". Then save that address with the command, in place of the part in < >. Each release checks the website there.",
+    "command": "gh variable set PRODUCTION_URL --repo {{repo}} --body \"https://<the production domain>\"",
+    "browser": "Give the live website its address: in Railway open the project {{name}}, pick the environment production at the top, click the service app, open Settings, and under \"Public Networking\" choose \"Generate Domain\". Copy the address. Then on https://github.com/{{repo}}/settings/variables/actions choose \"New repository variable\", name it PRODUCTION_URL, paste the address, with https:// before it, as its value and choose \"Add variable\".",
+    "link": "{{railwayProject}}",
+    "see": "Railway shows the address under \"Public Networking\", and https://github.com/{{repo}}/settings/variables/actions lists PRODUCTION_URL.",
+    "verify": {
+      "run": ["gh", "variable", "get", "PRODUCTION_URL", "--repo", "{{repo}}"],
+      "stdoutMatches": "^https://"
     }
   },
   {
@@ -81,9 +134,14 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "you",
-    "do": "Create a Railway project token for the production environment only (project Settings, then Tokens), and store it as a secret of the production environment: gh asks you to paste it. Don't also set RAILWAY_API_TOKEN.",
+    "needs": ["railway-staging", "production-environment"],
+    "do": "Let releases put the website live: in Railway open the project {{name}}, then its Settings, then Tokens, and make a token for the environment production. Copy it, run the command, and paste the token when it asks. Never give it to Claude. Don't also set RAILWAY_API_TOKEN.",
     "command": "gh secret set RAILWAY_TOKEN --env production --repo {{repo}}",
+    "browser": "Let releases put the website live: in Railway open the project {{name}}, then its Settings, then Tokens, and make a token for the environment production. Copy it. Then on https://github.com/{{repo}}/settings/environments open production, choose \"Add secret\" under \"Environment secrets\", name it RAILWAY_TOKEN, paste the token and choose \"Add secret\". Never give it to Claude. Don't put it under \"Secrets and variables\": a workflow on any branch could read it there.",
+    "link": "{{railwayProject}}",
+    "see": "On https://github.com/{{repo}}/settings/environments, production lists RAILWAY_TOKEN under \"Environment secrets\".",
     "verify": {
       "run": [
         "gh",
@@ -96,7 +154,26 @@
         "--json",
         "name"
       ],
-      "includes": { "field": "name", "values": ["RAILWAY_TOKEN"] }
+      "includes": {
+        "field": "name",
+        "values": ["RAILWAY_TOKEN"]
+      }
+    }
+  },
+  {
+    "id": "sentry-organization",
+    "module": "ship-web",
+    "scope": "product",
+    "platforms": ["web"],
+    "for": "release",
+    "who": "you",
+    "do": "Sign up for Sentry, which reports the website's errors, or sign in (the free plan is enough). Then save your organization's slug with the command, in place of the part in < >: it's the short name in Sentry's address, as in https://<slug>.sentry.io.",
+    "command": "gh variable set SENTRY_ORG --repo {{repo}} --body \"<organization slug>\"",
+    "browser": "Sign up for Sentry, which reports the website's errors, or sign in (the free plan is enough). Copy your organization's slug: it's the short name in Sentry's address, as in https://<slug>.sentry.io. Then on https://github.com/{{repo}}/settings/variables/actions choose \"New repository variable\", name it SENTRY_ORG, paste the slug as its value and choose \"Add variable\".",
+    "link": "https://sentry.io/signup/",
+    "see": "Sentry shows your organization, and https://github.com/{{repo}}/settings/variables/actions lists SENTRY_ORG.",
+    "verify": {
+      "run": ["gh", "variable", "get", "SENTRY_ORG", "--repo", "{{repo}}"]
     }
   },
   {
@@ -104,13 +181,20 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "you",
-    "do": "Create a Sentry project for this product (platform React: one project covers the web app and the API), then save its organization and project slugs as repo variables.",
-    "command": "gh variable set SENTRY_ORG --repo {{repo}} --body <organization slug> && gh variable set SENTRY_PROJECT --repo {{repo}} --body <project slug>",
-    "link": "https://sentry.io/",
+    "needs": ["sentry-organization"],
+    "do": "Make a Sentry project for this product: choose \"Create Project\", the platform React, and the name {{name}}. One project covers the web app and the API. Then save its slug, the name that the list of projects shows, with the command, in place of the part in < >.",
+    "command": "gh variable set SENTRY_PROJECT --repo {{repo}} --body \"<project slug>\"",
+    "browser": "Make a Sentry project for this product: choose \"Create Project\", the platform React, and the name {{name}}. One project covers the web app and the API. Copy its slug, the name that the list of projects shows. Then on https://github.com/{{repo}}/settings/variables/actions choose \"New repository variable\", name it SENTRY_PROJECT, paste the slug as its value and choose \"Add variable\".",
+    "link": "https://sentry.io/orgredirect/organizations/:orgslug/settings/projects/",
+    "see": "Sentry's list of projects has the new one, and https://github.com/{{repo}}/settings/variables/actions lists SENTRY_ORG and SENTRY_PROJECT.",
     "verify": {
       "run": ["gh", "variable", "list", "--repo", "{{repo}}", "--json", "name"],
-      "includes": { "field": "name", "values": ["SENTRY_ORG", "SENTRY_PROJECT"] }
+      "includes": {
+        "field": "name",
+        "values": ["SENTRY_ORG", "SENTRY_PROJECT"]
+      }
     }
   },
   {
@@ -118,8 +202,11 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "claude",
-    "do": "Ask the owner for the Sentry project's DSN (it isn't a secret), put it in sentry.config.json, and merge that into develop through a PR.",
+    "needs": ["sentry-project"],
+    "do": "Ask the owner for the Sentry project's DSN (it isn't a secret: it's in the project's settings, under \"Client Keys (DSN)\"), put it in sentry.config.json, and merge that into develop through a PR.",
+    "link": "https://sentry.io/orgredirect/organizations/:orgslug/settings/projects/:projectId/keys/",
     "verify": {
       "run": [
         "gh",
@@ -136,9 +223,14 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "you",
-    "do": "Create a Sentry organization token (Settings, then Developer Settings, then Organization Tokens), which can create releases and upload source maps, and store it as a secret of the production environment.",
+    "needs": ["sentry-organization", "production-environment"],
+    "do": "Let releases tell Sentry what they changed: make an organization token on the page. Copy it, since Sentry shows it once, run the command, and paste the token when it asks. Never give it to Claude.",
     "command": "gh secret set SENTRY_AUTH_TOKEN --env production --repo {{repo}}",
+    "browser": "Let releases tell Sentry what they changed: make an organization token on the page, and copy it, since Sentry shows it once. Then on https://github.com/{{repo}}/settings/environments open production, choose \"Add secret\" under \"Environment secrets\", name it SENTRY_AUTH_TOKEN, paste the token and choose \"Add secret\". Never give it to Claude. Don't put it under \"Secrets and variables\": a workflow on any branch could read it there.",
+    "link": "https://sentry.io/orgredirect/organizations/:orgslug/settings/auth-tokens/",
+    "see": "On https://github.com/{{repo}}/settings/environments, production lists SENTRY_AUTH_TOKEN under \"Environment secrets\".",
     "verify": {
       "run": [
         "gh",
@@ -151,7 +243,10 @@
         "--json",
         "name"
       ],
-      "includes": { "field": "name", "values": ["SENTRY_AUTH_TOKEN"] }
+      "includes": {
+        "field": "name",
+        "values": ["SENTRY_AUTH_TOKEN"]
+      }
     }
   },
   {
@@ -159,12 +254,20 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
+    "for": "release",
     "who": "you",
-    "do": "Create a read-only Sentry token (a personal token with only event:read and project:read) for Verify and Operate. Store it as a repo secret, which Verify's staging check and Operate's Sentry poller use. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
+    "needs": ["sentry-project"],
+    "do": "Let the checks before a release read Sentry's errors: make a personal token on the page, with only \"Issue & Event\" and \"Project\" on Read, since any workflow in the repo can read it. Copy it, run the command, and paste the token when it asks. Never give it to Claude. Operate's cloud environment gets the same value as a network secret (step operate-cloud-environment).",
     "command": "gh secret set SENTRY_READ_TOKEN --repo {{repo}}",
+    "browser": "Let the checks before a release read Sentry's errors: make a personal token on the page, with only \"Issue & Event\" and \"Project\" on Read, since any workflow in the repo can read it. Copy it. Then on https://github.com/{{repo}}/settings/secrets/actions choose \"New repository secret\", name it SENTRY_READ_TOKEN, paste the token and choose \"Add secret\". Never give it to Claude.",
+    "link": "https://sentry.io/settings/account/api/auth-tokens/",
+    "see": "https://github.com/{{repo}}/settings/secrets/actions lists SENTRY_READ_TOKEN under \"Repository secrets\".",
     "verify": {
       "run": ["gh", "secret", "list", "--repo", "{{repo}}", "--json", "name"],
-      "includes": { "field": "name", "values": ["SENTRY_READ_TOKEN"] }
+      "includes": {
+        "field": "name",
+        "values": ["SENTRY_READ_TOKEN"]
+      }
     }
   },
   {
@@ -172,8 +275,11 @@
     "module": "ship-web",
     "scope": "product",
     "platforms": ["web"],
-    "who": "you",
     "optional": true,
-    "do": "If you want one, point a custom domain at the production app service (Railway: app, then Settings, then Networking, then Custom Domain, and add the DNS records it shows), then set PRODUCTION_URL to it."
+    "who": "you",
+    "needs": ["production-url"],
+    "do": "If you want your own domain, in Railway open the project {{name}}, pick the environment production at the top, click the service app, open Settings, and under \"Public Networking\" choose \"+ Custom Domain\". Add the two DNS records it shows where you bought the domain. Then set PRODUCTION_URL to the new address.",
+    "link": "{{railwayProject}}",
+    "see": "Railway shows a green check mark next to the domain. That can take up to 72 hours."
   }
 ]
