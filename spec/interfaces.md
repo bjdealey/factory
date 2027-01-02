@@ -351,3 +351,133 @@ Its issue has the `factory:release-rollback` marker, so `release-watch.mjs` and 
 `dossier.mjs` gets the sites and permissions of the previous tag's settings and of `develop`, and lists what was added under "Risks and how they're handled". The gate line is
 
     **Merging this PR is Gate 2.** It publishes v<x.y.z> as a zip on GitHub. Browsers don't update by themselves.
+
+# Cycle 5
+
+## `spec/design/`
+
+    screens.json   { "screens": [ { "id": "shortlist", "title": "Shortlist",
+                     "states": { "first-use": "shortlist.first-use.html", "in-use": "shortlist.html",
+                                 "nothing-found": null, "failed": "shortlist.failed.html" },
+                     "why": { "nothing-found": "it has no search" }, "width": 760 } ], "dark": true }
+    <page>.html    self-contained: its own styles, no script, nothing from the network
+    <page>.png     its picture, made by check-design.mjs, and <page>.dark.png when `dark` is true
+    reference.json what the look was measured from, below
+    digests.json   { "<page>.html": "<sha256 of the page that the picture was made from>" }
+
+`width` is for a screen whose width isn't its platform's. A font is in the page as data, and only one whose licence lets the product ship it.
+
+Each of the four states is a page or `null`, and a `null` has a reason in `why`. `in-use` is never `null`. A product without this folder has no design to compare
+with, and nothing below applies to it.
+
+### Controls
+
+Each link, button, field, tick box and choice in a page has `data-control="<id>"`, unique in its screen, and `data-does="<what it does, in plain words>"`. The same control in another state, or in each row of a list, has the same id and the same `data-does`, and counts once. An extension's screen on a site has `"on": "site"` in screens.json, and what belongs to the site is inside an element with `data-site`. Controls in there are ignored. `data-site` on any other screen is refused. Its full name is `<screen>.<id>`.
+
+### `reference.json`
+
+    { "source": { "product": "…", "screen": "…", "why": "…" },
+      "match": { "parts": 15, "within": 13, "limit": 2 },
+      "measures": { "margin": 16, "gap": 24, "title": "30/36 500", "ink": "#111928" } }
+
+`match` is the output of `measure-design.mjs`. One that isn't ok needs a `"why"` beside it, after two references with three tries each; the spec PR then says so. `{ "source": null, "why": "…" }` is for a session that could reach no reference; the spec PR then says so. The reference and the rebuild stay in `.factory/design/`, which git ignores.
+
+## `scripts/measure-design.mjs`
+
+`node measure-design.mjs --reference <file> --reference-scale <n> --rebuild <file> --rebuild-scale <n> --parts <json>` finds the edges of each part in both pictures. `parts` is `[ { "name": "title", "box": [x, y, width, height] } ]`, in CSS pixels, one box that holds the part in both. The pictures are read in the Chromium of `browsers.mjs`, so PNG, JPEG and WebP all work. It finds what differs from the colour at the box's top left corner, and prints `{ok, parts, within, limit, off}`. A part is within when its left, top and height are at most 2 pixels off, at scale 1.
+Its width is reported and not judged, since letters differ between fonts. `ok` needs at least 10 parts and 85% of them within. Exit 0 when ok, 1 when not, 2 for bad usage, 3 without a browser, 4 when a picture can't be read or a part has nothing in it.
+
+## `scripts/check-design.mjs`
+
+`node check-design.mjs [--make] [--root <product>]` prints `{ok, problems, screens, controls}`. `--make` makes the missing and the old pictures first, at the
+width of the screen, or else of its platform (375 for mobile, 1280 for the web; an extension's popup must have its own), in the Chromium that `browsers.mjs` finds.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | every state has a page or a reason, every page loads nothing, every control has its id and what it does, every picture is of its page, and `reference.json` has a match or a reason |
+| 1 | `problems`, each with its file |
+| 2 | bad usage |
+| 3 | no browser to make pictures with. Define then shows the pages themselves, and the spec PR stays a draft until a session with a browser has made them |
+
+## Plan and approval
+
+An issue in the plan may have
+
+    "screens": ["shortlist"]
+    "removesTests": [ { "file": "apps/web/src/list.test.tsx", "test": "sorts by price", "why": "the list is replaced" } ]
+
+`test` is the name as written in the file, or `null` for the whole file. Both show in the issue's body, under "Screens" and "Tests it removes". `checkPlan`
+refuses a likely file that `PROTECTED` in `constraint-check.mjs` matches, a criterion that names a path in `spec/` outside `spec/design/`, a Verify command that names any path in `spec/`, an unknown screen, and a
+`removesTests` file that isn't in the repo or isn't a test.
+
+The body lists the controls of its screens as well, each with what it does. `create-issues.mjs --check` refuses a plan in which a screen that this cycle draws or changes is in no issue: one with a page that isn't the same on `origin/main`, or isn't there. If that can't be read, it refuses too.
+
+Verify's check of the screens returns `controls: [{ "control": "shortlist.compare", "result": "worked" | "failed" | "not-tried", "note": "…" }]`, one for each of `check-design.mjs`. `verify-plan.mjs` gives the workflow the list, as `args.controls`, and a design that it can't read is an error, never no design. `failed` is blocking. For those that are left out, the workflow asks once more, for them alone. What is still missing makes the check unfinished. `not-tried` needs `reason`: `payment`, `account`, `device` or `third-party`. With any other it counts as left out. The release PR lists them under "Not tried".
+
+An issue that the owner's comment on the release PR asks for may have `drops=<control>,<control>` in its marker, with the comment's address. `verify-plan.mjs` leaves those out once the issue is closed by a merged PR, if the comment is there and its author may write to the repo. The release PR lists them under "Dropped since the design".
+
+`approval.json` gains `"removals": { "<issue>": [ { "file": "…", "test": "…" } ] }`, which `budget.mjs --issues` writes from the plan. It's left out when there are none. A
+malformed one makes the approval an error.
+
+`checkDiff(diff, { removals })` takes the list for one issue. It allows `deleted-test` and `removed-assertion` only for a listed file, and for a listed test only when no other test's
+declaration or assertion is removed. `lib/removals.mjs` finds the list for a PR: the issue in its `Closes #n`, which must be exactly one and the same as in its
+branch's name (`feat/<n>-…` or `fix/<n>-…`), and that issue's list in the merged approval. `constraint-check.mjs --pr`, which the reviewers run, and `merge-pr.mjs` both use it. The implementer and the fixer get the list in the issue's body.
+
+## `spec/cycles/<slug>/setup.json`
+
+    { "steps": { "expo-token": "checked", "apple-app": "confirmed", "ios-signing-keys": "waiting" } }
+
+`setup-check.mjs --product <o/n> --platforms <p> --record <slug>` writes it. Only steps that the plugin's `setup.json` files mark `"for": "release"` count. `checked`: its command passed. `finishing`: it's done by itself later (`pendingIf`). `confirmed`: the owner said so, recorded with `--record <slug> --confirm <id>`, which also works in a cloud session since it writes only this file. `waiting`: only for a step that `setup.json` in the plugin marks `"waitsFor": "<who>"`, or that
+depends on one that waits. Any other step that isn't done makes it exit 1, and the spec PR stays a draft. `next` in its JSON is the one step to give now, with `do`, `link` and `see`, what the owner should see when it's done. A step may have `"gives": "mobile.ascApp"`, a field of the settings that it fills.
+
+## `scripts/release-ready.mjs`
+
+`node release-ready.mjs <pr> [--timeout <minutes>]` waits for the PR's checks, then marks it ready. It prints `{ok, pr, state, detail, open}`.
+
+| Exit | `state` | What the skill does |
+| --- | --- | --- |
+| 0 | `ready` | tells the owner that it's Gate 2, and waits for the merge |
+| 1 | `checks` | files the failed check as an issue for Build, in the fix loop |
+| 1 | `moved` | runs Verify again |
+| 3 | `setup` | tells the owner the open steps, one at a time, and waits |
+| 4 | `unreadable` | as for every script: nothing is assumed |
+| 5 | `press` | GitHub won't mark it ready from here: asks the owner to press "Ready for review" |
+
+Checks: every one on the head has finished and passed, `ci` among them. Head: the PR's head is `origin/develop`, and is the SHA in the body's `<!-- factory:verified sha=… -->` or differs from it only by the version bump, by `verify-plan.mjs`'s `onlyBumped`, moved to `lib/`. Boxes: the lines `- [ ] <step id>: …` under "Before you can merge". A ticked step with `gives` counts only once its value is on `develop`; its line says what to send Claude. `dossier.mjs --publish` makes a new PR a
+draft, and an open one a draft again before it changes the body. It keeps the ticks of the same step ids. `merge-pr.mjs`, `merge-bump.mjs` after the first bump and filing a fix make it a draft first too.
+
+A draft release PR isn't Gate 2: `rebuild` and `dossier.mjs` keep the stage `verify`, and `release-ready.mjs` records `gate2 pending` when it exits 0 or 5. `verify-plan.mjs` gives `next: "ready"` for a draft that describes `develop`, which runs
+`release-ready.mjs`. A PR that an older version opened as ready stays at Gate 2.
+
+`wait-pr.mjs` gains the events `setup`, when a box under that heading is ticked, and `moved`, when the head is no longer what was verified. On `moved` the skill makes the PR a draft and runs Verify again.
+
+## The release PR's body
+
+"Try it" and, only with waiting steps, "Before you can merge" come before "What ships". Verify's `browser-sweep` (`screen-sweep` for mobile, `e2e` for an API alone) returns
+`tryIt: [{do, see}]`, 3 to 5 of them, each done on the built product in that check. Without at least three, the check is incomplete.
+
+## Claims
+
+<!-- factory:claim {"run":"build-3","session":"<random>","at":"2027-01-02T10:00:00Z","used":null} -->
+
+One comment on the spec PR for each run of Build or Verify, with `<!-- factory:reply -->`. `ledger run-start` reads the claims first. If one is alive, it exits 6, naming it, and posts nothing. Otherwise it posts its own and reads them again: of those alive, the lowest comment id wins, and
+a loser deletes its own and exits 6. Claims that can't be read count as alive. Only comments by people with write access count.
+
+Alive: no `ended`, and the comment itself was updated under two hours ago. Nothing else counts, neither other comments nor PRs. `ledger claim --renew <run>` updates it, when an implementer, a reviewer or a fixer starts, at each merge, and when a Verify check starts. It exits 6 when the claim has lapsed or
+another is alive, and the agent then stops without a change. `merge-pr.mjs --run <run>` refuses in the same case.
+
+`session` is made at session start and kept under `.factory/sessions/`, one file for each session, so two in one checkout differ. A run may replace a claim of its own session, which ends the old one with `used` unknown. `run-end` adds `ended` and `used`. Build's run comment stays as it is. A Verify run's
+`used` counts in `build-plan.mjs`'s `budget.used`, but for the first Verify of the cycle, which the estimate has apart.
+
+## Retry
+
+`scripts/retry-blocked.mjs` makes issues that Build blocked ready again, once each in a cycle, and prints `{retried, left}`. It leaves `<!-- factory:retry cycle=<slug> -->` in a comment with the reason, which the next implementer gets. It leaves out those blocked with `"only": "owner"`, which
+`block-issue.mjs --owner` records for a protected path or a missing approval.
+
+## The fix loop
+
+`fix-loop.mjs --check-run <url>` files one failed check of `develop` or the release PR as a `found-in-verify` issue, in the same rounds, with `failed-check=<name>` in its marker. The same failure is filed once. `build-plan.mjs` passes its check `develop-ci` while `develop` is red only if such an
+issue is open for the check that failed, and then starts that issue alone. `verify-plan.mjs` gives `next: "build"` in that case.
+
+
+`MAX_LOOPS` is 5. With findings for both Build and the owner, `decide` gives `fix` and lists the owner's as `later`; it blocks on those only when nothing else is left. `decide` also gets the calls left, and blocks when they don't cover one fix and one Verify. A finding may have `repeats: <issue>`, for an issue of an earlier round whose problem is there again: Verify's checks get that list. One that repeats ends the loop with `next: "blocked"`.

@@ -1,0 +1,172 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "A run's own claim, or any comment, kept a dead claim alive, so nothing could take over from a run that was cut off.",
+    "resolution": "Fixed: claims are read before one is posted, and only the run's own renewals keep its claim alive."
+  },
+  {
+    "id": "D2",
+    "severity": "blocking",
+    "problem": "The cloud task had no ledger to read, and never started a build for a spec PR merged with the computer off.",
+    "resolution": "Fixed: it rebuilds the ledger from GitHub first, and a passed Gate 1 counts as work. It's part of the next cycle, in docs/next-cycle.md."
+  },
+  {
+    "id": "D3",
+    "severity": "blocking",
+    "problem": "A block of the whole stage was known only on one machine, so the cloud task would start Verify again and again.",
+    "resolution": "Fixed: blocks are recorded on the spec PR. It's part of the next cycle, in docs/next-cycle.md."
+  },
+  {
+    "id": "D4",
+    "severity": "blocking",
+    "problem": "The version bump after Verify meant that no normal release PR would become ready.",
+    "resolution": "Fixed: a head that differs only by the version bump is the one that was verified."
+  },
+  {
+    "id": "D5",
+    "severity": "blocking",
+    "problem": "The reviewers' constraint check didn't know the approved removals, so those issues would still block.",
+    "resolution": "Fixed: one shared function serves the review and the merge."
+  },
+  {
+    "id": "D6",
+    "severity": "blocking",
+    "problem": "Build doesn't start while develop is red, so a fix for a failed check would never be built.",
+    "resolution": "Fixed: Build then starts only the issue filed for that failure, and a named command files it."
+  },
+  {
+    "id": "D7",
+    "severity": "blocking",
+    "problem": "Ticking a waiting step isn't enough when it gives a value for the settings.",
+    "resolution": "Fixed: the value must be on develop too. It takes one more merge by the owner, which the spec PR announces and the count includes."
+  },
+  {
+    "id": "D8",
+    "severity": "blocking",
+    "problem": "A ready release PR stayed ready when develop moved.",
+    "resolution": "Fixed for everything the factory merges, and by an event for the rest. The gap when no session is open is a known risk."
+  },
+  {
+    "id": "D9",
+    "severity": "major",
+    "problem": "A draft release PR counted as Gate 2 everywhere.",
+    "resolution": "Fixed: it stays at Verify until it's ready."
+  },
+  {
+    "id": "D10",
+    "severity": "major",
+    "problem": "A computer that wakes would carry on beside the run that replaced it.",
+    "resolution": "Fixed: renewing and merging both refuse a run that lost its claim."
+  },
+  {
+    "id": "D11",
+    "severity": "major",
+    "problem": "Extra Verify rounds weren't in any approved number.",
+    "resolution": "Fixed: every Verify after the first counts against the approved calls."
+  },
+  {
+    "id": "D12",
+    "severity": "major",
+    "problem": "An hourly task would cost about 27% of a week's calls for doing nothing.",
+    "resolution": "Changed: every three hours, paused outside the gates where possible, with its cost in the spec PR. Limits on scheduled runs are listed as not proved. It's part of the next cycle, in docs/next-cycle.md."
+  },
+  {
+    "id": "D13",
+    "severity": "major",
+    "problem": "The cloud task's environment wasn't named.",
+    "resolution": "Fixed: one of its own, with what each platform needs. It's part of the next cycle, in docs/next-cycle.md."
+  },
+  {
+    "id": "D14",
+    "severity": "major",
+    "problem": "Answers and permissions weren't counted.",
+    "resolution": "Fixed for answers. Approved permissions can't be seen, and the release PR says so. It's part of the next cycle, in docs/next-cycle.md."
+  },
+  {
+    "id": "D15",
+    "severity": "major",
+    "problem": "The setup contract took in steps that the release doesn't need, and couldn't record a confirmation in a cloud session.",
+    "resolution": "Fixed: only release steps count, with a state for steps that finish by themselves and a way to confirm in the cloud."
+  },
+  {
+    "id": "D16",
+    "severity": "major",
+    "problem": "Ticks were lost when the release PR's body was written again.",
+    "resolution": "Fixed: they're kept by step."
+  },
+  {
+    "id": "D17",
+    "severity": "major",
+    "problem": "One finding for the owner stopped the fixing of all others.",
+    "resolution": "Fixed: the others are built first."
+  },
+  {
+    "id": "D18",
+    "severity": "minor",
+    "problem": "A session could lock itself out after a crash.",
+    "resolution": "Fixed: a run replaces a claim of its own session."
+  },
+  {
+    "id": "D19",
+    "severity": "minor",
+    "problem": "A script can't tell a mention of spec/ from a change, and a wrong issue number could borrow another's removals.",
+    "resolution": "Fixed: a plain rule for paths, and the branch's number must match."
+  },
+  {
+    "id": "D20",
+    "severity": "blocking",
+    "problem": "A control that the owner drops at Gate 2 stays in the design, which Build may not edit, so Verify fails for ever.",
+    "resolution": "R1.12: the issue from the owner's comment names what is dropped, and Verify checks the comment and its author.",
+    "where": "R1.11"
+  },
+  {
+    "id": "D21",
+    "severity": "blocking",
+    "problem": "One control left out of 40 makes the check unfinished, and the whole stage stops.",
+    "resolution": "The workflow asks once more, for the missing ones only.",
+    "where": "interfaces.md, Plan and approval"
+  },
+  {
+    "id": "D22",
+    "severity": "blocking",
+    "problem": "The controls of the made-up site page under an extension's screen would have to work.",
+    "resolution": "`data-site` marks the site's part, and only on a screen that is on a site.",
+    "where": "interfaces.md, Controls"
+  },
+  {
+    "id": "D23",
+    "severity": "major",
+    "problem": "A list with sample rows multiplies the controls.",
+    "resolution": "The same id in each row counts once.",
+    "where": "interfaces.md, Controls"
+  },
+  {
+    "id": "D24",
+    "severity": "major",
+    "problem": "`not-tried` with any reason passes, so nothing may have been tried.",
+    "resolution": "Four reasons count. Any other is the same as left out.",
+    "where": "R1.11"
+  },
+  {
+    "id": "D25",
+    "severity": "major",
+    "problem": "The plan's check can't know which screens a cycle changes.",
+    "resolution": "Those whose pages differ from `origin/main`, and it refuses when it can't read that.",
+    "where": "interfaces.md, Plan and approval"
+  },
+  {
+    "id": "D26",
+    "severity": "major",
+    "problem": "Too much for one medium issue, and the list has no way into the workflow.",
+    "resolution": "The plan's and Build's halves are in `define-screens` and `compare-screens`. `verify-plan.mjs` passes the list.",
+    "where": "plan.json, working-controls"
+  },
+  {
+    "id": "D27",
+    "severity": "major",
+    "problem": "The parts, the scales and the formats aren't given, and Define could try for ever.",
+    "resolution": "All are given. Three tries each with two references, and then the spec PR says so.",
+    "where": "interfaces.md, measure-design"
+  }
+]

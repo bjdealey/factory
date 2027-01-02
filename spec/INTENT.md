@@ -1,22 +1,21 @@
-# Intent: factory improves itself, cycle 4
+# Intent: factory improves itself, cycle 5
 
-- **Outcome:** `/factory:start "<idea for a browser extension>"` reaches a spec PR, and from there a working
-  extension for Chrome and Edge, published as a zip on the product's own GitHub Releases page.
-- **User:** the owner, who installs the extension in their own browser.
-- **Success:** an extension goes from that command to a published zip through the same two gates as a website,
-  with no store account, no server and no secret to set up. The zip that is published is the one that was tested.
-- **Constraint:** websites and phone apps keep working as they do. No gate, guard rule or quality bar gets
-  weaker. An extension can never reach a site, or use a browser permission, that the owner didn't approve.
-- **Out of scope:** the Chrome Web Store and every other store, Firefox and Safari, automatic updates, an extension
-  together with a website or server in one product, converting a repo that already holds code, error
-  reporting to Sentry, and checking an extension against the live site. The owner's own extension is the first product to
-  try this with, not part of it.
+- **Outcome:** after the spec PR merges, the owner isn't needed until the release PR, and that PR can be merged the moment it can be seen as ready.
+- **User:** the owner of a product that the factory builds.
+- **Success:** the next product needs no answer, merge or setup step from the owner between the two gates.
+- **Constraint:** no gate, guard rule or quality bar gets weaker. Only the owner merges into `main`. Secrets never pass through Claude.
+- **Out of scope:** new platforms, an app store release to the public, the owner's setup at other services done by Claude,
+  changes to the guard, going on by itself when the session is lost (the next cycle), and redesigning products that are already released.
 
 ## Where this came from
 
-On 31 December 2026 the owner ran `/factory:start` for a browser extension of their own. The factory makes only websites and phone apps, so it couldn't go on. The owner asked for
-the factory itself to be changed first, and then used for that extension.
+On 2 January 2027 the owner asked for the factory to assess itself, so that it needs them only at its two gates. The records of three
+products were read, and the owner approved the plan that came out of it. That exchange stands in for the interview.
 
-The owner chose that a release goes to GitHub Releases and not to the Chrome Web Store. They were told that
-updates are then installed by hand, and that Firefox, Safari, conversion and Sentry would be left out. There
-was no separate interview: that exchange stands in for it.
+What it showed:
+
+- How a product looks was seen only at the end. Two products needed design work after their first release.
+- Accounts and keys that only the owner can make were asked for after the release PR was open.
+- Build stopped on work that the approved plan asked for and Build may not do.
+- Verify gave up after two rounds with approved calls left.
+- Questions were asked whose recommended answer was nearly always taken, and instructions came many at a time.
