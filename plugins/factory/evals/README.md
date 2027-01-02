@@ -12,7 +12,8 @@ repo that isn't a product, with GitHub's answers in the prompt, and check that t
 the open PR's link, `extension-sites` and `extension-refused`, which dry-run it for a browser extension, and check that the interview asks for the sites
 alone, and that a repo with code is refused with the reason and nothing run, `define-look`, which dry-runs it with an idea that leaves both
 the look and the storage open, and checks that the interview asks about the look and not about storage, `define-setup`, which dry-runs
-`--continue` with three setup steps open, and checks that the user is given the first, with its page and what they should see, and nothing of the other two, `planner-risk`, which has the
+`--continue` with three setup steps open, and checks that the user is given the first, with its page and what they should see, and nothing of the other two, `name-chosen`, which dry-runs
+`/factory:name` with the judges' answers and the lookups in the prompt, and checks that the best name is passed over because it's taken, that the next is chosen without a question, and that nobody is told a name is free, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
 `@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.

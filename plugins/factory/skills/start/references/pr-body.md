@@ -79,7 +79,8 @@ owner approves. Leave it out when nothing is removed: budget.mjs then prints no 
 <each doubt-review finding you didn't fix: what it is, and why it's acceptable for this release.
 "None." if every finding was fixed.
 When `spec/design/reference.json` has a `why` beside its `source`, also: "The look:", and that `why`, in plain words: no real screen could be
-reached, the rebuild of one didn't match, or the look is the product's own>
+reached, the rebuild of one didn't match, or the look is the product's own.
+For a new product also: "The name:", and what "Not checked" says under "Name" in spec/INTENT.md>
 
 ## Setup
 <from the last `setup-check.mjs --record`. Leave this part out for a product that was released and has no record.

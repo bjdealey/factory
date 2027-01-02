@@ -38,7 +38,8 @@ changes, and the spec PR opens before the spec is written (`skills/start/referen
 
 1. `factory:setup`, quick check of the machine setup.
 2. `agent-skills:interview-me` writes `spec/INTENT.md`. This is the step that waits for your
-   answers.
+   answers. Before it restates what you want, `factory:name` chooses the product's name, judged by the name judge
+   (`agents/name-judge.md`). It asks nothing.
 3. `agent-skills:idea-refine`, only if the interview ended below about 80% confidence.
 4. Create and protect the product repo, then the setup that the release needs, one step at a time
    (`skills/start/references/setup.md`). It ends before the spec PR is marked ready.
@@ -120,6 +121,7 @@ yet. `/factory:doctor` reports those as planned rather than missing.
 | ----------------------------------------------- | --------------------- | -------- | -------- |
 | `factory:setup`                                 | define                | required | T24      |
 | `factory:start`                                 | define                | required | T35      |
+| `factory:name`                                  | define                | required | -        |
 | `factory:build`                                 | build                 | required | T41      |
 | `factory:verify`                                | verify                | required | T45      |
 | `factory:verification-before-completion`        | build                 | required | T11b     |

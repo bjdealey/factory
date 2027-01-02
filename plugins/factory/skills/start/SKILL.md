@@ -116,8 +116,10 @@ Invoke `agent-skills:interview-me` on the idea, one question at a time, with the
 
 Besides the skill's own restate lines, settle these:
 
-- **Name and title:** choose both: the repo name, lowercase words joined by hyphens, and how the product is shown to people. Don't ask;
-  show them in what you restate, since the repo is made with them next.
+- **Name and title:** choose both: the repo name, lowercase words joined by hyphens, and how the product is shown to people. Don't ask.
+  Once the rest here is settled, and before you restate it, invoke `factory:name`, which makes, judges and looks up names and chooses one. Put its section "Name" in
+  the intent file, and in what you restate the title, why it fits and the next best two, since the repo is made with it next. An intent that was pasted in with a "Name"
+  section has one already. Do it again only if they don't want the name. A repo that the factory is added to keeps its name.
 - **Platform:** a site (`web`, or `web,api` when it needs a server, by the rules above) or a phone app (`mobile`, made with Expo),
   or a browser extension (`extension`, for Chrome and Edge). **Before they choose an extension, say** that there's no store: each version is a zip on
   GitHub, which everyone who uses it installs and updates by hand.
@@ -127,7 +129,7 @@ Besides the skill's own restate lines, settle these:
   - **Stores:** `ios`, `android` or both. **Before they choose iOS, say** that its signing keys are made once in a
     terminal, on any computer: there's no way to do that in a browser. Say too that Apple's programme is paid each year
     and Google's account once, that both are set up before the build starts, and that releases go to testers only.
-  - **Identifier:** such as `com.example.player`, from a domain or name of theirs (guess one). Two or more
+  - **Identifier:** such as `com.example.player`, from a domain or name of theirs (guess one, after the name is chosen). Two or more
     words of lower-case letters and digits, with dots between them, each starting with a letter and none a Java
     keyword (such as `new` or `class`). **Say that it can never change once a store has the
     app**, so they must confirm it.

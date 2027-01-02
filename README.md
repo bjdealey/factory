@@ -38,9 +38,26 @@ A paused session can lose anything that isn't on GitHub, so everything the facto
 /factory:start "a short description of the idea"
 ```
 
-This is the only stage that asks you anything. It interviews you, starting with what the product should feel like, until it can state what you want and you say yes. It asks only about what's yours to decide. The technical rest, such as storage, limits and names, it settles itself, and lists under "Decided for you" in the spec PR, where a comment changes it. It also settles whether it's a website, an app or an extension, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, or Expo and the stores, and Sentry; an extension needs none of them). Then it writes the spec and the constraints, and draws the product's key screens, starting from one real product's screen that solves the same problem. It shows you the pictures, and goes on only when you say yes. From there, without stopping, it writes the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out. Each step is committed and pushed before the next, so an interrupted Define carries on with `/factory:start --continue`.
+This is the only stage that asks you anything. It interviews you, starting with what the product should feel like, until it can state what you want and you say yes. It asks only about what's yours to decide. It also [names the product](#naming-a-product). The technical rest, such as storage and limits, it settles itself, and lists under "Decided for you" in the spec PR, where a comment changes it. It also settles whether it's a website, an app or an extension, and creates the product repo. Then it asks you to run the protection script and to open a new Claude Code session in the product folder with `/factory:start --continue`: the guard only protects sessions started inside a product repo. There it walks you through that product's setup (Railway, or Expo and the stores, and Sentry; an extension needs none of them). Then it writes the spec and the constraints, and draws the product's key screens, starting from one real product's screen that solves the same problem. It shows you the pictures, and goes on only when you say yes. From there, without stopping, it writes the interfaces and the architecture decisions, has a separate reviewer with no prior context attack them, plans the work as right-sized GitHub issues, and estimates the build's share of your weekly usage. If that's over 30%, it asks which issues to leave out. Each step is committed and pushed before the next, so an interrupted Define carries on with `/factory:start --continue`.
 
 It opens all of that as one **spec PR**, with the pictures in it: merging it is gate 1. If a session has no browser to make the pictures with, it shows you the pages, and the PR stays a draft until `/factory:start --continue` runs in one that has. The PR states the most agent calls Build may use for these issues (1.5 times the estimate, at least 40), and merging approves that number too. The session waits for you in the background, using no tokens: comment on the PR to change anything, and it applies the comment and waits again. Only comments from people with write access to the repo count. If you close the session, `/factory:resume` picks the wait up again.
+
+## Naming a product
+
+`/factory:start` chooses the product's name by itself, and shows it with its reasons before you say yes. You can also run it alone, for a new name or for one that you have in mind:
+
+```text
+/factory:name "an app that tells you what to cook from what's in the fridge"
+/factory:name "is Larder a good name for it?"
+```
+
+It makes at least 40 names with the methods that real companies used, such as a word from elsewhere (BlackBerry) or a plain word that was bent (Trello). One agent then judges them without knowing the product, which shows what is awkward, hard to
+spell or means something bad, and another says whether they fit it. The best are looked up in the App Store, `.com`, `.app` and `.dev` domains and GitHub by a script, and on the web for trade marks, Google Play, slang and anyone who uses the name already. You get one
+name, the next best two, and a list of what couldn't be checked.
+
+- **It isn't legal clearance.** Trade marks are only searched on the web. Before you spend money on a name, ask a trade mark lawyer.
+- **It registers nothing:** no domain, store title or trade mark.
+- **In a cloud session,** allow `itunes.apple.com`, `rdap.verisign.com` and `pubapi.registry.google` in the environment's network access. Without them it says that the App Store and domains weren't checked.
 
 ## Converting an existing repo
 
