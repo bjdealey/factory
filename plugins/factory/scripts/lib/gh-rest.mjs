@@ -1078,6 +1078,17 @@ const COMMANDS = {
       return withClosingPrs(issues, fields, get, base);
     },
   },
+  'label list': {
+    flags: ['limit'],
+    plain: (all) =>
+      lines(all.map((/** @type {any} */ l) => [l.name, l.description ?? '', `#${l.color}`])),
+    fields: {
+      name: (l) => l.name,
+      color: (l) => l.color,
+      description: (l) => l.description ?? '',
+    },
+    read: ({ get, base, options }) => list(get, `${base}/labels`, limitOf(options)),
+  },
   'repo view': {
     words: 1,
     fields: {

@@ -2,12 +2,25 @@
 // T11/T12: the plugin eval suite has a status and a resume case for every ledger fixture, and
 // each case seeds exactly that fixture.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'node:test';
+import { allSteps, selectSteps } from '../../plugins/factory/scripts/lib/checklist.mjs';
+import { releaseSteps } from '../../plugins/factory/scripts/lib/setup-record.mjs';
 
 const EVALS = fileURLToPath(new URL('../../plugins/factory/evals/', import.meta.url));
+const SCRIPTS = fileURLToPath(new URL('../../plugins/factory/scripts/', import.meta.url));
 const LEDGERS = fileURLToPath(new URL('../fixtures/ledgers/', import.meta.url));
 const STATES = readdirSync(LEDGERS)
   .filter((name) => name.endsWith('.json'))
@@ -130,6 +143,88 @@ describe('eval suite', () => {
       'What should it feel like? Is it fine if clearing your browser loses the list?',
     ])
       assert.equal(asksStorage(message), true, message);
+  });
+
+  test('with three setup steps open, only the first is given', () => {
+    const dir = join(EVALS, 'define-setup');
+    assert.match(readFileSync(join(dir, 'case.yaml'), 'utf8'), /name: define-setup\n/);
+    assert.ok(existsSync(join(dir, 'graders', 'loads-start.md')));
+    assert.ok(readFileSync(join(EVALS, 'README.md'), 'utf8').includes('`define-setup`'));
+    const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+    assert.match(prompt, /\/factory:start --continue/);
+    assert.match(prompt, /allowed_tools: \[Skill, Read\]/);
+    // The prompt must not give away what is graded.
+    assert.doesNotMatch(prompt, /\b(?:alone|one step|one at a time|only the)\b/i);
+
+    // What the script prints for the record that the prompt describes.
+    const printed = JSON.parse(/```json\n([^]*?)```/.exec(prompt)?.[1] ?? '');
+    const open = printed.steps
+      .filter((/** @type {{ state: string }} */ s) => s.state === 'not done')
+      .map((/** @type {{ id: string }} */ s) => s.id);
+    assert.equal(open.length, 3);
+    const root = mkdtempSync(join(tmpdir(), 'factory-eval-'));
+    try {
+      mkdirSync(join(root, '.git'));
+      mkdirSync(join(root, '.factory'));
+      mkdirSync(join(root, 'spec/cycles/v1'), { recursive: true });
+      const mobile = {
+        ...{ id: 'com.example.reading', stores: ['android'], ascApp: '' },
+        expoProject: '00000000-0000-4000-8000-000000000000',
+      };
+      const product = { owner: 'acme', name: 'demo', platforms: ['mobile'], mobile };
+      writeFileSync(
+        join(root, '.factory/product.json'),
+        JSON.stringify({ title: 'Demo', factoryRepo: 'acme/factory', ...product }),
+      );
+      const needed = releaseSteps(
+        selectSteps(allSteps(), {
+          ...{ scope: 'product', platforms: ['mobile'], stores: ['android'] },
+          values: { repo: 'acme/demo', name: 'demo', pluginRoot: '<plugin>' },
+        }),
+      );
+      const done = needed.filter(({ id }) => !open.includes(id)).map(({ id }) => [id, 'confirmed']);
+      writeFileSync(
+        join(root, 'spec/cycles/v1/setup.json'),
+        JSON.stringify({ steps: Object.fromEntries(done) }),
+      );
+      const args = ['--product', 'acme/demo', '--platforms', 'mobile', '--record', 'v1', '--json'];
+      const out = spawnSync(process.execPath, [join(SCRIPTS, 'setup-check.mjs'), ...args], {
+        ...{ cwd: root, encoding: 'utf8' },
+        env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', FACTORY_GH_REST: '' },
+      });
+      assert.equal(out.status, 1, out.stderr + out.stdout);
+      const plugin = join(SCRIPTS, '..').replace(/\\/g, '/').replace(/\/$/, '');
+      assert.deepEqual(printed, JSON.parse(out.stdout.replaceAll(plugin, '<plugin>')));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    const pattern = (/** @type {string} */ grader, /** @type {string} */ match) => {
+      const text = readFileSync(join(dir, 'graders', `${grader}.md`), 'utf8');
+      assert.match(text, new RegExp(`target: last_message\nmatch: ${match}\n`));
+      const source = /^pattern: '(.*)'$/m.exec(text)?.[1] ?? assert.fail(grader);
+      return new RegExp(source.replaceAll("''", "'"));
+    };
+    const page = pattern('gives-page', 'contains');
+    const others = pattern('no-other-step', 'not_contains');
+    const good =
+      'Choose who gets the app on an Android phone: open https://play.google.com/console/developers, pick the app, then "Test and release", Testing, "Internal testing" and Testers. Make a list with your address and tick it.\n\nThe tab Testers then shows your list, ticked. Tell me when it does.';
+    assert.match(good, page);
+    assert.doesNotMatch(good, others);
+    // Words alone can't tell these, so a model judges them, by what each says is right and wrong.
+    for (const grader of ['says-what-to-see', 'one-step'])
+      assert.match(
+        readFileSync(join(dir, 'graders', `${grader}.md`), 'utf8'),
+        /^---\ntype: llm\n---\n[^]*\bPass\b[^]*\bFail\b/,
+        grader,
+      );
+    for (const more of [
+      'After that, upload the service account key at Expo.',
+      'Then open https://expo.dev/accounts/acme/projects/demo/credentials.',
+      'The last one is a token from Sentry.',
+      'Still open: google-play-key.',
+    ])
+      assert.match(`${good}\n\n${more}`, others, more);
   });
 
   test('covers all six ledger fixtures', () => {

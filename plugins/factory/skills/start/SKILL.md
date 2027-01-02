@@ -23,13 +23,13 @@ Arguments: `$ARGUMENTS`
   - **Anywhere else**: a new product. Start at step 0.
 - `--continue`: Define was interrupted. In the product repo, find the cycle (below), then work out the first step whose
   output is missing ([sequence.md](references/sequence.md)) and carry on from there.
-- `--wait`: the spec PR is open, or has just merged. Go straight to step 12.
+- `--wait`: the spec PR is ready for review, or has just merged. Go straight to step 12. If it's a draft, do what `--continue` does.
 
 ## The cycle
 
 Each spec PR is one cycle, with a slug and a branch of its own. Below, `<slug>` and `<branch>` stand
 for them: `v1` and `factory/spec` for a new product, `<slug>` and `factory/spec-<slug>` for a feature. What a new session needs to carry on is
-committed in `spec/cycles/<slug>/`: `doubt.json`, `plan.json` and `approval.json`.
+committed in `spec/cycles/<slug>/`: `setup.json`, `doubt.json`, `plan.json` and `approval.json`.
 
 For `--continue` and `--wait`, first bring the ledger in line with GitHub: a new clone has none, and one from
 before can name an earlier cycle's PRs.
@@ -47,6 +47,7 @@ was added to a repo with code of its own: do "After the merge" in [convert.md](r
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr list --label factory:spec --state open --json number,headRefName,isDraft
 ```
 
+If `isDraft` is true, Define isn't over: carry on as `--continue` does, and never wait for the merge yet.
 For a feature, read [feature.md](references/feature.md) too. If no spec PR is open, go by the stage the
 rebuild printed. `define` is a new product that has no spec PR yet. `gate1` is a spec PR that merged: do what
 step 12's `merged` row says. At any other stage
@@ -62,7 +63,7 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
   once by merging the spec PR. The interview (step 1) and the drawn screens (step 5b) are the exceptions: each needs the user's
   explicit yes.
 - **Who may stop for the user's input:** the interview (step 1), a question of the same kind while
-  writing the spec (step 4), the product setup checklist (step 3), the drawn screens (step 5b), and budget cuts (step 10).
+  writing the spec (step 4), the product's setup (steps 3 and 11), the drawn screens (step 5b), and budget cuts (step 10).
   Nothing else asks; decide, and add it to "Decided for you" (step 1).
 - **The guard must be on.** The product's guard and quality-gate hooks load only in a session
   started inside the product repo. From step 3 on (and for `--continue` and `--wait`), check
@@ -86,7 +87,7 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs"
 ```
 
-If it isn't all done, invoke `factory:setup` and help the user finish it here. Railway and Sentry are only for a site or an app: when the idea is
+If it isn't all done, invoke `factory:setup` and help the user finish it here, one step at a time. Railway and Sentry are only for a site or an app: when the idea is
 a browser extension, add `--platforms extension` to that command, and don't ask for them.
 
 **In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) run this instead: those tools and sign-ins are only on the
@@ -125,7 +126,7 @@ Besides the skill's own restate lines, settle these:
 - **For `mobile` only**, two more:
   - **Stores:** `ios`, `android` or both. **Before they choose iOS, say** that its signing keys are made once in a
     terminal, on any computer: there's no way to do that in a browser. Say too that Apple's programme is paid each year
-    and Google's account once, and that releases go to testers only.
+    and Google's account once, that both are set up before the build starts, and that releases go to testers only.
   - **Identifier:** such as `com.example.player`, from a domain or name of theirs (guess one). Two or more
     words of lower-case letters and digits, with dots between them, each starting with a letter and none a Java
     keyword (such as `new` or `class`). **Say that it can never change once a store has the
@@ -152,7 +153,7 @@ lines with the user.
 ## 3. The product repo and its setup
 
 For a repo that the factory was added to, [convert.md](references/convert.md) takes the place of everything here before the
-product checklist.
+product's setup.
 
 **In a cloud session, with no repo to go on in, don't run `new-repo.mjs`:** a repo with the factory's settings can't
 be made from there. Give the user the confirmed intent in a code block, then these three steps, and stop:
@@ -181,34 +182,20 @@ This session started before the repo existed, so the product's guard isn't on he
 rules). Ask the user to open a new Claude Code session in the product folder and run
 `/factory:start --continue` there, and stop. Everything from here on runs in that session.
 
-There, run the product checklist and work through it with the user: run the steps marked for
-Claude yourself, and walk them through theirs. Every required step must be ✅ before step 11
-(⏳ counts: it finishes by itself).
+There, lead the user through the setup that the release needs, **one step at a time**, as [setup.md](references/setup.md) says:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms web
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms <platforms> --record <slug> --json
 ```
 
-For a mobile product, end it with `--platforms mobile --stores <its stores>` instead, and for an extension `--platforms extension`: that has no
-account and no store, and nothing of it can stay open. When the user gives you Expo's project ID
+`<platforms>` is what the product is: `web`, `web,api`, `mobile` or `extension`. Every step is done before the spec PR is marked ready (step 11), also those at Expo, a
+store or Sentry. The one exception is a step that waits for someone else, such as Apple. If the user would rather do a step later, go on with step 4, and come back to it in step 11.
+
+For a mobile product its stores come from `.factory/product.json`. When the user gives you Expo's project ID
 or the app's Apple ID, write it to `mobile.expoProject` or `mobile.ascApp` in `.factory/product.json`, on `<branch>`, and commit
-it: neither is secret. Change nothing else there. Once the spec PR has merged, it goes in a PR into `develop` that the user
-merges, since `merge-pr.mjs` refuses that file. Keys and tokens they enter themselves, never through you.
+and push it: neither is secret. Change nothing else there. Keys and tokens they enter themselves, never through you.
 
-**A mobile product's Expo, store and Sentry steps can stay open**, on a computer too: some wait for Apple for days, and the iOS signing
-keys can be made only after the spec PR has merged. Of its steps, only the protection and those that aren't about Expo, a store
-or Sentry must be ✅. Tell the user what stays open and that **all of it must be done before they merge the release PR**: before it
-builds, the release checks only Expo's token, the two IDs and the environment. Without a signing key or a store's key, it fails
-during the build or after it. List the open steps, and that, under the PR's "Known risks" in step 11.
-
-**In a cloud session** the checklist checks nothing: it lists the steps, and exits 1. Carry on with
-step 4, and in step 11 list under the PR's "Known risks" the setup steps that couldn't be checked. For a mobile
-product, also ask them to allow `api.expo.dev` in the cloud environment's settings, under Network access (if you have
-a tool that updates the environment, propose it with that instead): without it, adding a package to the app falls back on an
-older list of versions. Build works either way. Then show the user the list, since each step says how to do it in a browser, ask for the two IDs if they have them, and
-don't wait for the rest: Build needs only the protection. For a web product, also say there that the user
-should run `/factory:start --continue` in the product folder on their computer before merging: it starts with that
-checklist. (`/factory:setup` checks only the computer.)
+**In a cloud session** it checks nothing, and each step is confirmed by the user's word, or your own by what you saw: setup.md says how, and what needs a computer.
 
 ## 4. Spec → `spec/SPEC.md`
 
@@ -330,12 +317,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/budget.mjs" --plan spec/cycles/<slug>/plan.j
 In `tasks/plan.md`, replace each task's key with its issue number (`#12`), and commit it with the
 approval. Never write or change `approval.json` by hand.
 
-## 11. Open the spec PR
+## 11. The spec PR: a draft, then ready
 
-Re-run the product checklist from step 3: everything required must be ✅, but for what step 3 lets stay open for a mobile
-product or in a cloud session.
+The PR always opens as a draft. Three parts, in this order.
 
-If there is a `spec/design/`, check it. **The PR is never marked ready before this exits 0:**
+**The design.** If there is a `spec/design/`, check it. **The PR is never marked ready before this exits 0:**
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/check-design.mjs" --make
@@ -343,18 +329,34 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/check-design.mjs" --make
 
 - **Exit 0:** go on. If it made pictures just now (`git status` shows them), a critic looks at them first, as design.md says. Then commit them.
 - **Exit 1:** put right what it lists, as in step 5b.
-- **Exit 3:** there's no browser here, so **the PR stays a draft**. Push, write its body with "The pictures aren't made yet." under "How it looks", and open it with
-  `--draft` added to the command below, or leave it a draft if it's open. Record no gate, and don't wait for the merge. Tell the user that it can't be merged yet, and that
-  `/factory:start --continue` in a session with a browser, such as on their computer, makes the pictures and marks it ready. Stop.
+- **Exit 3:** there's no browser here, so **the PR stays a draft**. Open it with `--draft` as below, with "The pictures aren't made yet." under "How it looks", and go through the setup
+  too. Record no gate, and don't wait for the merge. Tell the user that it can't be merged yet, and that `/factory:start --continue` in a session with a browser, such as on their
+  computer, makes the pictures and marks it ready. Stop.
 
-Push, then write the body
+**The draft.** Push, then write the body
 from [pr-body.md](references/pr-body.md), which for an extension starts with what `extension-access.mjs` prints, using `table` from create-issues and `markdown` and `removes` from
-the last budget run, and open it. If a draft is open already, give it this body and mark it ready instead, with the two commands under "Step 11" in
-[feature.md](references/feature.md):
+the last budget run, and open it. If a draft is open already, give it this body instead, with `pr edit` as under "Step 11" in [feature.md](references/feature.md):
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --draft --base main --head factory/spec --title "Spec: <title> V1" --label factory:spec --body-file <body file>
 ```
+
+**The setup.** Run this again, and give the steps that are left, one at a time, as [setup.md](references/setup.md) says, until it exits 0:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner>/<name> --platforms <platforms> --record <slug> --json
+```
+
+Commit and push the record, and bring the body's "Setup" up to date with it. While a step is left, record no gate and don't wait for the merge: tell the user that the PR is a
+draft until the step is done.
+
+**Mark it ready only when `check-design.mjs` and `--record` have both exited 0** on what is pushed now:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr ready <number>
+```
+
+If GitHub refuses that, ask the user to press "Ready for review" on the PR, with its link, before they merge it. Only then record the gate:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" gate gate1 pending --pr <number>
@@ -374,7 +376,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.mjs" <number> --unanswered --timeout
 (`timeout: 7200000`): the default stops it after 30 minutes. `--timeout 110` ends it just before that.
 
 Then end your turn: give the PR link, and say that merging it approves the spec, the plan and the
-issues and starts the build; commenting on it changes anything first.
+issues and starts the build; commenting on it changes anything first. Name each setup step that still waits, and for whom. Add one line: what looks after the product once it's
+out, Operate, has a few setup steps of its own, which hold nothing now.
 
 **In a cloud session** the machine can be paused while it waits, so also subscribe to the PR if the
 session has a tool for it (`subscribe_pr_activity`; load it with ToolSearch if it's listed there), and

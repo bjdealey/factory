@@ -90,6 +90,8 @@ The Railway, GitHub-connection, token and Sentry steps are in the product checkl
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner/name> --platforms web
 ```
 
+Define does all that a release needs before the spec PR is marked ready, and records it with `--record <cycle>`. The command above shows how things are now.
+
 Run the `claude` steps yourself (the Railway staging commands, and the PR that adds the Sentry
 DSN, which isn't secret). Show the `you` steps to the user: tokens and secrets never pass
 through you, so the user runs every `gh secret set` in their own terminal.

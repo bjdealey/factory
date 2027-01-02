@@ -58,6 +58,7 @@ describe('Define agents', () => {
 
 describe('the start skill', () => {
   const skill = read('skills/start/SKILL.md');
+  const setup = read('skills/start/references/setup.md').replace(/\s+/g, ' ');
 
   it('runs steps 0 to 12 in order', () => {
     const steps = [...skill.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
@@ -110,12 +111,14 @@ describe('the start skill', () => {
       .slice(skill.indexOf(`\n## ${n}. `), skill.indexOf(`\n## ${n + 1}. `))
       .replace(/\s+/g, ' ');
 
-  it('carries on in a cloud session, where the checklist cannot check anything', () => {
+  it('gives the steps in a cloud session too, where each is the word of the owner', () => {
     assert.match(
       step(3),
-      /In a cloud session\*\* the checklist checks nothing.*Carry on with step 4.*"Known risks" the setup steps that couldn't be checked/,
+      /\*\*In a cloud session\*\* it checks nothing, and each step is confirmed/,
     );
-    assert.match(read('skills/start/references/pr-body.md'), /setup steps couldn't be checked:/);
+    assert.match(setup, /\*\*In a cloud session\*\* no command can check a step/);
+    assert.match(setup, /Never say there that a step was checked/);
+    assert.match(setup, /needs a tool or a sign-in that isn't here.*`\/factory:start --continue`/);
     assert.match(read('skills/start/references/sequence.md'), /In a cloud session it can't check/);
   });
 
@@ -257,7 +260,7 @@ describe('the start skill', () => {
     );
     assert.doesNotMatch(skill, /Record mobile/);
     assert.match(step(3), /`mobile\.expoProject` or `mobile\.ascApp` .* on `<branch>`, and commit/);
-    assert.match(step(3), /--platforms mobile --stores <its stores>/);
+    assert.match(step(3), /its stores come from `\.factory\/product\.json`/);
   });
 
   it('settles the sites and permissions of an extension, and says first that it has no store', () => {
@@ -393,14 +396,199 @@ describe('the start skill', () => {
       'pr-body.md',
       'risk-rubric.md',
       'sequence.md',
+      'setup.md',
     ]);
     for (const ref of [
       'references/design.md',
       'references/feature.md',
       'references/sequence.md',
       'references/pr-body.md',
+      'references/setup.md',
     ])
       assert.ok(skill.includes(ref), ref);
+  });
+});
+
+describe("the owner's setup, before Gate 1", () => {
+  const flat = (/** @type {string} */ path) => read(path).replace(/\s+/g, ' ');
+  const skill = flat('skills/start/SKILL.md');
+  const setup = flat('skills/start/references/setup.md');
+  const body = flat('skills/start/references/pr-body.md');
+  const feature = flat('skills/start/references/feature.md');
+  const part = (/** @type {string} */ from, /** @type {string} */ to) =>
+    skill.slice(skill.indexOf(from), skill.indexOf(to));
+  /** Each in this text, one after the other. @param {string} text @param {string[]} parts */
+  const inOrder = (text, parts) => {
+    let from = 0;
+    for (const wanted of parts) {
+      const at = text.indexOf(wanted, from);
+      assert.ok(at >= 0, `${wanted} after position ${from}`);
+      from = at;
+    }
+  };
+
+  it('opens every spec PR as a draft, and marks it ready only after the design and the setup', () => {
+    const step = part('## 11. ', '## 12. ');
+    inOrder(step, [
+      'check-design.mjs" --make',
+      'pr create --draft --base main --head factory/spec ',
+      '--record <slug> --json',
+      '**Mark it ready only when `check-design.mjs` and `--record` have both exited 0**',
+      'gh.mjs" pr ready <number>',
+      'press "Ready for review"',
+      'ledger.mjs" gate gate1 pending',
+    ]);
+    for (const file of ['SKILL.md', 'references/feature.md', 'references/pr-body.md'])
+      for (const [command] of flat(`skills/start/${file}`).matchAll(/gh\.mjs" pr create [^`]*/g))
+        assert.match(command, / --draft /, file);
+    // The gate is recorded in one place.
+    assert.equal(skill.split('gate gate1 pending').length, 2);
+    // A draft after a comment is marked ready by the same rule, and a feature's too.
+    assert.match(body, /Once `check-design\.mjs` exits 0, and `--record` too, .*mark the PR ready/);
+    assert.match(feature, /Mark it ready only when both have exited 0/);
+    assert.match(
+      part('## The cycle', '## Rules for'),
+      /`isDraft` is true.*never wait for the merge/,
+    );
+  });
+
+  it('gives one step alone, with its page and what to see, and checks it before the next', () => {
+    inOrder(setup, [
+      '--record <slug> --json',
+      '**One step in a message, and no other.**',
+      '`do`',
+      '`link`',
+      '`see`',
+      'end your turn',
+      'run the command again',
+    ]);
+    assert.match(setup, /Say nothing yet about the steps after it/);
+  });
+
+  it('says what each exit code of --record is, as the script has it', () => {
+    const usage = read('scripts/setup-check.mjs').split('exit codes:')[1].split('`;')[0];
+    const codes = [...usage.matchAll(/(?:^|,)\s*(\d) /g)].map((m) => m[1]);
+    assert.deepEqual(codes, ['0', '1', '2', '4']);
+    const rows = [...read('skills/start/references/setup.md').matchAll(/^\| (\d) \|/gm)];
+    assert.deepEqual(
+      rows.map((m) => m[1]),
+      codes,
+    );
+  });
+
+  it('has Claude do what it may, and leaves the sign-in, payment, terms and secrets to the owner', () => {
+    assert.match(setup, /\*\*Do every step yourself that you may\.\*\*/);
+    assert.match(setup, /a sign-in, a payment, terms to agree to, or a secret/);
+    assert.match(setup, /If the session has a browser .*open the page/);
+    assert.match(setup, /\*\*A secret never goes through you\.\*\*/);
+    assert.match(setup, /don't read the page or take a picture of it/);
+  });
+
+  it('confirms a step that gives a value only once the value is in the settings and pushed', () => {
+    inOrder(setup, [
+      '`mobile.expoProject`',
+      '`mobile.ascApp`',
+      '**Write the value first, and confirm the step after that.**',
+      'run `--confirm` again',
+      '**push**',
+    ]);
+  });
+
+  it('lets a step wait only for someone else, and makes the iOS keys from the spec branch', () => {
+    assert.match(setup, /\*\*Only a step that someone else must act on can wait\.\*\*/);
+    assert.match(setup, /never because the owner would rather do it later/);
+    assert.match(
+      setup,
+      /`ios-signing-keys`.*from `<branch>`.*before Gate 1.*If it fails.*`waiting`/,
+    );
+    for (const file of [
+      'SKILL.md',
+      ...['setup', 'sequence', 'feature', 'pr-body', 'convert'].map((f) => `references/${f}.md`),
+    ])
+      for (const old of [
+        /can stay open/,
+        /stays? open, on a computer/,
+        /still open\b.*release PR/,
+        /only after the spec PR has merged/,
+        /before they merge the release PR/,
+        /setup steps couldn't be checked/,
+      ])
+        assert.doesNotMatch(flat(`skills/start/${file}`), old, file);
+  });
+
+  it('makes a ready PR a draft before a wait ends, and ready again only by the rule of step 11', () => {
+    const text = setup.slice(setup.indexOf('## A step that waits'), setup.indexOf('## In a cloud'));
+    inOrder(text, [
+      '**When a wait ends while the spec PR is open**',
+      '**First make the PR a draft**',
+      'gh.mjs" pr ready <number> --undo',
+      'If GitHub refuses, ask the owner not to merge it until you say so',
+      'write its value',
+      'run its `confirm` command',
+      'until `--record` exits 0',
+      'mark it ready again as step 11 says',
+      'start the wait of step 12 again',
+    ]);
+    assert.match(text, /whenever `--record` exits 1 while the PR is ready/);
+    assert.doesNotThrow(() => parseCommand(['pr', 'ready', '5', '--undo']));
+  });
+
+  it('looks at the labels with a command that there is, and says whose word is recorded', () => {
+    const command = /gh\.mjs" (label list [^`]*?)`/.exec(setup)?.[1] ?? assert.fail('no command');
+    assert.doesNotThrow(() => parseCommand(command.split(' ')));
+    assert.match(body, /on your word, or for Claude's own steps on what it saw/);
+    assert.match(setup, /the owner's word is recorded, or for your own steps what you saw/);
+  });
+
+  it('leaves the setup out only for a product that was released and has no record', () => {
+    const table = /\| 3 Repo and setup \|[^|]*\|/.exec(feature)?.[0] ?? '';
+    const last = feature.slice(feature.indexOf('## Step 11'), feature.indexOf('## Step 12'));
+    for (const text of [table, last]) assert.match(text, /was released and has no record/);
+    assert.match(feature, /\*\*It prints nothing, and the product was released:\*\*/);
+    assert.match(feature, /\*\*It prints nothing, and it never was:\*\*/);
+  });
+
+  it('lists what waits in the spec PR, and which of it needs one more PR of the owner', () => {
+    assert.match(body, /## Known risks .* ## Setup .* ## Budget/);
+    assert.match(body, /waits for <`waitsFor`>/);
+    assert.match(body, /`gives`.*one more PR for you to merge/);
+    const ship = flat('skills/ship-mobile/SKILL.md');
+    inOrder(ship, [
+      'origin/develop',
+      'label create factory:owner-merge',
+      '--base develop',
+      '--label factory:owner-merge',
+      '**They** merge it',
+    ]);
+    const made = /gh\.mjs" (label create .*?) ```/.exec(ship)?.[1] ?? '';
+    const args = [...made.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+    assert.doesNotThrow(() => parseCommand(args));
+    // GitHub refuses a longer one.
+    assert.ok((args[args.indexOf('--description') + 1] ?? '').length <= 100);
+  });
+
+  it('holds nothing for what only Operate needs, and still says that it is there', () => {
+    assert.match(setup, /Steps that only Operate needs aren't in the record, and hold nothing/);
+    assert.match(part('## 12. ', '| `event` |'), /Operate/);
+  });
+
+  it("starts a feature from the last cycle's record, and leaves an older product as it was", () => {
+    inOrder(feature, [
+      'gh.mjs" pr create --draft',
+      '## The setup',
+      'origin/main -- "spec/cycles/*/setup.json"',
+      '**It prints nothing, and the product was released:**',
+      'from before the factory kept this record',
+      '**It prints a file:**',
+    ]);
+    assert.match(feature, /\| 3 Repo and setup \| [^|]*--record/);
+  });
+
+  it('is told the same by the other skills', () => {
+    assert.match(flat('skills/_shared/pipeline.md'), /the spec PR is marked ready: `gate1`/);
+    for (const file of ['setup', 'ship-web', 'ship-mobile'])
+      assert.match(flat(`skills/${file}/SKILL.md`), /--record/, file);
+    assert.doesNotMatch(read('skills/setup/SKILL.md'), /factory:define/);
   });
 });
 

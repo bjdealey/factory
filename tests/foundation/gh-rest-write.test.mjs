@@ -197,6 +197,19 @@ describe('pull requests', () => {
 });
 
 describe('issues and workflows', () => {
+  test('label list prints the names, and as many as asked for', () => {
+    const { env } = cloud({
+      '/labels': ['bug', 'factory:spec', 'web'].map((name, id) => ({
+        ...{ id, name, color: 'ededed', description: null },
+      })),
+    });
+    const args = ['label', 'list', ...REPO, '--json', 'name', '--limit'];
+    const names = (/** @type {string} */ limit) =>
+      JSON.parse(ghRun([...args, limit], { env })).map((/** @type {any} */ l) => l.name);
+    assert.deepEqual(names('200'), ['bug', 'factory:spec', 'web']);
+    assert.deepEqual(names('2'), ['bug', 'factory:spec']);
+  });
+
   test('label create makes one, and with --force updates one that exists', () => {
     const args = ['label', 'create', 'area:web', '--color', 'BFD4F2', '--description', 'apps/web'];
     const made = cloud({ 'POST /labels': {} });
@@ -411,7 +424,7 @@ function allowedCommands() {
   const VALUES = { json: 'number', jq: '.number', state: 'open', reason: 'completed' };
   return Object.entries(ALLOWED).flatMap(([name, { words, values = {}, switches = {} }]) => {
     const start = [...name.split(' '), ...(words ? ['5'] : [])];
-    const json = name.startsWith('pr checks') ? 'name' : 'number';
+    const json = /^(?:pr checks|label list)/.test(name) ? 'name' : 'number';
     const flags = [
       ...Object.values(values).map((flag) => {
         const value = flag === 'json' ? json : (VALUES[flag] ?? '1');
@@ -419,7 +432,8 @@ function allowedCommands() {
       }),
       ...Object.values(switches).map((flag) => [`--${flag}`]),
     ];
-    const needed = name.endsWith(' create') ? ['--title=T', '--body=B', '--head=h'] : [];
+    const text = name.endsWith(' create') ? ['--title=T', '--body=B', '--head=h'] : [];
+    const needed = name === 'label create' ? ['--color=D93F0B'] : text;
     // Without a change or a text, these are mistakes in gh too.
     const alone = / (?:edit|comment)$/.test(name) ? [] : [[]];
     return [...alone, ...flags].map((flag) => [

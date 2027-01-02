@@ -11,6 +11,7 @@ const USAGE = `usage: node gh.mjs [--repo <owner/name>] <command>
   pr view | list | diff | checks | create | edit | comment | ready
   issue view | list | create | edit | close | comment
   run view | list | watch
+  label list | create factory:<name>
   Takes gh's arguments and prints what gh prints. pr create needs --base develop, or --base main
   with a --head that starts factory/spec or is factory/adopt. pr edit changes title, body and labels of an open PR.
 exit codes: gh's own for pr checks and --exit-status, 0 done, 2 not allowed, 4 GitHub failed`;
@@ -45,6 +46,12 @@ export const ALLOWED = {
   'issue edit': { words: 1, values: EDIT },
   'issue close': { words: 1, values: { r: 'reason', c: 'comment' } },
   'issue comment': { words: 1, values: COMMENT },
+  'label list': { values: { ...READ, L: 'limit' } },
+  'label create': {
+    words: 1,
+    values: { c: 'color', d: 'description' },
+    switches: { f: 'force' },
+  },
   'run view': {
     words: 1,
     values: { ...READ, j: 'job', a: 'attempt' },
@@ -133,6 +140,9 @@ export function parseCommand(argv) {
   if (options.repo && !options.repo.every((r) => /^[\w.-]+\/[\w.-]+$/.test(r))) {
     throw new NotAllowed('--repo needs owner/name');
   }
+  // The others are the product's own, or the owner's.
+  if (name === 'label create' && !/^factory:[a-z-]+$/.test(words[0] ?? ''))
+    throw new NotAllowed('`gh label create` needs a name that starts with factory:');
   if (name === 'pr create') checkCreate(options);
   return { name, words, options, switches: Object.values(switches) };
 }

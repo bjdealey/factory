@@ -11,7 +11,8 @@ prompt, and check that the first starts a cycle and the second changes nothing, 
 repo that isn't a product, with GitHub's answers in the prompt, and check that the first asks whether to convert it and the second only gives
 the open PR's link, `extension-sites` and `extension-refused`, which dry-run it for a browser extension, and check that the interview asks for the sites
 alone, and that a repo with code is refused with the reason and nothing run, `define-look`, which dry-runs it with an idea that leaves both
-the look and the storage open, and checks that the interview asks about the look and not about storage, `planner-risk`, which has the
+the look and the storage open, and checks that the interview asks about the look and not about storage, `define-setup`, which dry-runs
+`--continue` with three setup steps open, and checks that the user is given the first, with its page and what they should see, and nothing of the other two, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
 `@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.
@@ -30,7 +31,7 @@ is; otherwise the factory's scripts look for `.factory/` in whatever repo holds 
 copies its `ledger.json` (a copy of that fixture, checked by
 `tests/foundation/evals.test.mjs`) into the eval workspace.
 
-Run them from the repo root (Haiku is enough; there are no LLM graders):
+Run them from the repo root (Haiku is enough; only `define-setup` has graders that a model judges, by the rubric in their files):
 
 ```bash
 claude plugin eval plugins/factory --model haiku --runs 1 --scaffold --trust-plugin \

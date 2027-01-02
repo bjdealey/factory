@@ -86,7 +86,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/adopt-repo.mjs" --finish
 
 It checks that the merge kept every file of theirs, then makes `develop`, the labels and the ledger. It's safe to run again.
 
-- Exit 0: tell them any `warnings`, then make the branch and go on with step 3's product checklist and step 4.
+- Exit 0: tell them any `warnings`, then make the branch and go on with the setup in step 3, one step at a time, and step 4.
 
   ```bash
   git switch --no-track -c factory/spec origin/main

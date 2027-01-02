@@ -10,8 +10,7 @@ end, so keep its format: one skill per row, with its full name in backticks in t
   (`agent-skills@addy-agent-skills`), and `factory:<name>` for this plugin's own and vendored
   skills. Never leave a step to a skill triggering by itself.
 - There are two human gates: merging the spec PR (gate 1) and merging the release PR (gate 2).
-  Every other step runs without asking, except the Define interview and the machine setup
-  checklist.
+  Every other step runs without asking, except in Define: the interview, the drawn screens and the setup.
 - The ledger (`.factory/ledger.json`) records the stage. Change it only through
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs"`, never by editing the file.
 
@@ -19,7 +18,7 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 
 | Stage      | Run by                | Who acts                           | Moves on when                                        |
 | ---------- | --------------------- | ---------------------------------- | ---------------------------------------------------- |
-| `define`   | `/factory:start`      | Claude, and you for the interview and the screens | the spec PR is open: `gate1`                         |
+| `define`   | `/factory:start`      | Claude, and you for the interview, the screens and the setup | the spec PR is marked ready: `gate1`      |
 | `gate1`    | you                   | You                                | you merge the spec PR: `build`                       |
 | `build`    | `/factory:build`      | Claude                             | every issue is done: `verify`                        |
 | `verify`   | `/factory:verify`     | Claude                             | the release PR is open: `gate2`                      |
@@ -35,13 +34,14 @@ end, so keep its format: one skill per row, with its full name in backticks in t
 ### Define (`/factory:start`)
 
 For a feature on a released product, steps 1, 3 and 4 don't run, steps 5 to 9 run only for what it
-changes, and the spec PR opens as a draft first (`skills/start/references/feature.md`).
+changes, and the spec PR opens before the spec is written (`skills/start/references/feature.md`).
 
 1. `factory:setup`, quick check of the machine setup.
 2. `agent-skills:interview-me` writes `spec/INTENT.md`. This is the step that waits for your
    answers.
 3. `agent-skills:idea-refine`, only if the interview ended below about 80% confidence.
-4. Create and protect the product repo, then the per-product setup checklist.
+4. Create and protect the product repo, then the setup that the release needs, one step at a time
+   (`skills/start/references/setup.md`). It ends before the spec PR is marked ready.
 5. `agent-skills:spec-driven-development` writes `spec/SPEC.md`. Its approval stops are folded
    into gate 1.
 6. `agent-skills:constraint-driven-development` writes `CONSTRAINTS.md`.
@@ -53,7 +53,8 @@ changes, and the spec PR opens as a draft first (`skills/start/references/featur
 11. `agent-skills:planning-and-task-breakdown`, run by the planner agent (`agents/planner.md`), writes
     `tasks/plan.md` and the plan JSON.
 12. Budget estimate (cuts are agreed now, before any issue exists), then `create-issues.mjs`
-    makes the GitHub issues, and the spec PR (`factory:spec`) opens.
+    makes the GitHub issues, and the spec PR (`factory:spec`) opens as a draft. It's marked ready once the design
+    check passes and no setup step is left that could be done.
 13. Gate 1: `wait-pr.mjs` waits in the background; comments are applied to the PR, and the merge
     hands off to Build through `gate1-passed.mjs`.
 

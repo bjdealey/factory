@@ -29,7 +29,7 @@ git diff --name-only origin/main...HEAD
 | --- | --- |
 | 1 Interview | `spec/INTENT.md` is listed (on `origin/main`, for a repo that the factory was added to), or `./<name>.intent.md` exists next to the repo folder |
 | 3 Repo | step 1 is done and `.factory/ledger.json` exists. In a new clone it doesn't: `ledger.mjs rebuild --new` makes it |
-| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms web` (for a mobile product or an extension, as step 3 says) reports every required step ✅ or ⏳ (protection included), but for the Expo, store and Sentry steps of a mobile product, which can stay open. In a cloud session it can't check anything: step 3 says what to do instead, and this row counts as done |
+| 3 Setup | `setup-check.mjs --product <owner>/<name> --platforms <platforms> --record <slug> --json` exits 0, as [setup.md](setup.md) says. On exit 1, give its next step. If the user wants it later, or it can't be done here, go on down the table: it holds only step 11. In a cloud session it can't check anything, and records the user's word, or for your own steps what you saw |
 | 4 Spec | `spec/SPEC.md` is listed |
 | 5 Constraints | `CONSTRAINTS.md` is listed |
 | 5b Screens | the owner said yes to the screens as they are now, or there are none to draw: see below |
@@ -38,7 +38,7 @@ git diff --name-only origin/main...HEAD
 | 8 Doubt review | `spec/cycles/<slug>/doubt.json` is listed |
 | 9 Plan | `spec/cycles/<slug>/plan.json` is listed, and passes `create-issues.mjs --check` |
 | 10 Budget, issues, approval | `spec/cycles/<slug>/approval.json` is listed, and `tasks/plan.md` names issue numbers (`#12`), not keys |
-| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/scripts/gh.mjs" pr list --head <branch> --state open --json number,isDraft` finds one that isn't a draft. A draft is finished as step 11 says |
+| 11 Spec PR | `ledger.mjs get --field gates.gate1` isn't `null`, or `node "<plugin>/scripts/gh.mjs" pr list --head <branch> --state open --json number,isDraft` finds one that isn't a draft. A draft is finished as step 11 says: the design, the setup, then ready |
 | 12 Gate 1 | the ledger's stage is `gate1`: start the wait |
 
 **Step 5b** is done only when this prints a commit, which is the owner's yes:

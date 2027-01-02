@@ -4,7 +4,7 @@
   `Spec: <feature>` for a feature.
 - **Files:** `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`, `CONSTRAINTS.md`,
   `spec/design/`, `docs/adr/*.md`, a feature's `spec/features/<slug>.md`, `tasks/plan.md` and `spec/cycles/<slug>/` (`doubt.json`, `plan.json`,
-  `approval.json`). For a mobile product also `.factory/product.json`, with Expo's and Apple's IDs, and for an extension with a feature's new sites
+  `approval.json`, `setup.json`). For a mobile product also `.factory/product.json`, with Expo's and Apple's IDs, and for an extension with a feature's new sites
   and permissions. Nothing else: the release workflow ignores these paths,
   so merging it deploys nothing.
 
@@ -45,7 +45,7 @@ draft and say why. Without a browser there are no pictures: then the part is its
 3. Only then ask, in the conversation and in the one reply on the PR: what changed, the pictures that `design-pictures.mjs` prints, and the question. It ends with the JSON's `reply` text.
 4. **Start the wait again** with `--since`, as in step 12, and end your turn. It waits on a draft too, and a yes on the PR wakes nobody without it. A yes in a comment that it reports
    counts like one in the conversation, if it came after the last change to the pages.
-5. On the yes, record it as design.md says and push. Once `check-design.mjs` exits 0, mark the PR ready: `gh.mjs pr ready <number>`. Answer a yes that came on the PR there, and start the wait again.
+5. On the yes, record it as design.md says and push. Once `check-design.mjs` exits 0, and `--record` too, as in step 11 of the skill, mark the PR ready: `gh.mjs pr ready <number>`. Answer a yes that came on the PR there, and start the wait again.
 
 ## Body
 
@@ -79,10 +79,16 @@ owner approves. Leave it out when nothing is removed: budget.mjs then prints no 
 <each doubt-review finding you didn't fix: what it is, and why it's acceptable for this release.
 "None." if every finding was fixed.
 When `spec/design/reference.json` has a `why` beside its `source`, also: "The look:", and that `why`, in plain words: no real screen could be
-reached, the rebuild of one didn't match, or the look is the product's own
-In a cloud session, also: "These setup steps couldn't be checked:", one line for each step the checklist listed for the user, with
-what it is, and which of them Build needs first (protect-repo) and which must be done before the release PR is merged (the rest).
-For a mobile product on a computer, the same for each step that is still open>
+reached, the rebuild of one didn't match, or the look is the product's own>
+
+## Setup
+<from the last `setup-check.mjs --record`. Leave this part out for a product that was released and has no record.
+While a step is left to do: "Not finished yet, so this PR is a draft."
+Then one line for each step in `waiting`:
+- **<the step, in plain words>** (`<id>`) waits for <`waitsFor`>. It's done when <`see`, in plain words>.
+  For one with `gives`, add: "Then send Claude <the value, in plain words>. If this PR has merged by then, that takes one more PR for you to merge."
+Above the lines: "These must be done before the release can go out:". If none waits: "Everything that the release needs is set up."
+If a state is `confirmed`, end with: "Steps that no command could check are recorded on your word, or for Claude's own steps on what it saw.">
 
 ## Budget
 <the `markdown` that budget.mjs printed when it wrote the approval: the number merging approves, and the
