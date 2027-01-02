@@ -39,6 +39,10 @@ export const isSlug = (slug) => slug.length <= 50 && SLUG.test(slug);
 /** @param {string} slug */
 export const approvalPath = (slug) => `spec/cycles/${slug}/approval.json`;
 
+/** The branch of a cycle's spec PR. @param {string} slug */
+export const specBranch = (slug) =>
+  slug === FIRST_CYCLE ? 'factory/spec' : `factory/spec-${slug}`;
+
 /** Build's ceiling: half as much again as its estimate, and enough for one small issue. @param {number} build */
 export const buildCeiling = (build) => Math.max(40, Math.ceil(build * 1.5));
 

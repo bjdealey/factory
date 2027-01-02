@@ -128,11 +128,14 @@ describe('setup.json files', () => {
     );
     const cli = /eas-cli@[\d.]+/.exec(all.find((s) => s.id === only[0])?.command ?? '')?.[0];
     assert.ok(cli && release.includes(cli), cli);
-    // The rest have it in `browser`, or are on a web page to begin with.
+    // The rest have it in `browser`, or are on a web page to begin with: a release step's is its link.
     for (const s of all)
-      if (s.who === 'you' && s.id !== only[0])
-        assert.match(s.browser ?? s.do, /https:\/\/|Scheduled page|same way|on the web/, s.id);
-    assert.match(JSON.stringify(all.find((s) => s.id === 'apple-app')), /Request Access/);
+      if (s.who === 'you' && s.id !== only[0]) {
+        if (s.for === 'release') assert.match(s.link ?? '', /^https:\/\//, s.id);
+        if (s.for !== 'release' || s.command)
+          assert.match(s.browser ?? s.do, /https:\/\/|Scheduled page|same way|on the web/, s.id);
+      }
+    assert.match(JSON.stringify(all.find((s) => s.id === 'apple-api-access')), /Request Access/);
     const text = JSON.stringify(mobile);
     for (const name of ['EXPO_TOKEN', 'expoProject', 'ascApp', 'SENTRY_AUTH_TOKEN'])
       assert.ok(text.includes(name), name);
@@ -952,7 +955,10 @@ describe('setup-check CLI', () => {
         assert.ok(out.stdout.includes(`https://github.com/o/a/settings/${page}`), page);
       // Only signing for iOS needs a computer, and it says so with the command.
       assert.equal(out.stdout.split('on a computer, in a terminal: ').length, 2);
-      assert.match(out.stdout, /in a terminal: git clone .* credentials --platform ios$/m);
+      assert.match(
+        out.stdout,
+        /in a terminal: node -e .*git clone .* credentials --platform ios'.*$/m,
+      );
       assert.doesNotMatch(
         out.stdout,
         /[✅❌❓]|railway|\.mjs|in your own terminal|confirm it once|\{\{/,

@@ -107,6 +107,7 @@
     "id": "develop-branch",
     "module": "bootstrap",
     "scope": "product",
+    "for": "release",
     "who": "claude",
     "do": "new-repo creates the develop branch.",
     "verify": { "run": ["gh", "api", "repos/{{repo}}/branches/develop", "--jq", ".name"] }
@@ -115,6 +116,7 @@
     "id": "labels",
     "module": "bootstrap",
     "scope": "product",
+    "for": "release",
     "who": "claude",
     "do": "new-repo creates the factory labels.",
     "verify": {
@@ -135,10 +137,14 @@
     "id": "protect-repo",
     "module": "bootstrap",
     "scope": "product",
+    "for": "release",
     "who": "you",
+    "needs": ["develop-branch"],
     "do": "Protect the repo: rulesets for main and develop, the production environment, and secret scanning. The guard stops Claude doing this, so run it in your own terminal.",
     "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "browser": "Import the two rulesets. First save both files from the repo's .factory/protection folder: open factory-main.json, choose \"Download raw file\", and do the same for factory-develop.json. Then, on https://github.com/{{repo}}/settings/rules, choose \"New ruleset\", \"Import a ruleset\", pick factory-main.json, change nothing and choose Create. Do the same with factory-develop.json. On GitHub's free plan this needs a public repo.",
+    "link": "https://github.com/{{repo}}/settings/rules",
+    "see": "GitHub lists factory-main and factory-develop there, both active.",
     "verify": {
       "run": ["gh", "api", "repos/{{repo}}/rulesets"],
       "includes": { "field": "name", "values": ["factory-main", "factory-develop"] }
@@ -148,20 +154,26 @@
     "id": "production-environment",
     "module": "bootstrap",
     "scope": "product",
+    "for": "release",
     "who": "you",
-    "do": "protect-repo creates the production environment, limited to main.",
+    "do": "protect-repo creates the production environment, limited to main. If you ran the command for the step protect-repo, this is done too.",
     "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "browser": "On https://github.com/{{repo}}/settings/environments choose \"New environment\", name it production, and choose \"Configure environment\". Under \"Deployment branches and tags\" pick \"Selected branches and tags\", then add one rule, for the branch main. Leave no other rule there: the secrets of releases go in this environment, and only main may use them.",
+    "link": "https://github.com/{{repo}}/settings/environments",
+    "see": "GitHub lists the environment production there, and its page names main as the only branch.",
     "verify": { "run": ["gh", "api", "repos/{{repo}}/environments/production", "--jq", ".name"] }
   },
   {
     "id": "secret-scanning",
     "module": "bootstrap",
     "scope": "product",
+    "for": "release",
     "who": "you",
-    "do": "protect-repo turns on secret scanning and push protection.",
+    "do": "protect-repo turns on secret scanning and push protection. If you ran the command for the step protect-repo, this is done too.",
     "command": "node \"{{pluginRoot}}/scripts/protect-repo.mjs\" {{repo}}",
     "browser": "On https://github.com/{{repo}}/settings/security_analysis (Settings, then Advanced Security), enable Secret Protection if it's off, then \"Push protection\" under it.",
+    "link": "https://github.com/{{repo}}/settings/security_analysis",
+    "see": "GitHub shows Secret Protection and \"Push protection\" as enabled there.",
     "verify": {
       "run": [
         "gh",

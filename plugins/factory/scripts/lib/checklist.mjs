@@ -124,7 +124,8 @@ function checkNeeds(steps) {
 
 /**
  * The steps for one scope and set of platforms, with `{{placeholders}}` filled. Without the address
- * of the product's own project at Railway, its steps link to the list of projects.
+ * of the product's own project at Railway, its steps link to the list of projects. `branch` is the
+ * one that has the product as it is now: the spec PR's before Gate 1, and otherwise develop.
  * @param {Step[]} steps
  * @param {{ scope: 'machine' | 'product', platforms?: string[], stores?: string[], values?: Record<string, string> }} filter
  * @returns {Step[]}
@@ -134,7 +135,7 @@ export function selectSteps(steps, { scope, platforms, stores, values = {} }) {
     .filter((s) => s.scope === scope)
     .filter((s) => !s.platforms || !platforms || s.platforms.some((p) => platforms.includes(p)))
     .filter((s) => !s.stores || !stores || s.stores.some((p) => stores.includes(p)))
-    .map((s) => fill(s, { railwayProject: RAILWAY_PROJECTS, ...values }));
+    .map((s) => fill(s, { railwayProject: RAILWAY_PROJECTS, branch: 'develop', ...values }));
 }
 
 /**
@@ -420,6 +421,7 @@ const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confir
  * @typedef {object} Shown
  * @property {string} [product]  owner/name, for the product steps' confirm command
  * @property {string} [pluginRoot]  the plugin's folder, so the confirm command runs as shown
+ * @property {{ slug: string, platforms: string[] }} [record]  the cycle whose record is being written
  */
 
 /**
@@ -428,11 +430,29 @@ const MARK = { ok: '✅', warn: '⚠️', pending: '⏳', missing: '❌', confir
  * @param {Shown} [options]
  * @returns {string | null}
  */
-export function confirmCommand({ step, state }, { product, pluginRoot } = {}) {
+export function confirmCommand({ step, state }, { product, pluginRoot, record } = {}) {
   if (state !== 'confirm') return null;
   const script = pluginRoot ? `"${pluginRoot}/scripts/setup-check.mjs"` : 'setup-check.mjs';
+  if (record) return `${recordCommand(script, product, record)} --confirm ${step.id}`;
   const whose = step.scope === 'product' && product ? ` --product ${product}` : '';
   return `node ${script} --confirm ${step.id}${whose}`;
+}
+
+/** @param {string} script @param {string | undefined} product @param {NonNullable<Shown['record']>} record */
+const recordCommand = (script, product, { slug, platforms }) =>
+  `node ${script} --product ${product} --platforms ${platforms.join(',')} --record ${slug}`;
+
+/**
+ * The command that records that the owner did their part of a step and now waits for someone else,
+ * for a step where that can be.
+ * @param {Result} result
+ * @param {Shown} options
+ * @returns {string | null}
+ */
+export function waitingCommand({ step }, { product, pluginRoot, record }) {
+  if (!record || !step.waitsFor) return null;
+  const script = pluginRoot ? `"${pluginRoot}/scripts/setup-check.mjs"` : 'setup-check.mjs';
+  return `${recordCommand(script, product, record)} --waiting ${step.id}`;
 }
 
 /**
@@ -500,8 +520,11 @@ export function formatNext(result, { browser = false, ...shown } = {}) {
     lines.push(`   ${browser ? 'on a computer, in a terminal' : 'run'}: ${step.command}`);
   if (step.link) lines.push(`   see: ${step.link}`);
   if (step.see) lines.push(`   when it's done: ${step.see}`);
-  const confirm = browser ? null : confirmCommand(result, shown);
+  // In a cloud session only a cycle's record can take the owner's word.
+  const confirm = browser && !shown.record ? null : confirmCommand(result, shown);
   if (confirm) lines.push(`   then confirm: ${confirm}`);
+  const waiting = waitingCommand(result, shown);
+  if (waiting) lines.push(`   or, while it waits for ${step.waitsFor}: ${waiting}`);
   return lines.join('\n');
 }
 
