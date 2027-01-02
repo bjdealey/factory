@@ -2,6 +2,7 @@
 // The constraint check (SPEC-build, "Review panel by risk"): a Build PR must not weaken the
 // quality bar or touch protected paths. Every finding is blocking. It reads a unified diff, so
 // the same check runs on a PR (`gh pr diff`) or a branch (`git diff`).
+import { removesOther } from './test-blocks.mjs';
 
 /** Paths a Build PR never changes: the guard blocks some, this check blocks all of them. */
 export const PROTECTED = [
@@ -109,6 +110,7 @@ const WARNINGS = /\b(maxWarnings|max-warnings)\b["']?[\s:=]+(\d+)/g;
  * @property {boolean} deleted
  * @property {{ line: number, text: string }[]} added
  * @property {string[]} removed
+ * @property {import('./test-blocks.mjs').Hunk[]} hunks
  */
 
 /**
@@ -177,11 +179,20 @@ export function parseDiff(text) {
         deleted: false,
         added: [],
         removed: [],
+        hunks: [],
       };
       files.push(file);
       continue;
     }
     if (!file) continue;
+    const hunk = file.hunks.at(-1);
+    if (raw.startsWith('@@'))
+      file.hunks.push({ start: Number(/-(\d+)/.exec(raw)?.[1] ?? 1), lines: [] });
+    else if (hunk && /^[-+ ]/.test(raw))
+      hunk.lines.push({
+        kind: /** @type {'+' | '-' | ' '} */ (raw[0]),
+        text: raw.slice(1),
+      });
     if (raw.startsWith('deleted file mode')) file.deleted = true;
     else if (raw.startsWith('+++') || raw.startsWith('---')) continue;
     else if (raw.startsWith('@@')) lineNo = Number(/\+(\d+)/.exec(raw)?.[1] ?? 1);
@@ -192,15 +203,49 @@ export function parseDiff(text) {
   return files;
 }
 
+/** @typedef {import('./cycle.mjs').ApprovedRemoval} ApprovedRemoval */
+
+/**
+ * Whether a file may lose tests and assertions, and if not, why and what it may lose instead.
+ * @param {DiffFile} file
+ * @param {ApprovedRemoval[]} removals
+ * @param {Map<string, string | null>} [before]
+ * @returns {{ whole: boolean, parts: boolean, why: string, may: string }}
+ */
+function approvedFor(file, removals, before) {
+  // By its old path: what goes was there.
+  const here = removals.filter((removal) => removal.file === file.oldPath);
+  const list = removals.map(({ file: path, test }) =>
+    test === null ? `the whole of ${path}` : `the test ${JSON.stringify(test)} in ${path}`,
+  );
+  const may = list.length ? ` The approval lets this PR remove only ${list.join(', ')}.` : '';
+  if (here.some(({ test }) => test === null)) return { whole: true, parts: true, why: '', may };
+  const names = here.flatMap(({ test }) => test ?? []);
+  if (!names.length) return { whole: false, parts: false, why: '', may };
+  const why = !SOURCE_FILE.test(file.oldPath)
+    ? 'only the whole of such a file can be approved'
+    : file.path !== file.oldPath
+      ? "it's renamed too, and only tests in it were approved, not the whole file"
+      : removesOther(file.hunks, names, before && (before.get(file.oldPath) ?? null));
+  // A deleted file shows all it had, so then each of its tests was approved.
+  return { whole: file.deleted && !why, parts: !why, why: why && `: ${why}`, may };
+}
+
 /**
  * Every way a diff weakens the quality bar or touches a protected path.
  * @param {string} diff
+ * @param {{ removals?: ApprovedRemoval[], before?: Map<string, string | null> }} [options]
+ *   removals: the tests that the owner approved to remove, for the one issue that the diff is for
+ *   (ADR 17). None unless given.
+ *   before: the files with listed tests as they were, by path, null for one that can't be read.
+ *   Without it, only what the diff shows says which test a line was in
  * @returns {Finding[]}
  */
-export function checkDiff(diff) {
+export function checkDiff(diff, { removals = [], before } = {}) {
   /** @type {Finding[]} */
   const findings = [];
   for (const file of parseDiff(diff)) {
+    const approved = approvedFor(file, removals, before);
     for (const path of new Set([file.path, file.oldPath])) {
       const hit = PROTECTED.find((p) => p.pattern.test(path));
       if (hit) {
@@ -217,12 +262,12 @@ export function checkDiff(diff) {
     const isExtensionFlow = EXTENSION_E2E.test(file.path);
     const renamedAway = file.path !== file.oldPath && stopsRunning(file.oldPath, file.path);
 
-    if ((file.deleted && isTest) || renamedAway) {
+    if (((file.deleted && isTest) || renamedAway) && !approved.whole) {
       findings.push({
         rule: 'deleted-test',
         file: file.oldPath,
-        problem: renamedAway ? 'renames a test so that it no longer runs' : 'deletes a test file',
-        fix: 'Keep the tests; make the code pass them.',
+        problem: `${renamedAway ? 'renames a test so that it no longer runs' : 'deletes a test file'}${approved.why}`,
+        fix: `Keep the tests; make the code pass them.${approved.may}`,
       });
     }
     for (const { line, text } of ROOT_CONFIG.test(file.path) ? file.added : [])
@@ -297,12 +342,15 @@ export function checkDiff(diff) {
       const count = (/** @type {string[]} */ lines, /** @type {RegExp} */ re) =>
         lines.filter((l) => re.test(l)).length;
       const addedText = file.added.map((a) => a.text);
-      if (count(file.removed, TEST_DECLARATION) > count(addedText, TEST_DECLARATION)) {
+      if (
+        count(file.removed, TEST_DECLARATION) > count(addedText, TEST_DECLARATION) &&
+        !approved.parts
+      ) {
         findings.push({
           rule: 'deleted-test',
           file: file.path,
-          problem: 'removes more tests than it adds',
-          fix: 'Keep the tests; make the code pass them.',
+          problem: `removes more tests than it adds${approved.why}`,
+          fix: `Keep the tests; make the code pass them.${approved.may}`,
         });
       }
       const assertion = isFlow ? FLOW_ASSERTION : ASSERTION;
@@ -327,14 +375,16 @@ export function checkDiff(diff) {
       const fewer = count(file.removed, assertion) > count(addedText, assertion);
       // Inside another step, such as a runFlow with a condition, an assertion may never run.
       const nested = isFlow && unconditional(file.removed) > unconditional(addedText);
-      if (fewer || nested) {
+      if ((fewer || nested) && !approved.parts) {
         findings.push({
           rule: 'removed-assertion',
           file: file.path,
-          problem: fewer
-            ? 'removes more assertions than it adds'
-            : 'moves an assertion into another step, where it may not run',
-          fix: 'Keep the assertions; make the code satisfy them.',
+          problem: `${
+            fewer
+              ? 'removes more assertions than it adds'
+              : 'moves an assertion into another step, where it may not run'
+          }${approved.why}`,
+          fix: `Keep the assertions; make the code satisfy them.${approved.may}`,
         });
       }
     }

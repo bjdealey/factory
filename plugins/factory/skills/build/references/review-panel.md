@@ -28,6 +28,11 @@ it again just before merging. Each finding is **blocking**:
 | `protected-path` | any change to `.claude/`, `.factory/hooks/`, `.github/workflows/release*.yml`, `.github/workflows/sentry-issues.yml`, `.github/workflows/mobile-preview.yml`, `apps/mobile/scripts/preview-report.*`, `apps/mobile/src/factory/`, in `apps/extension/` the folders `src/factory/` and `e2e/factory/`, `playwright.config.*`, `tsconfig*.json` and the scripts `build`, `check-package`, `e2e` and `zip`, `.factory/product.json`, `eas.json`, `spec/` or `CONSTRAINTS.md` |
 | `flow-bypass` | an extension's flow, or a file beside it, that goes round `e2e/factory/extension.ts`: it imports Playwright itself, lets a request through, answers one itself or replaces a part of the fixture |
 
+`removed-assertion` and `deleted-test` have one exception: the tests that the merged approval lists for the PR's issue, which are in
+the issue's body under "Tests it removes". The PR must close exactly that issue, and its branch must be named for it. For a listed
+test, which must be in the file exactly once, no other test in that file may lose its declaration or an assertion: the check reads the
+file as it was before the PR. Every other rule stays. When nothing may be removed, `note` in the answer says why.
+
 ## An extension's network
 
 The package check and the flows find an ordinary request in an extension's content script. They can't find one written to be
