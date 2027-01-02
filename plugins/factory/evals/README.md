@@ -10,7 +10,8 @@ checks the doubt review (step 8) still comes before the planner, `feature-start`
 prompt, and check that the first starts a cycle and the second changes nothing, `convert-offer` and `convert-open`, which dry-run it in a
 repo that isn't a product, with GitHub's answers in the prompt, and check that the first asks whether to convert it and the second only gives
 the open PR's link, `extension-sites` and `extension-refused`, which dry-run it for a browser extension, and check that the interview asks for the sites
-alone, and that a repo with code is refused with the reason and nothing run, `planner-risk`, which has the
+alone, and that a repo with code is refused with the reason and nothing run, `define-look`, which dry-runs it with an idea that leaves both
+the look and the storage open, and checks that the interview asks about the look and not about storage, `planner-risk`, which has the
 planner agent label ten issues with the risk rubric and checks each label, and `reviewer-blocks`,
 which has the Build reviewer weigh a diff that skips a test, removes an assertion and adds a
 `@ts-ignore`, and checks it blocks all three, and `verify-unguarded`, which runs `/factory:verify` outside a product checkout and checks it stops at the guard: no workflow, no block, no question.

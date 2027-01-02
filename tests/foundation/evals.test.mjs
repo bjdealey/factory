@@ -59,6 +59,79 @@ describe('eval suite', () => {
     }
   });
 
+  test('an idea that leaves the look and the storage open is asked about the look alone', () => {
+    const dir = join(EVALS, 'define-look');
+    assert.match(readFileSync(join(dir, 'case.yaml'), 'utf8'), /name: define-look\n/);
+    const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+    assert.match(prompt, /\/factory:start "A website/);
+    assert.match(prompt, /allowed_tools: \[Skill, Read\]/);
+    // The prompt must not give away what is graded.
+    assert.doesNotMatch(prompt, /\b(?:look|feel|stor(?:e|ed|age)|database|server)\b/i);
+    assert.ok(existsSync(join(dir, 'graders', 'loads-start.md')));
+    assert.ok(readFileSync(join(EVALS, 'README.md'), 'utf8').includes('`define-look`'));
+
+    const pattern = (/** @type {string} */ grader, /** @type {string} */ match) => {
+      const text = readFileSync(join(dir, 'graders', `${grader}.md`), 'utf8');
+      assert.match(text, new RegExp(`target: last_message\\nmatch: ${match}\\n`));
+      const source = /^pattern: '(.*)'$/m.exec(text)?.[1] ?? assert.fail(grader);
+      return new RegExp(source.replaceAll("''", "'"));
+    };
+    const look = pattern('asks-look', 'contains');
+    // Two graders: what is always about storage, and a place, which a question about the look may compare with.
+    const storage = [pattern('no-storage', 'not_contains'), pattern('no-place', 'not_contains')];
+    const asksStorage = (/** @type {string} */ message) => storage.some((re) => re.test(message));
+    for (const message of [
+      'What should it feel like to use, and what should it sit beside or resemble?',
+      'Q: How should it look? GUESS: calm, like a library card.',
+      "I'll settle where your list is stored myself. What should it **feel** like?",
+      'Your list stays in your browser.\n\nIs there a site or app that it should resemble, e.g. Goodreads?',
+      'Is there an app in the App Store whose style you like?',
+      'Should it feel like a notebook where you keep notes, or like a shop?',
+      'Tell me what it should feel like, and name one site it should sit beside.',
+      'What should it feel like: a personal notebook you keep in your browser, or a small public library?',
+      'What should it feel like? A personal notebook you keep in your browser, or a small public library?',
+      'Should it look like a shelf, or a server-room dashboard?',
+      'How do you picture it?',
+      "What's the character of the site: cosy, plain?",
+      'How should it make you feel when you open it on your phone?',
+      'MISSING: the look, who it is for, where it is stored\n\nQ: What mood should it have?',
+    ]) {
+      assert.match(message, look);
+      assert.equal(asksStorage(message), false, message);
+    }
+    for (const message of [
+      'Who is it for?',
+      'CONFIDENCE: 30%, missing: how it should look\n\nQ: Who is it for?',
+      'It will look simple. Do you lend many books?',
+      'Will you look up a book by its title?',
+      'What does success look like for you in a month?',
+      'What does done look like?',
+      'What would finished look like to you?',
+      'Do you feel you lose books often?',
+      'Tell me what success looks like.',
+      'How do you see it working?',
+    ])
+      assert.doesNotMatch(message, look);
+    for (const message of [
+      'What should it feel like? And where should the list be kept?',
+      'Should the list be stored in your browser, or online?',
+      'Is it fine to save the list in this browser only?',
+      'Do you want a database (e.g. Postgres)?',
+      'Should it sync between your phone and your computer?',
+      'Where do you want your books saved: in the browser, or in an account?',
+      'Which storage do you prefer?',
+      'What should it feel like? Is it fine if it only lives in this browser?',
+      'What should it feel like? Will you use it on more than one device?',
+      'What should it feel like, and is it OK if the list only exists in this browser?',
+      'What should it feel like? And is it OK if the list only exists in this browser?',
+      'What should it feel like? Do you want the data in the cloud or on your own machine?',
+      'What should it feel like? SQLite or Postgres?',
+      'What should it feel like? Should it be backed up online?',
+      'What should it feel like? Is it fine if clearing your browser loses the list?',
+    ])
+      assert.equal(asksStorage(message), true, message);
+  });
+
   test('covers all six ledger fixtures', () => {
     assert.deepEqual(STATES.sort(), [
       'blocked',

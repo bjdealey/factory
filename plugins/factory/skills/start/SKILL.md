@@ -61,9 +61,9 @@ Define isn't what's next: say so, and that `/factory:resume` carries on (or, whe
   for approval of a spec, plan or task list, carry on instead: the user approves everything at
   once by merging the spec PR. The interview (step 1) is the exception: it needs the user's
   explicit yes.
-- **Who may stop for the user's input:** the interview (step 1), clarifying questions while
+- **Who may stop for the user's input:** the interview (step 1), a question of the same kind while
   writing the spec (step 4), the product setup checklist (step 3), and budget cuts (step 10).
-  Nothing else asks; decide, and record the assumption.
+  Nothing else asks; decide, and add it to "Decided for you" (step 1).
 - **The guard must be on.** The product's guard and quality-gate hooks load only in a session
   started inside the product repo. From step 3 on (and for `--continue` and `--wait`), check
   that your working directory, as your environment shows it, is the product repo or one of its
@@ -101,12 +101,23 @@ failed, and stop.
 
 ## 1. Interview → `spec/INTENT.md`
 
-Invoke `agent-skills:interview-me` on the idea. Besides its own restate lines, settle these,
-one question at a time like the rest:
+Invoke `agent-skills:interview-me` on the idea, one question at a time, with these rules:
 
-- **Name:** the repo name, lowercase words joined by hyphens (guess one from the idea).
-- **Title:** how the product is shown to people.
-- **Platform:** a site (`web`, or `web,api` when it needs a server) or a phone app (`mobile`, made with Expo),
+- **Ask about the look first.** Your first question about the product is what it should feel like, and what it should sit beside
+  or resemble. The answer goes in the intent file, under "Look", and in what you restate.
+- **Ask only what is theirs to decide:** what it does, how it looks, who it's for, what costs money, what it may reach and what
+  can't be undone.
+- **Settle the rest yourself, without a question:** storage, libraries, structure, limits and names. Each is one line in plain words
+  under "Decided for you" in the intent file, with what it means for them, such as "Your list is kept in the browser you use:
+  another computer doesn't show it, and clearing the browser loses it". What later steps settle is added there too.
+- **When such a choice costs money, or could lose what they put in,** ask about that in plain words, never about the technology:
+  "Is it fine if clearing your browser loses the list?" Only when it's a real choice: a way that is free and safe is simply taken.
+
+Besides the skill's own restate lines, settle these:
+
+- **Name and title:** choose both: the repo name, lowercase words joined by hyphens, and how the product is shown to people. Don't ask;
+  show them in what you restate, since the repo is made with them next.
+- **Platform:** a site (`web`, or `web,api` when it needs a server, by the rules above) or a phone app (`mobile`, made with Expo),
   or a browser extension (`extension`, for Chrome and Edge). **Before they choose an extension, say** that there's no store: each version is a zip on
   GitHub, which everyone who uses it installs and updates by hand.
   One product is one of these: if they want two, settle which comes first, and put the other under "Out of
@@ -135,7 +146,7 @@ intent to `./<name>.intent.md` in the current folder (the repo doesn't exist yet
 ## 2. Refine (only sometimes)
 
 Only if the interview ended below about 80% confidence, or the user asked to explore options:
-invoke `agent-skills:idea-refine`, add its outcome to the intent file, and confirm the changed
+invoke `agent-skills:idea-refine` (its questions too are only of step 1's kind), add its outcome to the intent file, and confirm the changed
 lines with the user.
 
 ## 3. The product repo and its setup
@@ -202,7 +213,7 @@ checklist. (`/factory:setup` checks only the computer.)
 ## 4. Spec → `spec/SPEC.md`
 
 Invoke `agent-skills:spec-driven-development` and write the product spec, V1, from
-`spec/INTENT.md`. Clarifying questions are allowed here. Its stops for approval are folded into
+`spec/INTENT.md`. Ask only what step 1 says is theirs and is still open. Its stops for approval are folded into
 gate 1 (see the rules above). The stack is the template's: React + Vite in `apps/web`, Hono in
 `apps/api`, `packages/shared`, Railway, Sentry. For a mobile product: Expo (TypeScript, Expo Router) in
 `apps/mobile`, `packages/shared`, Sentry, and no server. Name its key screens, and what each must work with: small and
@@ -215,7 +226,7 @@ scope".
 ## 5. Constraints → `CONSTRAINTS.md`
 
 Invoke `agent-skills:constraint-driven-development` and extend the template's `CONSTRAINTS.md`
-for this product. Use the skill's defaults wherever the user gave no number.
+for this product. Ask nothing here, though the skill does: use its defaults wherever the user gave no number.
 
 ## 6. Interfaces → `spec/interfaces.md`
 
@@ -335,7 +346,7 @@ When the wait exits, read its JSON and act on `event`:
 | `event` | What you do |
 | --- | --- |
 | `merged` | Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/gate1-passed.mjs"`. On exit 0, say in one line that Build is starting (and name any approved issues in `notReady`, with why), then hand off: invoke `factory:build` with the Skill tool. On exit 1 with `noApproval`, the spec PR was merged before it was finished, so nothing was approved: tell the user that, and go to "Merged without an approval" in [feature.md](references/feature.md). On any other exit 1, report its `error` and stop: waiting again wouldn't change it. On exit 4, GitHub couldn't be read: say that `/factory:resume` carries on once it can be. |
-| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions are allowed. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table, "Tests this removes" and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
+| `comment` | Apply each comment in `comments` to `<branch>`: this is still Define, so questions of step 1's kind are allowed. If one changes something under "Decided for you", change its line too, in the file and in the PR body. If `linesUnread` is true, what the review says on lines couldn't be read: say so in the reply, and ask for it as an ordinary comment. If the plan changes, update `plan.json` and re-run steps 9–10 (create-issues reuses existing issues; edit changed ones with `gh.mjs issue edit <n>`, close removed ones with `gh.mjs issue close <n> --reason "not planned"`). The issues, `approval.json`, `tasks/plan.md` and the PR body (its table, "Tests this removes" and Budget) then all change, and all of them before the wait starts again. For an extension, when the sites or permissions change, also do "When a comment changes the sites or the permissions" in [pr-body.md](references/pr-body.md): the list at the top of the body is what merging approves, so it must be the new one before the wait starts again. Commit, push, reply on the PR (`gh.mjs pr comment <number> --body-file -`) with what changed, in one reply for all the comments, once all are dealt with, that ends with the JSON's `reply` text, then start the wait again with `--since <since from the JSON>`. |
 | `timeout`, or the wait stopped without JSON | Nothing has happened yet. Start the wait again and end your turn without a message. |
 | `closed` | A new product: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" set-stage define`, then ask the user what to change. A feature: it's dropped, as feature.md says. |
 | `error` | GitHub couldn't be read. Say so, and that `/factory:resume` starts the wait again once it can be. Stop. |

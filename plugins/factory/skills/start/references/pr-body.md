@@ -38,6 +38,13 @@ release PR (Gate 2).
 ## Intent
 <five lines from spec/INTENT.md, or for a feature from spec/features/<slug>.md: outcome, user, success, constraint, out of scope>
 
+## Decided for you
+You weren't asked about these. To change one, comment on this PR.
+<one line each, in plain words, for what was settled without a question: storage, libraries, structure, limits and names. They're under the same
+heading in spec/INTENT.md, or in the feature's file. Check them against the spec, the constraints, the interfaces, the ADRs
+and "Assumptions" in tasks/plan.md, and add what's missing.
+"None." if there are none>
+
 ## Issues
 <the `table` that create-issues printed>
 

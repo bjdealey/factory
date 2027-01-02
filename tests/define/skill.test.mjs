@@ -173,6 +173,79 @@ describe('the start skill', () => {
     assert.match(flat, /stage `define` and .* has `existing`,.*"After the merge" in/);
   });
 
+  it('asks about the look first, and keeps the answer', () => {
+    const text = step(1);
+    const look = text.indexOf('**Ask about the look first.**');
+    assert.ok(look > 0 && look < text.indexOf('**Platform:**'));
+    assert.match(
+      text,
+      /Your first question about the product is what it should feel like, and what it should sit beside or resemble\. The answer goes in the intent file/,
+    );
+  });
+
+  it("asks only what is the owner's, and settles the technical rest without a question", () => {
+    const text = step(1);
+    assert.match(
+      text,
+      /\*\*Ask only what is theirs to decide:\*\* what it does, how it looks, who it's for, what costs money, what it may reach and what can't be undone/,
+    );
+    assert.match(
+      text,
+      /\*\*Settle the rest yourself, without a question:\*\* storage, libraries, structure, limits and names/,
+    );
+    assert.match(text, /\*\*Name and title:\*\* choose both/);
+    assert.match(
+      text,
+      /costs money, or could lose what they put in,\*\* ask about that in plain words, never about the technology.*"Is it fine if clearing your browser loses the list\?" Only when it's a real choice: a way that is free and safe is simply taken/,
+    );
+    assert.doesNotMatch(text, /which you decide/);
+    assert.match(step(2), /its questions too are only of step 1's kind/);
+    assert.match(step(4), /Ask only what step 1 says is theirs/);
+    assert.match(step(5), /Ask nothing here/);
+    for (const old of [/Clarifying questions are allowed/, /clarifying questions while/])
+      assert.doesNotMatch(skill.replace(/\s+/g, ' '), old);
+    const feature = read('skills/start/references/feature.md').replace(/\s+/g, ' ');
+    assert.match(
+      feature,
+      /ask only what the request and the repo leave open and step 1 of the skill/,
+    );
+    const convert = read('skills/start/references/convert.md').replace(/\s+/g, ' ');
+    assert.match(convert, /Decide yourself what the product reuses from the code/);
+  });
+
+  it('starts from the look that a product or a repo has', () => {
+    const feature = read('skills/start/references/feature.md').replace(/\s+/g, ' ');
+    assert.match(
+      feature,
+      /The look is the product's own: ask about it only when the request changes it/,
+    );
+    assert.match(feature, /what they can do, "Look", how it's checked/);
+    const convert = read('skills/start/references/convert.md').replace(/\s+/g, ' ');
+    assert.match(
+      convert,
+      /The look is still your first question: keep it, or what should it be like\?/,
+    );
+  });
+
+  it('shows what it settled in the spec PR, where a comment changes it', () => {
+    const body = read('skills/start/references/pr-body.md').replace(/\s+/g, ' ');
+    assert.match(
+      body,
+      /## Decided for you You weren't asked about these\. To change one, comment on this PR\. <one line each, in plain words.*> ## Issues/,
+    );
+    assert.match(body, /and "Assumptions" in tasks\/plan\.md, and add what's missing/);
+    assert.match(step(1), /one line in plain words under "Decided for you" in the intent file/);
+    assert.match(
+      skill.replace(/\s+/g, ' '),
+      /Nothing else asks; decide, and add it to "Decided for you"/,
+    );
+    assert.match(/^\| `comment` \|.*$/m.exec(skill)?.[0] ?? '', /"Decided for you"/);
+    assert.match(
+      read('skills/start/references/feature.md').replace(/\s+/g, ' '),
+      /"Decided for you" in `spec\/features\/<slug>\.md`/,
+    );
+  });
+
   it('settles the platform, and for an app its stores and identifier, with what cannot be undone', () => {
     const text = step(1);
     assert.match(text, /a phone app \(`mobile`, made with Expo\)/);

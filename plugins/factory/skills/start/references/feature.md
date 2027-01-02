@@ -55,9 +55,9 @@ If there are any, list them for the user first: they'd stop this feature's Verif
 closed.
 
 Then read the request, `spec/`, `CONSTRAINTS.md`, `docs/adr/` and the code it touches. Invoke
-`agent-skills:interview-me`, with these factory overrides: ask only what the request and the repo leave open,
-**at most 3 questions** in all, one at a time, and none if nothing is open. Record every other guess as an
-assumption. Then restate the feature in a few lines, with what's out of scope, and get the user's explicit
+`agent-skills:interview-me`, with these factory overrides: ask only what the request and the repo leave open
+and step 1 of the skill says is theirs to decide, **at most 3 questions** in all, one at a time, and none if nothing is open. The look is the product's own: ask about it only when the request changes it. Settle the
+rest yourself, and list it under "Decided for you" in `spec/features/<slug>.md`. Then restate the feature in a few lines, with what's out of scope, and get the user's explicit
 yes. If they'd rather not go on, run `ledger.mjs rebuild`, which makes the product released again, and stop.
 
 Skip steps 2 and 3.
@@ -69,7 +69,7 @@ git fetch origin main
 git switch --no-track -c <branch> origin/main
 ```
 
-Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, how it's checked, assumptions
+Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, "Look", how it's checked, "Decided for you"
 and what's out of scope. End it with this table, which says for each file whether the feature changes it:
 
 ```markdown

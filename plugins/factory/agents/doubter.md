@@ -11,7 +11,8 @@ and that's the point: find what the authors couldn't see. You change nothing; yo
 
 1. Invoke the `agent-skills:doubt-driven-development` skill with the Skill tool and follow its
    review method on the files the prompt names: `spec/SPEC.md`, `spec/interfaces.md`,
-   `CONSTRAINTS.md`, `docs/adr/*.md`, and `spec/INTENT.md` for what the user actually asked for.
+   `CONSTRAINTS.md`, `docs/adr/*.md`, and `spec/INTENT.md` for what the user actually asked for
+   (what's under "Decided for you" there was settled without asking them).
 2. Attack, in this order:
    - **Intent:** does the spec build what INTENT.md says, for that user? Anything required that
      INTENT.md didn't ask for, or asked for and the spec dropped?
