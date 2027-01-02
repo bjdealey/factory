@@ -359,22 +359,42 @@ Its issue has the `factory:release-rollback` marker, so `release-watch.mjs` and 
     screens.json   { "screens": [ { "id": "shortlist", "title": "Shortlist",
                      "states": { "first-use": "shortlist.first-use.html", "in-use": "shortlist.html",
                                  "nothing-found": null, "failed": "shortlist.failed.html" },
-                     "why": { "nothing-found": "it has no search" } } ] }
+                     "why": { "nothing-found": "it has no search" }, "width": 760 } ], "dark": true }
     <page>.html    self-contained: its own styles, no script, nothing from the network
-    <page>.png     its picture, made by check-design.mjs
+    <page>.png     its picture, made by check-design.mjs, and <page>.dark.png when `dark` is true
+    reference.json what the look was measured from, below
     digests.json   { "<page>.html": "<sha256 of the page that the picture was made from>" }
+
+`width` is for a screen whose width isn't its platform's. A font is in the page as data, and only one whose licence lets the product ship it.
 
 Each of the four states is a page or `null`, and a `null` has a reason in `why`. `in-use` is never `null`. A product without this folder has no design to compare
 with, and nothing below applies to it.
 
+### Controls
+
+Each link, button, field, tick box and choice in a page has `data-control="<id>"`, unique in its screen, and `data-does="<what it does, in plain words>"`. The same control in another state, or in each row of a list, has the same id and the same `data-does`, and counts once. An extension's screen on a site has `"on": "site"` in screens.json, and what belongs to the site is inside an element with `data-site`. Controls in there are ignored. `data-site` on any other screen is refused. Its full name is `<screen>.<id>`.
+
+### `reference.json`
+
+    { "source": { "product": "…", "screen": "…", "why": "…" },
+      "match": { "parts": 15, "within": 13, "limit": 2 },
+      "measures": { "margin": 16, "gap": 24, "title": "30/36 500", "ink": "#111928" } }
+
+`match` is the output of `measure-design.mjs`. One that isn't ok needs a `"why"` beside it, after two references with three tries each; the spec PR then says so. `{ "source": null, "why": "…" }` is for a session that could reach no reference; the spec PR then says so. The reference and the rebuild stay in `.factory/design/`, which git ignores.
+
+## `scripts/measure-design.mjs`
+
+`node measure-design.mjs --reference <file> --reference-scale <n> --rebuild <file> --rebuild-scale <n> --parts <json>` finds the edges of each part in both pictures. `parts` is `[ { "name": "title", "box": [x, y, width, height] } ]`, in CSS pixels, one box that holds the part in both. The pictures are read in the Chromium of `browsers.mjs`, so PNG, JPEG and WebP all work. It finds what differs from the colour at the box's top left corner, and prints `{ok, parts, within, limit, off}`. A part is within when its left, top and height are at most 2 pixels off, at scale 1.
+Its width is reported and not judged, since letters differ between fonts. `ok` needs at least 10 parts and 85% of them within. Exit 0 when ok, 1 when not, 2 for bad usage, 3 without a browser, 4 when a picture can't be read or a part has nothing in it.
+
 ## `scripts/check-design.mjs`
 
-`node check-design.mjs [--make] [--root <product>]` prints `{ok, problems, screens}`. `--make` makes the missing and the old pictures first, at the
-width of the platform (375 for mobile and an extension's popup, 1280 for the web), in the Chromium that `browsers.mjs` finds.
+`node check-design.mjs [--make] [--root <product>]` prints `{ok, problems, screens, controls}`. `--make` makes the missing and the old pictures first, at the
+width of the screen, or else of its platform (375 for mobile, 1280 for the web; an extension's popup must have its own), in the Chromium that `browsers.mjs` finds.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | every state has a page or a reason, every page loads nothing, and every picture is of its page |
+| 0 | every state has a page or a reason, every page loads nothing, every control has its id and what it does, every picture is of its page, and `reference.json` has a match or a reason |
 | 1 | `problems`, each with its file |
 | 2 | bad usage |
 | 3 | no browser to make pictures with. Define then shows the pages themselves, and the spec PR stays a draft until a session with a browser has made them |
@@ -389,6 +409,12 @@ An issue in the plan may have
 `test` is the name as written in the file, or `null` for the whole file. Both show in the issue's body, under "Screens" and "Tests it removes". `checkPlan`
 refuses a likely file that `PROTECTED` in `constraint-check.mjs` matches, a criterion that names a path in `spec/` outside `spec/design/`, a Verify command that names any path in `spec/`, an unknown screen, and a
 `removesTests` file that isn't in the repo or isn't a test.
+
+The body lists the controls of its screens as well, each with what it does. `create-issues.mjs --check` refuses a plan in which a screen that this cycle draws or changes is in no issue: one with a page that isn't the same on `origin/main`, or isn't there. If that can't be read, it refuses too.
+
+Verify's check of the screens returns `controls: [{ "control": "shortlist.compare", "result": "worked" | "failed" | "not-tried", "note": "…" }]`, one for each of `check-design.mjs`. `verify-plan.mjs` gives the workflow the list, as `args.controls`, and a design that it can't read is an error, never no design. `failed` is blocking. For those that are left out, the workflow asks once more, for them alone. What is still missing makes the check unfinished. `not-tried` needs `reason`: `payment`, `account`, `device` or `third-party`. With any other it counts as left out. The release PR lists them under "Not tried".
+
+An issue that the owner's comment on the release PR asks for may have `drops=<control>,<control>` in its marker, with the comment's address. `verify-plan.mjs` leaves those out once the issue is closed by a merged PR, if the comment is there and its author may write to the repo. The release PR lists them under "Dropped since the design".
 
 `approval.json` gains `"removals": { "<issue>": [ { "file": "…", "test": "…" } ] }`, which `budget.mjs --issues` writes from the plan. It's left out when there are none. A
 malformed one makes the approval an error.
@@ -442,11 +468,6 @@ another is alive, and the agent then stops without a change. `merge-pr.mjs --run
 
 `session` is made at session start and kept under `.factory/sessions/`, one file for each session, so two in one checkout differ. A run may replace a claim of its own session, which ends the old one with `used` unknown. `run-end` adds `ended` and `used`. Build's run comment stays as it is. A Verify run's
 `used` counts in `build-plan.mjs`'s `budget.used`, but for the first Verify of the cycle, which the estimate has apart.
-
-## `scripts/clean-worktrees.mjs`
-
-Removes a worktree only if all hold: git lists it, it's in the folder where Claude Code puts agents' worktrees in this repo, it isn't locked or the current one, it has no uncommitted or untracked file that git doesn't ignore, and its branch's PR is merged
-with the worktree's HEAD as its head. Prints `{removed, kept: [{path, why}]}` and always exits 0: cleaning never stops a run.
 
 ## Retry
 

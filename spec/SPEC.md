@@ -40,6 +40,13 @@ Not tried: making the iOS keys from the spec branch. If it fails, things are as 
 6. An issue that makes a screen names it, and the implementer and the reviewers get its page and picture. Design files are protected, as all of `spec/` is.
 7. Verify compares each built screen with its picture. Blocking are only things that can be named: a missing element or state, another order, text that is cut off or
    overlaps, or a screen that isn't styled. Taste is a warning.
+8. The look starts from one real product, never from a description. Define finds the reference itself: a shipped screen that solves the same problem. It measures that screen, rebuilds it as an exercise, and goes on when the rebuild matches by measurement. After three tries it takes another reference, once. If that fails too, it goes on, and the spec PR says so. Then the product's own content, colours and name go into those measurements. Nothing of the reference is kept in the repo or copied: no picture, text, logo or artwork.
+9. A separate critic judges the pictures before the owner sees them, beside the reference, and doesn't know what the drawing session thought. Its blocking findings are fixed, and it looks at the final pictures once more.
+   For a product that exists, it also names what the user can do today and no longer could. That blocks, unless the spec drops it.
+10. Each screen is drawn in dark as well, where the product has it, and at the width that it really has.
+11. Everything on a drawn screen that can be pressed, filled in or followed says what it does, and has to work in the built product. Each belongs to an issue, has a flow that uses it, and is tried by Verify. One that
+    does nothing, or the wrong thing, blocks the release. One that couldn't be tried, because it needs a payment, a real account, a device or another company, is named in the release PR, and never counted as working. Any other reason counts as untested, and blocks.
+12. When the owner drops something drawn after Gate 1, in a comment on the release PR, Verify no longer expects it. The release PR lists what was dropped, with the comment.
 
 ### R2 Define asks less, and asks it better
 
@@ -67,7 +74,7 @@ Not tried: making the iOS keys from the spec branch. If it fails, things are as 
 
 ### R5 Build and Verify recover by themselves
 
-1. Before a run and after each merge, worktrees whose work has merged are removed. One with changes that aren't on GitHub is never touched, and neither is one that the factory didn't make.
+1. Moved to the next cycle: removing worktrees whose work has merged.
 2. An agent that finds the disk full, or GitHub or a limit in the way, doesn't use up an attempt. The issue stays ready for the next run.
 3. A blocked issue is tried once more by itself, starting from why it stopped, before the owner hears of it. Once per issue and cycle. Not for one that only the owner can unblock.
 4. Verify may go up to five rounds while the approved calls last. Every Verify after the first counts against the calls that the spec PR approved for Build, so five rounds never spend more than the owner saw. It stops early when a finding comes back that an earlier round had fixed.
@@ -132,9 +139,10 @@ puts one in a git-ignored folder under `.factory/`.
 4. A release PR with a check running, failed or missing, a moved head or an open box stays a draft, and one with only the version bump since Verify becomes ready, in tests.
 5. Verify's third round runs when calls are left, and a finding that comes back stops it, in tests.
 6. The evals show Define asking about the look and not about storage, and giving one setup step at a time.
-7. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and Windows where they run today.
+7. A rebuild that is off by more than the limit is refused, and so is a drawn control without an issue. A control that Verify saw fail, or that it doesn't mention, keeps the release PR from opening. In tests.
+8. `npm test`, lint, typecheck, `claude plugin validate` and the skill evals pass, on Linux and Windows where they run today.
 
-**Not proved before release:** that the owner is needed only twice. The next product shows it. Nor the iOS keys before Gate 1.
+**Not proved before release:** that the owner is needed only twice. The next product shows it. Nor the iOS keys before Gate 1. That the screens look designed was tried by hand on one product's popup, and the owner judges each one.
 
 ## How the pipeline applies to this repo
 
@@ -146,7 +154,7 @@ criteria above for Verify. One PR into `main` is Gate 2.
 
 - **Letting Build change a protected file.** One that couldn't be foreseen still needs the owner.
 - **Signing up to services, or making keys, for the owner.**
-- **Going on without the computer, progress updates with pictures, phone notifications, and counting how often the owner was needed.** They didn't fit under the cap. They're the next cycle, 0.15.0, and are written up in
+- **Cleaning up worktrees, going on without the computer, progress updates with pictures, phone notifications, and counting how often the owner was needed.** They didn't fit under the cap. They're the next cycle, 0.15.0, and are written up in
   [docs/next-cycle.md](../docs/next-cycle.md). Until then a run that was cut off waits for `/factory:resume`, in any session, a cloud one included.
 - **Closing the gap when someone else merges into `develop` while no session is open.** The release PR can then be ready until a session opens, with work that Verify didn't check.
 - **Desktop, and public store releases.**

@@ -79,9 +79,9 @@
       "title": "Check the drawn screens and make their pictures",
       "goal": "One command says whether every key screen is drawn in every state that applies, loads nothing, and has a picture of its newest page.",
       "acceptance": [
-        "`check-design.mjs` prints the JSON and exits with the codes in interfaces.md. Tests refuse each fault by its file: a missing screen, state, reason or picture, an `in-use` that is `null`, and a picture older than its page.",
+        "`check-design.mjs` prints the JSON, with every control, and exits as interfaces.md says. Tests refuse each fault by its file: a missing screen, state, reason or picture, no `in-use`, an old picture, and a control without its id or what it does. Rows of a list count once, and `data-site` not at all.",
         "A page with a script, or with anything that loads from an address or another file, is refused. That holds for styles, fonts, images, frames and `url()`. While a picture is made, every request is refused too.",
-        "`--make` makes only the missing and the old pictures, at the platform's width, and writes `digests.json`. The digest doesn't depend on line endings, so a checkout on Windows gives the same.",
+        "`--make` makes only the missing and the old pictures, at the screen's own width or else the platform's, and in dark as well when `dark` is true. It writes `digests.json`. The digest doesn't depend on line endings, so a checkout on Windows gives the same.",
         "It takes the product's own Playwright, through `browsers.mjs`. Where a product has none, as a mobile one, it takes one from a folder under `.factory/`. Without a browser it exits 3 and names the command that puts one there.",
         "A toolchain test in `flows.test.mjs` makes a picture in the rendered extension, so plugin-ci runs it on Linux and Windows as it is. Without a design folder, the command says that there's nothing to check."
       ],
@@ -119,6 +119,31 @@
       "areas": ["shared"]
     },
     {
+      "key": "design-method",
+      "title": "Start the look from a real product, and have a critic judge it",
+      "goal": "Define measures and rebuilds one real screen before it draws its own, and a separate critic judges the pictures before the owner sees them.",
+      "acceptance": [
+        "`measure-design.mjs` works as interfaces.md gives it, for pictures at different scales and for PNG, JPEG and WebP. Tests have a rebuild that matches, one that is off by 3 pixels in too many parts, one with too few parts, an empty part and a picture that can't be read. Only the first is ok.",
+        "`check-design.mjs` refuses a design without `reference.json`. One whose match isn't ok, or whose `source` is `null`, needs a reason, and the spec PR shows it. Define stops after three tries each with two references.",
+        "Define's text says how to find the reference without asking the owner: a design library when the session has one, or else a shipped product's own page. The reference and the rebuild stay in `.factory/design/`. Nothing of them is committed or reused, which a skill test checks.",
+        "A new agent, `design-critic`, only reads. It gets the pictures, the reference and, for a product that exists, pictures of its screens today. It doesn't get the session's own view. It returns blocking findings, each with the exact change, and what a user can do today and no longer could.",
+        "Define fixes what blocks and has the critic look at the final pictures once more. After two rounds it shows the owner the pictures with what is still open. It never shows pictures that the critic hasn't seen."
+      ],
+      "verify": "node --test tests/define/measure-design.test.mjs tests/define/check-design.test.mjs tests/define/skill.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/measure-design.mjs",
+        "plugins/factory/scripts/check-design.mjs",
+        "plugins/factory/skills/start/",
+        "plugins/factory/agents/design-critic.md",
+        "tests/define/"
+      ],
+      "spec": "spec/interfaces.md#scriptsmeasure-designmjs",
+      "dependsOn": ["check-design", "define-interview"],
+      "risk": "medium",
+      "riskReason": "a new module and agent, used only in Define, before the owner's yes",
+      "areas": ["shared"]
+    },
+    {
       "key": "define-screens",
       "title": "Draw the key screens in Define, and get a yes",
       "goal": "Define draws each key screen in each state before the interfaces step, shows the pictures, and goes on only with the owner's explicit yes.",
@@ -127,17 +152,18 @@
         "The pages are formatted before their pictures are made, and `check-design.mjs` must exit 0 before the spec PR is marked ready. On exit 3 the pages themselves are shown, and the PR stays a draft.",
         "Define shows the pictures and waits for an explicit yes. The spec PR shows them too, by addresses that still work once its branch is gone. `sequence.md` says how another session finds this step undone.",
         "A feature draws only the screens that it adds or changes. When it changes none it draws none, and its file says so.",
-        "The planner names the screens an issue makes and the tests it removes, and plans no change to a protected path. The doubter reads the pages. `issue-format.md` has both fields, and a skill test checks each of these texts."
+        "The planner names each issue's screens and plans no change to a protected path. `create-issues.mjs --check` refuses a plan that leaves out a screen this cycle draws or changes, or when that can't be read. An issue's body lists its screens' controls. The doubter reads the pages."
       ],
-      "verify": "node --test tests/define/skill.test.mjs tests/foundation/evals.test.mjs",
+      "verify": "node --test tests/define/skill.test.mjs tests/define/create-issues.test.mjs tests/foundation/evals.test.mjs",
       "likelyFiles": [
         "plugins/factory/skills/start/",
         "plugins/factory/agents/planner.md",
         "plugins/factory/agents/doubter.md",
-        "tests/define/skill.test.mjs"
+        "plugins/factory/scripts/create-issues.mjs",
+        "tests/define/"
       ],
       "spec": "spec/SPEC.md#r1-the-owner-approves-how-it-looks",
-      "dependsOn": ["plan-check", "check-design", "define-interview"],
+      "dependsOn": ["plan-check", "check-design", "define-interview", "design-method"],
       "risk": "medium",
       "riskReason": "instructions shared by three agents; the scripts hold the safety",
       "areas": ["shared"]
@@ -147,7 +173,7 @@
       "title": "Build screens from their pictures, and compare them",
       "goal": "The implementer and the reviewers work from the approved page and picture, and Verify blocks only on differences that can be named.",
       "acceptance": [
-        "For an issue with \"Screens\", the implementer and every reviewer open the page and the picture of each. A reviewer blocks on a missing element or state, and the implementer doesn't copy the page's code.",
+        "For an issue with \"Screens\", the implementer and every reviewer open the page and the picture of each. The implementer doesn't copy the page's code, and writes a flow that uses each control and checks what it does. A reviewer blocks on a missing element, state, control or flow.",
         "Verify's `browser-sweep` compares each built screen, in each drawn state that it can reach, with its picture. An app is compared by the screenshots of its preview run. Ones that can't be read are a warning that says so.",
         "Blocking are only a missing element or state, another order, text that is cut off or overlaps, and a screen without styles. Everything else about the look is a warning.",
         "A state that Verify can't reach is named in the evidence, and never counted as compared.",
@@ -163,6 +189,31 @@
       ],
       "spec": "spec/SPEC.md#r1-the-owner-approves-how-it-looks",
       "dependsOn": ["plan-check", "check-design"],
+      "risk": "medium",
+      "riskReason": "changes what Verify blocks a release for, in every product with a design",
+      "areas": ["shared"]
+    },
+    {
+      "key": "working-controls",
+      "title": "Make every drawn control work, or block the release",
+      "goal": "Verify tries everything that can be pressed, filled in or followed on an approved screen, and the release PR says what worked and what wasn't tried.",
+      "acceptance": [
+        "`verify-plan.mjs` gives the workflow the controls of the design on `develop`. A design that can't be read is an error, and never the same as none.",
+        "Verify tries each and returns `controls` as interfaces.md gives them. It asks once more for those left out, and only then counts the check as unfinished. One that failed blocks, and its issue goes to Build like any other finding.",
+        "`not-tried` counts only with one of the four reasons. Tests have each reason, a made-up one and none. An app's control counts as tried only when a flow of its preview run used it.",
+        "The release PR says how many worked, and lists those not tried with the reason, and those dropped with the owner's comment. A control is dropped only as interfaces.md says: tests have a comment by someone without write access, a missing one and an open issue, and none of them drops it.",
+        "A product without a design folder gets the same arguments, prompts, findings and release PR as before, which the recorded ones show."
+      ],
+      "verify": "node --test tests/verify/verify-dry-run.test.mjs tests/verify/verify-plan.test.mjs tests/verify/dossier.test.mjs tests/build/workflow-sync.test.mjs",
+      "likelyFiles": [
+        "plugins/factory/scripts/verify-plan.mjs",
+        "plugins/factory/workflows/verify.js",
+        "plugins/factory/scripts/lib/dossier.mjs",
+        "plugins/factory/schemas/",
+        "tests/verify/"
+      ],
+      "spec": "spec/interfaces.md#controls",
+      "dependsOn": ["compare-screens"],
       "risk": "medium",
       "riskReason": "changes what Verify blocks a release for, in every product with a design",
       "areas": ["shared"]
@@ -335,7 +386,7 @@
         "tests/verify/"
       ],
       "spec": "spec/interfaces.md#the-release-prs-body",
-      "dependsOn": ["release-draft", "compare-screens"],
+      "dependsOn": ["release-draft", "working-controls"],
       "risk": "medium",
       "riskReason": "changes the findings contract that Verify and the release PR share",
       "areas": ["shared"]
@@ -466,30 +517,6 @@
       "areas": ["shared"]
     },
     {
-      "key": "clean-worktrees",
-      "title": "Remove worktrees whose work has merged",
-      "goal": "Before a run and after each merge the disk gets back what finished agents left, and nothing that isn't on GitHub is ever removed.",
-      "acceptance": [
-        "It removes a worktree only when all the conditions in interfaces.md hold. Tests have one worktree for each that fails, and every one is kept with its reason.",
-        "One is kept when it has a changed, staged or untracked file, a commit that the merged PR's head doesn't have, or a branch whose PR can't be read.",
-        "A worktree that someone made elsewhere, one that is locked and the current one are never touched. Neither is a folder that git doesn't list, nor what a link in the folder points to.",
-        "It always exits 0 and prints `{removed, kept}`. `merge-pr.mjs` runs it after a merge, and the Build skill before a run. A failure in it changes neither answer.",
-        "The tests pass on Windows, where a file in use can't be deleted: what's left is listed, and git's own list stays right."
-      ],
-      "verify": "node --test tests/build/clean-worktrees.test.mjs tests/build/merge-pr.test.mjs tests/build/skill.test.mjs",
-      "likelyFiles": [
-        "plugins/factory/scripts/clean-worktrees.mjs",
-        "plugins/factory/scripts/merge-pr.mjs",
-        "plugins/factory/skills/build/SKILL.md",
-        "tests/build/"
-      ],
-      "spec": "spec/interfaces.md#scriptsclean-worktreesmjs",
-      "dependsOn": ["allowed-removals"],
-      "risk": "high",
-      "riskReason": "deletes folders that could hold unsaved work",
-      "areas": ["shared"]
-    },
-    {
       "key": "no-attempt-lost",
       "title": "Spend no attempt on a full disk or an outage",
       "goal": "When the disk, GitHub or a limit is in the way, the issue stays ready for the next run and isn't blocked.",
@@ -557,13 +584,7 @@
         "tests/"
       ],
       "spec": "spec/SPEC.md#r5-build-and-verify-recover-by-themselves",
-      "dependsOn": [
-        "verify-waits",
-        "claims-kept",
-        "failed-check-fix",
-        "clean-worktrees",
-        "retry-blocked"
-      ],
+      "dependsOn": ["verify-waits", "claims-kept", "failed-check-fix", "retry-blocked"],
       "risk": "medium",
       "riskReason": "instructions for the unattended stages; the scripts hold the safety",
       "areas": ["shared"]

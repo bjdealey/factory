@@ -112,5 +112,61 @@
     "severity": "minor",
     "problem": "A script can't tell a mention of spec/ from a change, and a wrong issue number could borrow another's removals.",
     "resolution": "Fixed: a plain rule for paths, and the branch's number must match."
+  },
+  {
+    "id": "D20",
+    "severity": "blocking",
+    "problem": "A control that the owner drops at Gate 2 stays in the design, which Build may not edit, so Verify fails for ever.",
+    "resolution": "R1.12: the issue from the owner's comment names what is dropped, and Verify checks the comment and its author.",
+    "where": "R1.11"
+  },
+  {
+    "id": "D21",
+    "severity": "blocking",
+    "problem": "One control left out of 40 makes the check unfinished, and the whole stage stops.",
+    "resolution": "The workflow asks once more, for the missing ones only.",
+    "where": "interfaces.md, Plan and approval"
+  },
+  {
+    "id": "D22",
+    "severity": "blocking",
+    "problem": "The controls of the made-up site page under an extension's screen would have to work.",
+    "resolution": "`data-site` marks the site's part, and only on a screen that is on a site.",
+    "where": "interfaces.md, Controls"
+  },
+  {
+    "id": "D23",
+    "severity": "major",
+    "problem": "A list with sample rows multiplies the controls.",
+    "resolution": "The same id in each row counts once.",
+    "where": "interfaces.md, Controls"
+  },
+  {
+    "id": "D24",
+    "severity": "major",
+    "problem": "`not-tried` with any reason passes, so nothing may have been tried.",
+    "resolution": "Four reasons count. Any other is the same as left out.",
+    "where": "R1.11"
+  },
+  {
+    "id": "D25",
+    "severity": "major",
+    "problem": "The plan's check can't know which screens a cycle changes.",
+    "resolution": "Those whose pages differ from `origin/main`, and it refuses when it can't read that.",
+    "where": "interfaces.md, Plan and approval"
+  },
+  {
+    "id": "D26",
+    "severity": "major",
+    "problem": "Too much for one medium issue, and the list has no way into the workflow.",
+    "resolution": "The plan's and Build's halves are in `define-screens` and `compare-screens`. `verify-plan.mjs` passes the list.",
+    "where": "plan.json, working-controls"
+  },
+  {
+    "id": "D27",
+    "severity": "major",
+    "problem": "The parts, the scales and the formats aren't given, and Define could try for ever.",
+    "resolution": "All are given. Three tries each with two references, and then the spec PR says so.",
+    "where": "interfaces.md, measure-design"
   }
 ]

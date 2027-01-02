@@ -122,3 +122,25 @@ The release PR gives the number by kind, beside the target of none, and says wha
 - A run whose session left no comment is given as not known. That approved permissions aren't counted is always said. A comment that can't be read is never none.
 - `release-ready.mjs` posts the session's new numbers and brings that part of the body up to date, before it marks the PR ready. It changes nothing else there, and keeps the ticks.
 
+## Moved here on 2 January 2027
+
+Cleaning up worktrees made room for how the screens are designed and for working controls. It was R5.1.
+
+### Its requirement
+
+Before a run and after each merge, worktrees whose work has merged are removed. One with changes that aren't on GitHub is never touched, and neither is one that the factory didn't make.
+
+### `scripts/clean-worktrees.mjs`
+
+Removes a worktree only if all hold: git lists it, it's in the folder where Claude Code puts agents' worktrees in this repo, it isn't locked or the current one, it has no uncommitted or untracked file that git doesn't ignore, and its branch's PR is merged
+with the worktree's HEAD as its head. Prints `{removed, kept: [{path, why}]}` and always exits 0: cleaning never stops a run.
+
+### Remove worktrees whose work has merged (high)
+
+Before a run and after each merge the disk gets back what finished agents left, and nothing that isn't on GitHub is ever removed.
+
+- It removes a worktree only when all the conditions in interfaces.md hold. Tests have one worktree for each that fails, and every one is kept with its reason.
+- One is kept when it has a changed, staged or untracked file, a commit that the merged PR's head doesn't have, or a branch whose PR can't be read.
+- A worktree that someone made elsewhere, one that is locked and the current one are never touched. Neither is a folder that git doesn't list, nor what a link in the folder points to.
+- It always exits 0 and prints `{removed, kept}`. `merge-pr.mjs` runs it after a merge, and the Build skill before a run. A failure in it changes neither answer.
+- The tests pass on Windows, where a file in use can't be deleted: what's left is listed, and git's own list stays right.
