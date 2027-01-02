@@ -54,6 +54,8 @@ owner approves. Leave it out when nothing is removed: budget.mjs then prints no 
 ## Known risks
 <each doubt-review finding you didn't fix: what it is, and why it's acceptable for this release.
 "None." if every finding was fixed.
+When `spec/design/reference.json` has a `why` beside its `source`, also: "The look:", and that `why`, in plain words: no real screen could be
+reached, the rebuild of one didn't match, or the look is the product's own
 In a cloud session, also: "These setup steps couldn't be checked:", one line for each step the checklist listed for the user, with
 what it is, and which of them Build needs first (protect-repo) and which must be done before the release PR is merged (the rest).
 For a mobile product on a computer, the same for each step that is still open>

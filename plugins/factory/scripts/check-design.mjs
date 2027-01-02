@@ -3,11 +3,10 @@
 // Checks the drawn screens in spec/design/, and makes their pictures (spec/interfaces.md, "scripts/check-design.mjs").
 // The owner approves the pictures, so each must be of the page that Build gets.
 import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findBrowsers, installCommand } from './browsers.mjs';
+import { NoBrowser, installCommand, startChromium } from './browsers.mjs';
 import {
   DESIGN_DIR,
   DIGESTS_FILE,
@@ -29,26 +28,13 @@ exit codes: 0 the design is whole, or there is none, 1 problems, 2 bad usage,
 /** @typedef {import('./lib/design.mjs').OldPicture} OldPicture */
 /** @typedef {import('./lib/design.mjs').Problem} Problem */
 
-/** There is no browser. The message says why. */
-export class NoBrowser extends Error {}
-
 /**
  * Makes pictures, and writes those of each page that asked for nothing, with the page's digest.
  * @param {string} root @param {OldPicture[]} old @param {string} channel
  * @returns {Promise<Problem[]>}
  */
 export async function makePictures(root, old, channel) {
-  const { from, browsers, trouble } = findBrowsers(root, channel);
-  if (trouble) throw new NoBrowser(trouble);
-  // Playwright reads it once, when it's loaded.
-  if (browsers) process.env.PLAYWRIGHT_BROWSERS_PATH = browsers;
-  const { chromium } = createRequire(join(from, 'from-here.js'))('@playwright/test');
-  let browser;
-  try {
-    browser = await chromium.launch(channel ? { channel } : {});
-  } catch (err) {
-    throw new NoBrowser(/** @type {Error} */ (err).message.split('\n')[0]);
-  }
+  const browser = await startChromium(root, channel);
   /** @type {Problem[]} */
   const problems = [];
   try {

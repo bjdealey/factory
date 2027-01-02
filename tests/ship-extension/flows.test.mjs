@@ -24,6 +24,8 @@ const RENDER = fileURLToPath(new URL('../../scripts/render-product.mjs', import.
 const WAKES = `chrome.runtime.onMessage.addListener(() => {});`;
 const OTHER = 'https://other.example/x';
 const DESIGN = fileURLToPath(new URL('../fixtures/design/', import.meta.url));
+const BROWSERS = new URL('../../plugins/factory/scripts/browsers.mjs', import.meta.url);
+const MEASURE_DESIGN = new URL('../../plugins/factory/scripts/measure-design.mjs', import.meta.url);
 const CHECK_DESIGN = new URL('../../plugins/factory/scripts/check-design.mjs', import.meta.url);
 
 /**
@@ -474,5 +476,86 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
     assert.deepEqual(await make('wide'), []);
     assert.deepEqual(size('wide')[0], 600);
     assert.ok(size('wide')[1] >= 500, String(size('wide')));
+  });
+
+  // Cycle 5, R1.8: pictures of both kinds of loss and at other scales, read by the browser itself.
+  it('has a rebuild measured against a PNG, a JPEG and a WebP', async () => {
+    const folder = '.factory/design';
+    mkdirSync(at(folder), { recursive: true });
+    const row = (/** @type {number} */ i, /** @type {number} */ by) =>
+      `<i style="top:${i * 40 + 10 + by}px;background:${i % 2 ? '#d1d5db' : '#111928'}"></i><b style="top:${i * 40 + 8 + by}px">Row</b>`;
+    const html = (/** @type {number} */ moved) =>
+      `<!doctype html><style>*{margin:0}i,b{position:absolute;left:16px}i{width:80px;height:20px;border-radius:4px}b{left:150px;color:#6b7280;font:16px/24px sans-serif}</style>${Array.from({ length: 10 }, (_, i) => row(i, i < moved ? 3 : 0)).join('')}`;
+    const parts = Array.from({ length: 10 }, (_, i) => [
+      { name: `bar ${i}`, box: [8, i * 40, 100, 40] },
+      { name: `word ${i}`, box: [140, i * 40, 100, 40] },
+    ]).flat();
+    writeFileSync(at(`${folder}/parts.json`), JSON.stringify(parts));
+
+    const { startChromium } = await import(BROWSERS.href);
+    const browser = await startChromium(dir, 'chromium');
+    try {
+      const look = { viewport: { width: 300, height: 420 }, deviceScaleFactor: 3 };
+      const page = await browser.newPage(look);
+      await page.setContent(html(0));
+      const png = await page.screenshot({ path: at(`${folder}/reference.png`) });
+      await page.screenshot({ path: at(`${folder}/reference.jpg`), type: 'jpeg', quality: 60 });
+      const webp = await page.evaluate(async (/** @type {string} */ base64) => {
+        const { Image, document } = /** @type {any} */ (globalThis);
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [image.width, image.height];
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return canvas.toDataURL('image/webp', 0.6);
+      }, png.toString('base64'));
+      assert.match(webp, /^data:image\/webp/);
+      writeFileSync(at(`${folder}/reference.webp`), Buffer.from(webp.split(',')[1], 'base64'));
+    } finally {
+      await browser.close();
+    }
+
+    /** The command that references/design.md gives. @param {string} name @param {number} moved */
+    const shoot = (name, moved) => {
+      writeFileSync(at(`${folder}/${name}.html`), html(moved));
+      const r = spawnSync(
+        process.execPath,
+        [
+          ...[fileURLToPath(BROWSERS), '--picture', `${folder}/${name}.html`],
+          ...['--to', `${folder}/${name}.png`, '--size', '300x420'],
+        ],
+        { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+      );
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    };
+    /** @param {string} reference @param {string} rebuild */
+    const measure = (reference, rebuild) => {
+      const r = spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(MEASURE_DESIGN),
+          ...['--reference', `${folder}/${reference}`, '--reference-scale', '3'],
+          ...['--rebuild', `${folder}/${rebuild}`, '--rebuild-scale', '2'],
+          ...['--parts', `${folder}/parts.json`],
+        ],
+        { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+      );
+      return { status: r.status, out: `${r.stdout}\n${r.stderr}`, json: r.stdout };
+    };
+    shoot('rebuild', 0);
+    shoot('moved', 2);
+    for (const kind of ['png', 'jpg', 'webp']) {
+      const same = measure(`reference.${kind}`, 'rebuild.png');
+      assert.equal(same.status, 0, `${kind}: ${same.out}`);
+      assert.equal(JSON.parse(same.json).within, 20, `${kind}: ${same.out}`);
+      // Two rows of two parts each: 16 of 20.
+      const moved = measure(`reference.${kind}`, 'moved.png');
+      assert.equal(moved.status, 1, `${kind}: ${moved.out}`);
+      assert.equal(JSON.parse(moved.json).within, 16, `${kind}: ${moved.out}`);
+    }
+    const page = measure('reference.png', 'rebuild.html');
+    assert.equal(page.status, 4, page.out);
+    assert.match(page.out, /rebuild\.html can't be read/);
   });
 });

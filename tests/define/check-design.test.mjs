@@ -489,6 +489,8 @@ writeFileSync('node_modules/@playwright/test/index.js', ${JSON.stringify(PLAYWRI
       { source, match: { ...match, ok: true, off: [] } },
       { source, match: { ...match, parts: 20, within: 17 } },
       { source, match: { ...match, within: 3 }, why: 'two references, three tries each' },
+      // A product that keeps its own look: its main screen was measured, and not rebuilt.
+      { source: { ...source, product: 'This one' }, why: 'the look is its own', measures: {} },
       { source: null, why },
     ]) {
       p.write('spec/design/reference.json', fine);

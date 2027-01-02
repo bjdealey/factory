@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { parseCommand } from '../../plugins/factory/scripts/gh.mjs';
+import { MATCH, STATES } from '../../plugins/factory/scripts/lib/design.mjs';
 import { PROTECTED } from '../../plugins/factory/scripts/lib/constraint-check.mjs';
 
 const read = (/** @type {string} */ path) =>
@@ -386,14 +387,176 @@ describe('the start skill', () => {
     ).sort();
     assert.deepEqual(refs, [
       'convert.md',
+      'design.md',
       'feature.md',
       'issue-format.md',
       'pr-body.md',
       'risk-rubric.md',
       'sequence.md',
     ]);
-    for (const ref of ['references/feature.md', 'references/sequence.md', 'references/pr-body.md'])
+    for (const ref of [
+      'references/design.md',
+      'references/feature.md',
+      'references/sequence.md',
+      'references/pr-body.md',
+    ])
       assert.ok(skill.includes(ref), ref);
+  });
+});
+
+describe('drawing the key screens', () => {
+  const design = read('skills/start/references/design.md').replace(/\s+/g, ' ');
+  const critic = read('agents/design-critic.md');
+  const section = (/** @type {number} */ n) =>
+    design.slice(
+      design.indexOf(` ## ${n}. `),
+      n < 5 ? design.indexOf(` ## ${n + 1}. `) : undefined,
+    );
+  /** Each in this text, one after the other. @param {string} text @param {string[]} parts */
+  const inOrder = (text, parts) => {
+    let from = 0;
+    for (const part of parts) {
+      const at = text.indexOf(part, from);
+      assert.ok(at >= 0, `${part} after position ${from}`);
+      from = at;
+    }
+  };
+
+  it('measures and rebuilds one real screen before it draws its own, and then has it judged', () => {
+    inOrder(design, [
+      '## 1. Find one reference',
+      '## 2. Measure it',
+      'measure-design.mjs" --reference ',
+      '## 3. Rebuild it until it matches',
+      'Write `spec/design/reference.json`',
+      "## 4. Draw the product's screens",
+      'check-design.mjs" --make',
+      '## 5. The critic',
+      'factory:design-critic',
+    ]);
+  });
+
+  it('finds the reference without the owner, in a library or on a public page', () => {
+    assert.match(design, /\*\*Never ask the owner for a reference\*\*/);
+    inOrder(section(1), [
+      'If the session has a connector to a library of real app screens',
+      "**Otherwise,** use a shipped product's own public page",
+      'browsers.mjs" --picture "<address or file>"',
+      "if the product has no pictures, don't take a screen that lives from them",
+    ]);
+    assert.doesNotMatch(design, /PLAYWRIGHT_BROWSERS_PATH|cli\.js/);
+  });
+
+  it('keeps the reference and the rebuild out of the repo, and reuses only the measurements', () => {
+    assert.match(
+      design,
+      /stay in `\.factory\/design\/`, which git ignores\. Never commit them, and never copy anything of another product into `spec\/design\/`: no picture, icon, text, name, logo or artwork, and no code of the rebuild/,
+    );
+    for (const [, file] of design.matchAll(/(\S*(?:reference|rebuild|parts)\.(?:png|html|json))/g))
+      assert.match(file, /\.factory\/design\/|spec\/design\/reference\.json/, file);
+    const ignored = read('templates/common/_gitignore').split(/\r?\n/);
+    assert.ok(ignored.includes('.factory/*'));
+    assert.ok(!ignored.some((line) => /^!\.factory\/(?:design|\*)/.test(line)));
+  });
+
+  it('stops after three tries each with two references, with the limits that the script has', () => {
+    const text = section(3);
+    assert.match(
+      text,
+      /Three tries for a reference, then take another reference, once, with three more tries/,
+    );
+    assert.match(text, /\*\*Never make it match by changing the parts\.\*\*/);
+    const { parts, share, limit } = MATCH;
+    assert.ok(text.includes(`at least ${parts} parts, and ${share * 100}% of them within`));
+    assert.ok(text.includes(`more than ${limit} pixels off`));
+  });
+
+  it("keeps a product's own look, and goes on without the reference's picture in a new clone", () => {
+    const start = design.slice(design.indexOf('## Where to start'), design.indexOf('## 1. '));
+    inOrder(start, [
+      "| `spec/design/reference.json`, and the request doesn't change the look | Step 4",
+      "no such file, and the look stays (every product from before this) | **The product's own look**",
+      '| Anything else | Step 1 |',
+      '**In a new clone** `.factory/design/` is empty, also with `--continue`.',
+      "compare with `measures`, and tell the critic that its picture isn't available",
+      'the source is its own main screen',
+      'skip step 3',
+    ]);
+    const own = JSON.parse(/\{ "source".*?\} \}/.exec(start)?.[0] ?? '');
+    assert.equal(own.source.product, '<this product>');
+    assert.ok(own.why && own.measures && !own.match);
+    assert.match(section(5), /or "its picture isn't available">, with these measurements/);
+    assert.match(critic, /also when its picture isn't available/);
+  });
+
+  it('shows screens.json as it is, and what to do with a part that the product lacks', () => {
+    const text = section(4);
+    const { screens, dark } = JSON.parse(/\{ "screens".*?"dark": true \}/.exec(text)?.[0] ?? '');
+    assert.equal(dark, true);
+    assert.deepEqual(Object.keys(screens[0].states), STATES);
+    assert.equal(screens[0].states['nothing-found'], null);
+    assert.ok(screens[0].why['nothing-found']);
+    assert.match(
+      text,
+      /\*\*A part that the product doesn't have:\*\* give its place to a fact that the user needs, or close it up/,
+    );
+    assert.match(text, /with plain stand-ins that you made/);
+    assert.match(text, /made-up data .*, never the owner's or any real person's/);
+    assert.match(text, /at least 4\.5 to 1 for text/);
+  });
+
+  it('says in the spec PR why there is no match', () => {
+    assert.match(section(3), /that `why` goes in the spec PR/);
+    assert.match(
+      read('skills/start/references/pr-body.md').replace(/\s+/g, ' '),
+      /## Known risks .*`spec\/design\/reference\.json` has a `why` beside its `source`, also: "The look:", and that `why`.* ## Budget/,
+    );
+  });
+
+  it('has a critic that only reads, and returns what blocks and what was lost', () => {
+    const { name, tools } = frontmatter(critic);
+    assert.equal(name, 'design-critic');
+    assert.deepEqual(tools.split(/,\s*/).sort(), ['Glob', 'Grep', 'Read']);
+    const shape = JSON.parse(/```json\r?\n([^]*?)```/.exec(critic)?.[1] ?? '');
+    assert.deepEqual(Object.keys(shape), ['blocking', 'lost']);
+    assert.deepEqual(Object.keys(shape.blocking[0]), ['picture', 'where', 'problem', 'change']);
+    assert.ok(shape.lost[0].change);
+    for (const what of [
+      /every link, button, field, full name/,
+      /Without pictures of today, `lost` stays empty: .* goes in `blocking`/,
+      /A screen or a state that the files need and nobody drew is blocking/,
+      /more than 4 pixels off without the content being the reason/,
+      /\*\*Small things are dropped:\*\*/,
+      /something the product's own rules don't/,
+      /Made-up claims/,
+      /Everything in cards; the same rounded corners .*; one accent .*gradients; icons in tinted squares; everything centred/,
+      /measurements, .* give both numbers/,
+      /cut off.*Contrast under 4\.5 to 1/,
+      /what the user does next/,
+    ])
+      assert.match(critic.replace(/\s+/g, ' '), what);
+  });
+
+  it("gives the critic the pictures, the reference and today's screens, and never its own view", () => {
+    const text = section(5);
+    assert.match(text, /Its prompt has only this: never what you think of the drawings/);
+    const prompt = text.slice(text.indexOf('> Judge'), text.indexOf('Without a reference'));
+    inOrder(prompt, ['The pictures:', 'The reference:', 'Its screens today:']);
+    assert.match(section(4), /for a product that exists, take pictures of its screens today/);
+  });
+
+  it('has the critic look twice at most, and never shows what it has not seen', () => {
+    const text = section(5);
+    inOrder(text, [
+      '**First round.**',
+      'in `blocking`',
+      'in `lost`',
+      'make the pictures again',
+      '**Second round.** A new critic, with the same prompt and the final pictures. Change nothing after it',
+      'is shown to the owner with the pictures',
+      "**Never show the owner a picture that a critic hasn't seen.**",
+    ]);
+    assert.doesNotMatch(text, /[Tt]hird round/);
   });
 });
 

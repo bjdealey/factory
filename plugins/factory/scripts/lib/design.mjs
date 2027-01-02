@@ -14,8 +14,21 @@ export const DIGESTS_FILE = `${DESIGN_DIR}/digests.json`;
 export const REFERENCE_FILE = `${DESIGN_DIR}/reference.json`;
 export const STATES = ['first-use', 'in-use', 'nothing-found', 'failed'];
 
-/** What measure-design.mjs calls a match: at least this many parts, this share of them within this many pixels. */
-const MATCH = { parts: 10, share: 0.85, limit: 2 };
+/** What a match is: at least this many parts, and this share of them within this many pixels. */
+export const MATCH = { parts: 10, share: 0.85, limit: 2 };
+
+/** Whether this is a match, as measure-design.mjs prints one. @param {any} match */
+export function isMatch(match) {
+  const { parts, within, limit, ok } = match;
+  return (
+    [parts, within, limit].every((n) => Number.isInteger(n) && n >= 0) &&
+    ok !== false &&
+    within <= parts &&
+    parts >= MATCH.parts &&
+    within >= parts * MATCH.share &&
+    limit <= MATCH.limit
+  );
+}
 
 /** @typedef {{ file: string, problem: string }} Problem */
 /** @typedef {{ control: string, screen: string, does: string }} Control  its full name is `<screen>.<id>` */
@@ -178,16 +191,7 @@ function referenceProblem(root) {
     return 'its "source" needs a "product", a "screen" and a "why", or must be null';
   if (isText(reference.why)) return '';
   if (!isObject(match)) return 'it has no "match", and no "why" beside "source" that says why not';
-  const { parts, within, limit } = match;
-  const counts = [parts, within, limit].every((n) => Number.isInteger(n) && n >= 0);
-  const ok =
-    counts &&
-    match.ok !== false &&
-    within <= parts &&
-    parts >= MATCH.parts &&
-    within >= parts * MATCH.share &&
-    limit <= MATCH.limit;
-  return ok
+  return isMatch(match)
     ? ''
     : `its "match" isn't one: that takes ${MATCH.parts} parts, and ${MATCH.share * 100}% of them at most ${MATCH.limit} pixels off. Say why not in a "why" beside it`;
 }

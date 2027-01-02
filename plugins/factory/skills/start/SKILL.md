@@ -223,6 +223,8 @@ expected, the site is slow or refuses, the user is signed out there, and nothing
 that without telling anyone. Anything left for later goes under "Out of
 scope".
 
+Then, if it has screens, draw the key ones as [design.md](references/design.md) says: from one real screen, measured and rebuilt, and judged by a critic.
+
 ## 5. Constraints → `CONSTRAINTS.md`
 
 Invoke `agent-skills:constraint-driven-development` and extend the template's `CONSTRAINTS.md`

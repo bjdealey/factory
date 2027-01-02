@@ -13,12 +13,16 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { ProductError, readProduct } from './lib/product.mjs';
 
 const USAGE = `usage: node browsers.mjs [--install] [--channel <name>] [product folder]
+       node browsers.mjs --picture <address or file> --to <file.png> --size <width>x<height>
 Prints the folder to use as PLAYWRIGHT_BROWSERS_PATH, or nothing when none is needed.
   --install   first get what is missing: Playwright, in .factory/playwright, when the product has none, and Chromium
   --channel   start Playwright with this channel, whose program is at another path: chromium for an extension
-exit codes: 0 Playwright starts Chromium with that, 1 it doesn't, 2 bad usage`;
+  --picture   take a picture of a page, at scale 2, with the Playwright of the product in this folder
+exit codes: 0 Playwright starts Chromium with that, or the picture is there, 1 it doesn't, or isn't, 2 bad usage`;
 
 const LAUNCH = `const channel = process.argv[1];
 require('@playwright/test').chromium.launch(channel ? { channel } : {}).then((b) => b.close())
@@ -87,6 +91,37 @@ export function findBrowsers(dir, channel = '') {
   return { from, browsers: installed, trouble: why };
 }
 
+/** An extension has the browser that its own flows use. @param {string} root */
+export function channelOf(root) {
+  try {
+    return readProduct(root)?.platforms?.includes('extension') ? 'chromium' : '';
+  } catch (err) {
+    if (err instanceof ProductError) return '';
+    throw err;
+  }
+}
+
+/** There is no browser. The message says why. */
+export class NoBrowser extends Error {}
+
+/**
+ * Starts Chromium with the product's Playwright, in this process.
+ * @param {string} dir  the product @param {string} [channel]
+ * @returns {Promise<any>} Playwright's browser. Throws NoBrowser when there is none
+ */
+export async function startChromium(dir, channel = '') {
+  const { from, browsers, trouble } = findBrowsers(dir, channel);
+  if (trouble) throw new NoBrowser(trouble);
+  // Playwright reads it once, when it's loaded.
+  if (browsers) process.env.PLAYWRIGHT_BROWSERS_PATH = browsers;
+  const { chromium } = createRequire(join(from, 'from-here.js'))('@playwright/test');
+  try {
+    return await chromium.launch(channel ? { channel } : {});
+  } catch (err) {
+    throw new NoBrowser(/** @type {Error} */ (err).message.split('\n')[0]);
+  }
+}
+
 /**
  * The command that puts a browser there, for any shell: one program, with its paths in double quotes.
  * @param {string} dir @param {string} [channel]
@@ -128,8 +163,57 @@ function install(dir, channel) {
   return findBrowsers(dir, channel);
 }
 
+/**
+ * Takes the picture of a page as it first shows, twice as sharp.
+ * @param {string[]} argv @param {string} root
+ */
+async function takePicture(argv, root) {
+  let address = '';
+  let to, size;
+  try {
+    const text = /** @type {const} */ ({ type: 'string' });
+    const { values } = parseArgs({ args: argv, options: { picture: text, to: text, size: text } });
+    const from = values.picture ?? '';
+    to = values.to;
+    size = /^(\d{2,4})x(\d{2,4})$/.exec(values.size ?? '');
+    if (/^https?:\/\//i.test(from)) address = from;
+    else if (from && existsSync(from)) address = pathToFileURL(resolve(from)).href;
+  } catch {
+    // The usage says what is right.
+  }
+  if (!address || !to?.endsWith('.png') || !size) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  const channel = channelOf(root);
+  let browser;
+  try {
+    browser = await startChromium(root, channel);
+    const viewport = { width: Number(size[1]), height: Number(size[2]) };
+    const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
+    const answer = await page.goto(address, { waitUntil: 'load', timeout: 45_000 });
+    if (answer && answer.status() >= 400) throw new Error(`it answered ${answer.status()}`);
+    // What a page fetches once it has loaded.
+    await page.waitForTimeout(address.startsWith('file:') ? 300 : 3000);
+    mkdirSync(dirname(resolve(to)), { recursive: true });
+    await page.screenshot({ path: to });
+    return 0;
+  } catch (err) {
+    const [line] = /** @type {Error} */ (err).message.split('\n');
+    const way =
+      err instanceof NoBrowser
+        ? `no browser (${line}). This puts one there:\n${installCommand(root, channel)}`
+        : `${address}: ${line}`;
+    process.stderr.write(`browsers: there's no picture: ${way}\n`);
+    return 1;
+  } finally {
+    await browser?.close();
+  }
+}
+
 /** @param {string[]} argv */
-function main(argv) {
+async function main(argv) {
+  if (argv.some((arg) => /^--picture(?:=|$)/.test(arg))) return takePicture(argv, resolve('.'));
   const installs = argv[0] === '--install';
   if (installs) argv = argv.slice(1);
   let channel = '';
@@ -152,5 +236,5 @@ function main(argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 }
