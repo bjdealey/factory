@@ -37,7 +37,7 @@ export function usesRest(env) {
 }
 
 // These already use REST, or work through the proxy as they are.
-const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'pr diff']);
+const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'run download', 'pr diff']);
 // bootstrap makes new products from the owner's computer.
 const NEEDS_COMPUTER = new Set(['repo create']);
 
@@ -61,7 +61,7 @@ export function restGh(args, context) {
     }
   };
   if (name === 'api') return run(args, context.input);
-  if (PASS_THROUGH.has(name)) return run(args, undefined, name === 'run watch');
+  if (PASS_THROUGH.has(name)) return run(args, undefined, /^run (?:watch|download)$/.test(name));
   if (NEEDS_COMPUTER.has(name)) {
     throw new UnsupportedGhError(`\`gh ${name}\` needs your own computer, not a cloud session`);
   }

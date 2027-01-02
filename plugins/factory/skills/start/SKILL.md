@@ -258,13 +258,20 @@ auth approach (if any) and hosting (for a mobile product: its stores; for an ext
 
 ## 8. Doubt review (never skipped)
 
+If there is a `spec/design/`, first copy it, here and again in step 9, since a page with a font in it is too large for the agents to read. This prints the `folder` of the copies:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/develop-design.mjs" --here
+```
+
 Use the Agent tool with `subagent_type: "factory:doubter"`. Its prompt names only the files and
 the product folder: never your own summary or opinion of them.
 
 > Review the product spec in `<product dir>`: `spec/INTENT.md`, `spec/SPEC.md`,
 > `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/` and the drawn screens in `spec/design/`.
+> Read those from their copies in `<folder>`, and name them by their path in the repo.
 
-Leave out `spec/design/` here and in step 9 when there is none. For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
+Leave out `spec/design/` and the copies here and in step 9 when there is none. For each finding: fix it in the files, or, if fixing it isn't right for V1, keep it for the PR's
 "Known risks" with the reason. Every `blocking` finding is fixed. Save the findings and what
 you did with each to `spec/cycles/<slug>/doubt.json` (`[{id, severity, problem, resolution}]`),
 and commit it with the fixes. No findings is `[]`: the file says that the review was done.
@@ -274,7 +281,8 @@ and commit it with the fixes. No findings is `[]`: the file says that the review
 Use the Agent tool with `subagent_type: "factory:planner"`:
 
 > Plan the product in `<product dir>` from `spec/INTENT.md`, `spec/SPEC.md`,
-> `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/` and the drawn screens in `spec/design/`. Write the plan JSON to
+> `spec/interfaces.md`, `CONSTRAINTS.md`, `docs/adr/` and the drawn screens in `spec/design/`.
+> Read those from their copies in `<folder>`, and name them by their path in the repo. Write the plan JSON to
 > `spec/cycles/<slug>/plan.json`. `<plugin>` is `${CLAUDE_PLUGIN_ROOT}`.
 
 Then check its plan yourself; on exit 1, send the `problems` back to the planner (or fix the plan

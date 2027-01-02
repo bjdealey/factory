@@ -102,6 +102,22 @@ describe('renderDossier', () => {
     assert.equal(many.match(/<\/details>/g)?.length, 2);
   });
 
+  it('says at the top when drawn screens were not compared', () => {
+    const top = (/** @type {any} */ drawn) =>
+      /Read before merging:.*$/m.exec(renderDossier({ ...INPUT, drawn }))?.[0] ?? '';
+    assert.match(top({ states: 4, compared: 0 }), /no drawn screen was compared with its picture/);
+    assert.match(top({ states: 4, compared: 1 }), /3 of 4 drawn states not compared/);
+    assert.match(top({ states: 4, compared: 3 }), /1 of 4 drawn states not compared/);
+    for (const none of [undefined, { states: 4, compared: 4 }])
+      assert.equal(top(none), top(undefined));
+    assert.doesNotMatch(top(undefined), /drawn/);
+    const input = readFileSync(
+      new URL('../../plugins/factory/scripts/dossier.mjs', import.meta.url),
+      'utf8',
+    );
+    assert.match(input, /result\.drawn && \{ drawn: result\.drawn \}/);
+  });
+
   it('warns when the release changes factory files, and says None otherwise', () => {
     const text = renderDossier(INPUT);
     assert.match(

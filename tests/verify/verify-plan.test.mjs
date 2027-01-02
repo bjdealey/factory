@@ -431,6 +431,31 @@ describe('verify-plan assess', () => {
   });
 });
 
+describe('verify-plan assess, for a product with drawn screens', () => {
+  const files = ['spec/design/list.html', 'spec/design/list.png'];
+  const design = { folder: '/d', screens: [{ id: 'list', states: [{ state: 'in-use', files }] }] };
+
+  it('gives the workflow the design, and changes nothing for a product without one', () => {
+    assert.deepEqual(plan({ design }).args?.design, design);
+    const before = plan();
+    assert.deepEqual(plan({ design: null }), before);
+    assert.ok(!('design' in (before.args ?? {})));
+    assert.ok(!before.checks.some((c) => c.id === 'design'));
+  });
+
+  it('blocks on a design that cannot be read, before it waits for anything', () => {
+    const problem = 'spec/design/list.png is missing';
+    for (const more of [{}, { ci: undefined, preview: undefined }]) {
+      const { ok, next, args, checks } = plan({ design: { problem }, ...more });
+      assert.deepEqual([ok, next, args], [false, 'blocked', null]);
+      const check = checks.at(-1);
+      assert.equal(check?.id, 'design');
+      assert.match(check?.detail ?? '', /can't be read: spec\/design\/list\.png is missing/);
+      assert.match(check?.fix ?? '', /in a PR into develop that you merge yourself/);
+    }
+  });
+});
+
 describe('verify-plan assess, for a mobile product', () => {
   const url = 'https://github.com/o/r/actions/runs/7';
   const flows = [{ platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 }];
@@ -968,6 +993,44 @@ process.exitCode = out.status ?? 1;
       assert.match(settled.json.detail, /Correct \.factory\/product\.json/);
     };
     await withProduct('./gh-sentry-stub.mjs', use, 'mobile');
+  });
+
+  it("reads the drawn screens of develop, not the checkout's, and stops when it can't", async () => {
+    await withProduct('./gh-sentry-stub.mjs', async ({ dir, git, plan }) => {
+      const state = { variables: [], secrets: [], releases: [], issues: [], runs: [] };
+      writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
+      const product = join(dir, 'product');
+      const at = async () => {
+        const { json } = await plan({ STAGING_URL: '' }, '', ['--ci-timeout', '0']);
+        return [json.next, json.checks.at(-1).id, json.detail];
+      };
+      const [, without] = await at();
+      assert.equal(without, 'develop-ci', 'without a design it goes on');
+
+      git('switch', '-q', '-c', 'design');
+      const folder = join(product, 'spec', 'design');
+      mkdirSync(folder, { recursive: true });
+      const states = { 'first-use': null, 'in-use': 'list.html' };
+      const screens = { screens: [{ id: 'list', title: 'List', states }] };
+      writeFileSync(join(folder, 'screens.json'), JSON.stringify(screens));
+      writeFileSync(join(folder, 'list.html'), '<h1>List</h1>');
+      const push = () => {
+        git('add', 'spec');
+        git('commit', '-q', '-m', 'design');
+        git('push', '-q', 'origin', 'HEAD:develop');
+        git('switch', '-q', 'main');
+        assert.ok(!existsSync(folder), 'the checkout has no design');
+      };
+      push();
+      const [next, check, detail] = await at();
+      assert.deepEqual([next, check], ['blocked', 'design']);
+      assert.match(detail, /spec\/design\/list\.png is missing/);
+
+      git('switch', '-q', 'design');
+      writeFileSync(join(folder, 'list.png'), 'a picture');
+      push();
+      assert.equal((await at())[1], 'develop-ci', 'it went on to wait for ci');
+    });
   });
 
   it("builds an extension's commit once ci has passed, and says why it isn't ready", async () => {

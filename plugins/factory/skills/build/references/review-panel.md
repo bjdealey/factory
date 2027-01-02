@@ -44,6 +44,17 @@ looks for these. Each is **blocking**:
 - a link or a form that it adds, or changes, and that carries what the extension knows to another address;
 - a request from the service worker or a page with more in it than the feature needs.
 
+## An issue with screens
+
+When the issue's body has a "Screens" section, or names a page in `spec/design/`, every reviewer opens each page and picture listed there, as `develop` has them:
+`develop-design.mjs` copies them to a folder, without the fonts in them, which are too large to read. If it can't, that blocks. Each of these is **blocking**, for the states and controls that are this issue's:
+
+- an element or a state of the picture that the PR doesn't build;
+- a control under "Controls" that is missing, or that doesn't do what is written there;
+- a control that no flow uses, or whose flow doesn't check what it does.
+
+The pictures' data is made up, so other data is no finding. Other colours, sizes and gaps are nits. Verify compares the built screens with the pictures.
+
 ## Weighing findings
 
 - **Blocking:** an acceptance criterion not met; a bug; a security, data-loss or accessibility

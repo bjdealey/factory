@@ -112,6 +112,41 @@ const GROUPS_SCHEMA = {
   },
 };
 
+/**
+ * What the sweep returns for a product with drawn screens: also what became of each state. The workflow writes the
+ * evidence from it, so that a state nobody saw can't be told as compared.
+ */
+const DRAWN_SCHEMA = {
+  ...VERIFY_SCHEMA,
+  required: [...VERIFY_SCHEMA.required, 'states'],
+  properties: {
+    ...VERIFY_SCHEMA.properties,
+    states: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['screen', 'state', 'compared', 'note'],
+        additionalProperties: false,
+        properties: {
+          screen: { type: 'string' },
+          state: { type: 'string' },
+          compared: {
+            type: 'boolean',
+            description:
+              'true only if you opened a picture of the built screen in this state; its note is then empty',
+          },
+          note: {
+            type: 'string',
+            maxLength: 120,
+            description:
+              'why it was not compared, and empty when it was; what was compared only in part is a warning',
+          },
+        },
+      },
+    },
+  },
+};
+
 const input = args && typeof args === 'object' ? args : {};
 const mobile = input.platform === 'mobile';
 const extension = input.platform === 'extension';
@@ -154,6 +189,34 @@ const releaseDiff = previousTag ? `git diff ${previousTag}...origin/develop` : '
 const earlier = Array.isArray(input.warnings)
   ? input.warnings.filter((text) => typeof text === 'string' && text)
   : [];
+
+/**
+ * The drawn screens on develop, {folder, screens: [{id, states: [{state, files}]}]}, or null for a product without them.
+ * One that isn't whole is an error: taken for none, the release would go out without the comparison.
+ */
+const design = input.design === undefined ? null : input.design;
+if (
+  input.design !== undefined &&
+  !(
+    design &&
+    typeof design.folder === 'string' &&
+    design.folder &&
+    Array.isArray(design.screens) &&
+    design.screens.length &&
+    design.screens.every(
+      (s) =>
+        s &&
+        typeof s.id === 'string' &&
+        Array.isArray(s.states) &&
+        s.states.length &&
+        s.states.every((one) => one && one.state && Array.isArray(one.files) && one.files.length),
+    )
+  )
+) {
+  throw new Error(
+    "factory:verify can't read the drawn screens in args.design {folder, screens}: start it with /factory:verify, and pass on its args as they are",
+  );
+}
 
 const flowNames = (flows) => flows.map((f) => `${f.name} on ${f.platform}`).join(', ') || 'none';
 /** What the mobile preview showed, for the two checks that rest on it. */
@@ -283,7 +346,70 @@ const CHECKS = [
   .map((check) => ({
     ...check,
     ...(mobile ? MOBILE_CHECKS[check.id] : extension ? EXTENSION_CHECKS[check.id] : {}),
+    drawn: Boolean(design) && check.id === 'browser-sweep',
   }));
+
+/**
+ * Text as it can be in a public issue: the folder that the design was copied to is this machine's, and the files in it
+ * have their paths in the repo. Without a design, the text as it is.
+ */
+function publicText(text) {
+  if (!design) return text;
+  const pattern = (path) =>
+    path
+      .split(/[\\/]+/)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[\\\\/]+')
+      .replace(/^([a-z]):/i, '(?:$1:|[\\\\/]$1)');
+  // In full, with /c/ for C:/ as well, or from any other start.
+  const copy = `(?:${pattern(design.folder)}|[^\\s"'\`(]*${pattern(
+    design.folder
+      .split(/[\\/]+/)
+      .slice(-3)
+      .join('/'),
+  )})`;
+  return text
+    .replace(new RegExp(`${copy}[\\\\/]+(?=spec[\\\\/])`, 'gi'), '')
+    .replace(new RegExp(copy, 'gi'), 'spec/design')
+    .replace(/\bspec[\\/]+(?:\.[\\/]+)*design[\\/]+/g, 'spec/design/');
+}
+
+/** The files that Build may change: never the design, however its path is written. */
+function filesToFix(files) {
+  if (!design) return files;
+  return files.map(publicText).filter((file) => {
+    const parts = [];
+    for (const part of file.split(/[\\/]+/)) {
+      if (part === '..') parts.pop();
+      else if (part && part !== '.') parts.push(part);
+    }
+    const path = `/${parts.join('/')}/`.toLowerCase();
+    return !path.startsWith('/spec/') && !path.includes('/spec/design/');
+  });
+}
+
+/** A finding as it's filed. */
+function publicFinding(finding) {
+  if (!design) return finding;
+  const texts = Object.entries(finding).map(([key, value]) => [
+    key,
+    typeof value === 'string' ? publicText(value) : value,
+  ]);
+  return { ...Object.fromEntries(texts), files: filesToFix(finding.files) };
+}
+
+/** What the sweep is told of the drawn screens. How to compare them is in the tester's own instructions. */
+const drawnTask = design
+  ? [
+      `The same check also compares each drawn screen that the owner approved with the built one, as "Comparing screens with their pictures" in your instructions says. The page and the pictures of each state, in ${design.folder}:`,
+      ...design.screens.flatMap((screen) =>
+        screen.states.map((one) => `- ${screen.id}, ${one.state}: ${one.files.join(', ')}`),
+      ),
+      'Return one entry in states for each of these lines.',
+    ]
+  : [];
+const DRAWN_BLOCKS =
+  'Of the comparison, only these four block: an element or a state that is missing, elements in another order, text that is cut off or overlaps, and a screen without styles. Everything else about the look is a warning.';
 
 let calls = 0;
 
@@ -316,7 +442,8 @@ function checkPrompt(check) {
           ]),
     `Your check: ${check.id}. ${check.task}`,
     `Use these skills, in order: ${check.skills.join(', ')}.`,
-    `What blocks the release: ${check.blocks}`,
+    ...(check.drawn ? drawnTask : []),
+    `What blocks the release: ${check.blocks}${check.drawn ? ` ${DRAWN_BLOCKS}` : ''}`,
   ].join('\n');
 }
 
@@ -359,7 +486,7 @@ async function groupFindings(found) {
       ...group.finding,
       check: checks.join('+'),
       fixBy: 'build',
-      files: group.finding.files.slice(0, 5),
+      files: filesToFix(group.finding.files).slice(0, 5),
     };
   });
   log(`${build.length} findings for Build share causes: ${merged.length} to fix`);
@@ -387,13 +514,63 @@ async function runCheck(check) {
     const result = await spend(checkPrompt(check), {
       agentType: check.agentType,
       model: check.model,
-      schema: VERIFY_SCHEMA,
+      schema: check.drawn ? DRAWN_SCHEMA : VERIFY_SCHEMA,
       label: `${check.id}${attempt > 1 ? ' (again)' : ''}`,
       phase: 'Checks',
     });
-    if (result) return result;
+    if (result) return check.drawn ? withStates(result) : result;
   }
   return null;
+}
+
+/**
+ * The sweep's result with evidence of which drawn states it compared, and of each that it didn't. One that it
+ * says nothing about, or two things, wasn't compared. Nor was one with a note: it says what was in the way.
+ */
+function withStates({ states, ...result }) {
+  const said = Array.isArray(states) ? states : [];
+  let compared = 0;
+  const evidence = design.screens.flatMap((screen) => {
+    const seen = [];
+    const unseen = [];
+    for (const { state } of screen.states) {
+      const answers = said.filter((s) => s.screen === screen.id && s.state === state);
+      if (
+        answers.length &&
+        answers.every((s) => s.compared === true && !String(s.note ?? '').trim())
+      )
+        seen.push(state);
+      else {
+        const why = answers.map((s) => s.note).find(Boolean) || 'the check gave no reason';
+        // Before it's cut, or half of a folder's path could stay.
+        unseen.push(publicText(`${screen.id}, ${state}: ${why}`).slice(0, 200));
+      }
+    }
+    compared += seen.length;
+    return [
+      ...(seen.length
+        ? [
+            {
+              label: 'Compared with its picture',
+              detail: `${screen.id}: ${seen.join(', ')}`,
+              url: '',
+            },
+          ]
+        : []),
+      ...unseen.map((detail) => ({ label: 'Not compared with its picture', detail, url: '' })),
+    ];
+  });
+  return {
+    ...result,
+    drawn: { states: design.screens.flatMap((screen) => screen.states).length, compared },
+    warnings: [
+      ...result.warnings,
+      ...(compared
+        ? []
+        : ['No drawn screen was compared with its picture. The evidence says why.']),
+    ],
+    evidence: [...result.evidence, ...evidence],
+  };
 }
 
 /**
@@ -439,11 +616,15 @@ const blocking = CHECKS.flatMap((check, i) =>
 const warnings = [
   ...earlier,
   ...CHECKS.flatMap((check, i) =>
-    results[i] ? results[i].warnings.map((text) => `${check.id}: ${text}`) : [],
+    results[i] ? results[i].warnings.map((text) => publicText(`${check.id}: ${text}`)) : [],
   ),
 ];
-const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : []));
-const toFile = await groupFindings(blocking);
+const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : [])).map((e) =>
+  design ? { ...e, detail: publicText(e.detail) } : e,
+);
+const toFile = (await groupFindings(blocking)).map(publicFinding);
+/** How many drawn states there are, and how many of them were compared. */
+const drawn = results.find((r) => r && r.drawn)?.drawn;
 const missing = checks.filter((c) => !c.ran).map((c) => c.check);
 const base = {
   repo,
@@ -453,6 +634,7 @@ const base = {
   migrations,
   loop: input.loop ?? 0,
   ciUrl: input.ciUrl ?? '',
+  ...(drawn && { drawn }),
 };
 log(
   `${checks.length - missing.length} of ${checks.length} checks ran; ${blocking.length} blocking finding(s)`,

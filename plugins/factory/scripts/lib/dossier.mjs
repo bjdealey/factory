@@ -48,6 +48,7 @@ const SECRETS = [
  * @property {string} stagingUrl
  * @property {string} sha
  * @property {string[]} warnings
+ * @property {{ states: number, compared: number }} [drawn] the states of the drawn screens, and how many were compared
  * @property {string[]} gate1Risks doubt-review risks Gate 1 accepted
  * @property {string[]} notes the release lead's launch notes
  * @property {{ files: string[], reviewed: boolean }} migrations
@@ -289,8 +290,16 @@ export function renderDossier(d) {
         '- Manual: fix forward through a hotfix PR into `main`.',
       ];
   // What the owner should read first; each is spelled out in its own section.
+  const { states = 0, compared = 0 } = d.drawn ?? {};
   const look = [
     ...(extension?.look ?? []),
+    ...(states > compared
+      ? [
+          compared
+            ? `${states - compared} of ${states} drawn states not compared with their pictures`
+            : 'no drawn screen was compared with its picture',
+        ]
+      : []),
     ...(high.length ? [`high-risk ${high.map((s) => `#${s.number}`).join(', ')}`] : []),
     ...(d.gate1Risks.length ? [count(d.gate1Risks.length, 'known risk')] : []),
     ...(d.notes.length ? [count(d.notes.length, 'launch note')] : []),

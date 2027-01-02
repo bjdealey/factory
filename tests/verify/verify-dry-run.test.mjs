@@ -424,3 +424,237 @@ describe('verify.js for an extension', () => {
     await assert.rejects(runVerify({ ...args, sha: '' }), /needs args .*preview/);
   });
 });
+
+describe('verify.js for a product with drawn screens', () => {
+  const files = (/** @type {string} */ name) => [
+    `spec/design/${name}.html`,
+    `spec/design/${name}.png`,
+  ];
+  const design = {
+    folder: 'C:/p/.factory/design/copy/0a1b2c',
+    screens: [
+      {
+        id: 'shortlist',
+        states: [
+          { state: 'first-use', files: files('shortlist.first-use') },
+          { state: 'in-use', files: files('shortlist') },
+          { state: 'failed', files: files('shortlist.failed') },
+        ],
+      },
+      { id: 'panel', states: [{ state: 'in-use', files: files('panel') }] },
+    ],
+  };
+  const flows = [{ platform: 'ios', name: 'home', ok: true, screens: ['home'], errors: 0 }];
+  const url = 'https://github.com/o/r/actions/runs/7';
+  const folder = { path: '.factory/preview/abc', dist: 'C:/p/.factory/preview/abc/dist' };
+  /** Each platform's arguments, and the name of its sweep. @type {[Record<string, any>, string][]} */
+  const PLATFORMS = [
+    [{}, 'browser-sweep'],
+    [{ platform: 'mobile', preview: { url, flows }, stagingUrl: undefined }, 'screen-sweep'],
+    [{ platform: 'extension', preview: folder, stagingUrl: undefined }, 'browser-sweep'],
+  ];
+  const saw = (/** @type {string} */ screen, /** @type {string} */ state, note = '') => ({
+    ...{ screen, state, compared: !note, note },
+  });
+  const all = [
+    saw('shortlist', 'first-use'),
+    saw('shortlist', 'in-use'),
+    saw('shortlist', 'failed'),
+    saw('panel', 'in-use'),
+  ];
+  /** A run in which the sweep returns these states. @param {any} states @param {Record<string, any>} [more] */
+  const sweep = async (states, more = {}) => {
+    const answer = { blocking: [], warnings: [], evidence: [], states, ...more };
+    const { result } = await runVerify({ design }, (call) =>
+      call.check === 'browser-sweep' ? answer : undefined,
+    );
+    return result;
+  };
+  /** @param {any} result @param {string} label */
+  const told = (result, label) =>
+    result.evidence
+      .filter((/** @type {any} */ e) => e.label === label)
+      .map((/** @type {any} */ e) => e.detail);
+
+  it('has the sweep of each platform compare every drawn state, and changes no other check', async () => {
+    for (const [args, id] of PLATFORMS) {
+      const before = await runVerify(args);
+      const { calls } = await runVerify({ ...args, design });
+      assert.equal(calls.length, before.calls.length);
+      for (const [i, call] of calls.entries()) {
+        const { prompt, opts } = before.calls[i];
+        if (call.check !== id) {
+          assert.deepEqual([call.prompt, call.opts], [prompt, opts], call.check);
+          continue;
+        }
+        assert.ok(!('states' in opts.schema.properties), 'nothing is asked of other products');
+        assert.ok(call.opts.schema.required.includes('states'));
+        assert.ok(call.prompt.includes(design.folder));
+        for (const { id: screen, states } of design.screens)
+          for (const { state, files: list } of states)
+            assert.ok(call.prompt.includes(`\n- ${screen}, ${state}: ${list.join(', ')}\n`));
+        // All that it did before is still there.
+        for (const line of prompt.split('\n')) assert.ok(call.prompt.includes(line), line);
+      }
+    }
+  });
+
+  it('blocks on the four things that can be named, and on nothing else about the look', async () => {
+    for (const [args, id] of PLATFORMS) {
+      const { calls } = await runVerify({ ...args, design });
+      const prompt = calls.find((c) => c.check === id)?.prompt ?? '';
+      assert.match(
+        prompt.split('What blocks the release: ')[1],
+        /only these four block: an element or a state that is missing, elements in another order, text that is cut off or overlaps, and a screen without styles\. Everything else about the look is a warning\.$/,
+      );
+    }
+  });
+
+  it('names the states that were compared, and each that was not with why', async () => {
+    const result = await sweep([
+      ...all.slice(0, 2),
+      saw('shortlist', 'failed', 'its request could not be blocked'),
+      all[3],
+    ]);
+    assert.equal(result.status, 'pass');
+    assert.deepEqual(told(result, 'Compared with its picture'), [
+      'shortlist: first-use, in-use',
+      'panel: in-use',
+    ]);
+    assert.deepEqual(told(result, 'Not compared with its picture'), [
+      'shortlist, failed: its request could not be blocked',
+    ]);
+    assert.deepEqual(result.warnings, []);
+  });
+
+  it('never counts a state as compared that the check left out, or said two things of', async () => {
+    const twice = [...all.slice(0, 3), saw('shortlist', 'in-use', 'no data'), saw('other', 'x')];
+    const result = await sweep(twice);
+    assert.deepEqual(told(result, 'Compared with its picture'), ['shortlist: first-use, failed']);
+    assert.deepEqual(told(result, 'Not compared with its picture'), [
+      'shortlist, in-use: no data',
+      'panel, in-use: the check gave no reason',
+    ]);
+    for (const nothing of [undefined, [], all.map((s) => ({ ...s, compared: false }))]) {
+      const none = await sweep(nothing);
+      assert.deepEqual(told(none, 'Compared with its picture'), []);
+      assert.equal(told(none, 'Not compared with its picture').length, 4);
+      assert.match(none.warnings.join(), /browser-sweep: No drawn screen was compared/);
+    }
+  });
+
+  it('keeps what the evidence allows, and never sends the design to Build to change', async () => {
+    const long = all.map((s) => ({ ...s, compared: false, note: 'x'.repeat(400) }));
+    const allowed = (await runVerify()).calls[0].opts.schema.properties.evidence.items.properties;
+    for (const { label, detail } of (await sweep(long)).evidence) {
+      assert.ok(label.length <= allowed.label.maxLength, label);
+      assert.ok(detail.length <= allowed.detail.maxLength, detail);
+    }
+    const found = finding({ files: ['spec/design/shortlist.html', 'apps/web/src/List.tsx'] });
+    const result = await sweep(all, { blocking: [found] });
+    assert.equal(result.status, 'fail');
+    assert.deepEqual(result.blocking[0].files, ['apps/web/src/List.tsx']);
+  });
+
+  it('counts a state only when nothing is said against it', async () => {
+    const judged = { ...all[1], note: "couldn't reach it, judged from the code" };
+    const result = await sweep([all[0], judged, ...all.slice(2)]);
+    assert.deepEqual(told(result, 'Compared with its picture'), [
+      'shortlist: first-use, failed',
+      'panel: in-use',
+    ]);
+    assert.deepEqual(told(result, 'Not compared with its picture'), [
+      `shortlist, in-use: ${judged.note}`,
+    ]);
+    const { calls } = await runVerify({ design });
+    const sent = calls.find((c) => c.check === 'browser-sweep');
+    assert.ok(sent);
+    const { compared, note } = sent.opts.schema.properties.states.items.properties;
+    for (const { description } of [compared, note]) assert.match(description, /empty/);
+  });
+
+  it('tells the release PR how many states were compared, and nothing without a design', async () => {
+    assert.deepEqual((await sweep(all.slice(0, 3))).drawn, { states: 4, compared: 3 });
+    assert.deepEqual((await sweep([])).drawn, { states: 4, compared: 0 });
+    assert.ok(!('drawn' in (await runVerify()).result));
+  });
+
+  it('names no file of the design to fix, and no folder of this machine, also when findings merge', async () => {
+    const page = 'spec/design/shortlist.html';
+    const inFolder = `${design.folder}/${page}`;
+    const files = [
+      ...[page, `./${page}`, `.//spec/./design/x.png`, 'spec\\design\\shortlist.html', inFolder],
+      ...[
+        inFolder.replaceAll('/', '\\'),
+        `/c/p/${page}`,
+        `apps/../${page}`,
+        'apps/web/src/List.tsx',
+      ],
+    ];
+    const text = [
+      `See ${inFolder}, ${inFolder.replaceAll('/', '\\')}`,
+      `/c/p/.factory/design/copy/0a1b2c/${page} and .factory/design/copy/0a1b2c/${page}.`,
+    ].join(' and ');
+    const clean = `See ${[page, page, page, page].join(' and ')}.`.replace(' and ', ', ');
+    const one = finding({ title: `As in ${inFolder}`, problem: text, fix: text, files });
+    /** @param {any[]} found @param {any} [groups] */
+    const filed = async (found, groups) => {
+      const { result } = await runVerify({ design }, (call) =>
+        call.check === 'browser-sweep'
+          ? { blocking: found, warnings: [text], evidence: [], states: all }
+          : call.check === 'group findings'
+            ? groups
+            : undefined,
+      );
+      assert.ok(!JSON.stringify(result).includes('0a1b2c'), 'the folder is nowhere in the result');
+      return result;
+    };
+    const merged = Object.fromEntries(Object.entries(one).filter(([key]) => key !== 'fixBy'));
+    for (const result of [
+      await filed([one]),
+      await filed([one, one], { groups: [{ members: [0, 1], finding: merged }] }),
+    ]) {
+      assert.equal(result.blocking.length, 1);
+      const [{ title, problem, fix, files: left }] = result.blocking;
+      assert.deepEqual(left, ['apps/web/src/List.tsx']);
+      assert.deepEqual([title, problem, fix], [`As in ${page}`, clean, clean]);
+    }
+  });
+
+  it('cuts no folder in half in the evidence, and knows one with a space as Git Bash writes it', async () => {
+    const folder = 'C:/Users/A Person/p/.factory/design/copy/0a1b2c';
+    const note = `${'x'.repeat(150)} /c${folder.slice(2)}/spec/design/shortlist.png`;
+    const states = all.map((s) => ({ ...s, compared: false, note }));
+    const { result } = await runVerify({ design: { ...design, folder } }, (call) =>
+      call.check === 'browser-sweep'
+        ? { blocking: [], warnings: [note], evidence: [], states }
+        : undefined,
+    );
+    assert.doesNotMatch(JSON.stringify(result), /Users|Person|0a1b2c/);
+  });
+
+  it('leaves the findings of a product without a design as they are', async () => {
+    const same = finding({
+      problem: 'C:\\p\\spec\\design',
+      files: ['spec/design/x.html', './a.ts'],
+    });
+    const { result } = await runVerify({}, (call) =>
+      call.check === 'e2e' ? { blocking: [same], warnings: [], evidence: [] } : undefined,
+    );
+    assert.deepEqual(result.blocking, [{ check: 'e2e', ...same }]);
+  });
+
+  it('stops on a design that is not whole, and never takes it for none', async () => {
+    const [screen] = design.screens;
+    for (const bad of [
+      null,
+      {},
+      'x',
+      { ...design, folder: '' },
+      { ...design, screens: [] },
+      { ...design, screens: [{ id: 'shortlist', states: [] }] },
+      { ...design, screens: [{ ...screen, states: [{ state: 'in-use', files: [] }] }] },
+    ])
+      await assert.rejects(runVerify({ design: bad }), /can't read the drawn screens/);
+  });
+});

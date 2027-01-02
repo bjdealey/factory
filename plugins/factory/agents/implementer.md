@@ -42,7 +42,7 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
    `apps/mobile/.maestro/`. Copy the form of `home.yaml`: the first line names the screens, the tag is
    `smoke`, and each screen has a step of its own that looks for its id. Only GitHub's machines can
    run flows, on each push to `develop`, so say in the PR body that yours hasn't run yet.
-   For an `area:extension` issue, see "A browser extension" below.
+   For an `area:extension` issue, see "A browser extension" below. For one with a "Screens" section, see "An issue with screens" first.
 5. Done means: the issue's **Verify** command passes and its output shows that your tests ran ("no tests" isn't a
    pass: correct the path, and run `pnpm exec vitest run --passWithNoTests=false <file>` or, for the app,
    `pnpm --filter ./apps/mobile exec jest --passWithNoTests=false <file>`; for an extension's flow, `pnpm build && pnpm e2e -- <flow>`), `pnpm factory:check` passes, and every
@@ -55,6 +55,22 @@ mode: **build** (a new PR) or **fix** (blocking findings on an existing PR). For
    `node "<plugin>/scripts/gh.mjs" pr edit <pr> --add-label <label>`. Keep the title exactly: its `feat:` or `fix:` becomes the
    squash commit's type, which picks the next version.
 7. `node "<plugin>/scripts/ledger.mjs" issue <n> in-progress --pr <pr>`.
+
+## An issue with screens
+
+Only when the issue's body has a "Screens" section, or names a page in `spec/design/`. The owner approved these pictures, and Verify compares the built screens with them.
+
+- **Before you write any code,** run `node "<plugin>/scripts/develop-design.mjs"`. It prints a `folder` with copies to read, since a page with a font in it is too large: `data:left-out` stands for
+  a font or a picture, whose data is in the page itself, in `spec/design/`. In that folder, open each page and each picture listed there with the Read tool, the dark ones too.
+  `spec/design/reference.json` has the measurements. If it exits 1, return `failed` with what it said.
+- **Build what they show:** each state, each element in it, in the same order, with the same words where a text isn't data. The data in them is made up. When the criteria say that only some
+  states or controls are this issue's, build those.
+- **Don't copy the page's code.** It's a drawing, with fixed text and styles of its own. Use the product's own components and styles, and the page only to read sizes, colours and words.
+- **Each control under "Controls" does what is written there.** Write a flow that uses each one and checks what it does, not only that it's there: press it, and look for the result. Web flows
+  are in `e2e/`, an app's in `apps/mobile/.maestro/` and an extension's in `apps/extension/e2e/`.
+- **In an app,** have the flows take a screenshot of each state that they can reach, named for it: `- takeScreenshot: <screen>.<state>`. Verify compares those, and can't open the app.
+- **Before you open the PR,** for the web and an extension, take a picture of each built state at the drawn width, open it with Read beside the drawn one, and put right what differs.
+- **Never change `spec/design/`,** nor a picture in it, to make the two agree. If something can't be built as drawn, build the rest, and say in the PR body what differs and why.
 
 ## A browser extension
 

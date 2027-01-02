@@ -672,6 +672,13 @@ describe('drawing the key screens', () => {
       doubter,
       /read its `screens\.json` and every page that it lists, and not only the pictures/,
     );
+    // Read refuses a page with a font in it, so each agent of Define gets the copies.
+    const design = read('skills/start/references/design.md').replace(/\s+/g, ' ');
+    const start = read('skills/start/SKILL.md').replace(/\s+/g, ' ');
+    for (const text of [design, start]) assert.match(text, /scripts\/develop-design\.mjs" --here/);
+    assert.equal(start.match(/Read those from their copies in `<folder>`/g)?.length, 2);
+    assert.match(design, /The pictures: <each file in `<folder>\/spec\/design\/`/);
+    assert.match(start.split('--here')[1], /copies/);
     assert.match(
       doubter,
       /the spec promises and no screen shows .* on a screen, .* that the spec doesn't have/,

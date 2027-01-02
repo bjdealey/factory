@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
 import { untried } from './lib/dossier.mjs';
+import { developDesign } from './lib/develop-design.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
@@ -83,6 +84,8 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {string[]} changedSinceTag files changed on develop since previousTag (or main)
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
+ * @property {import('./lib/develop-design.mjs').DevelopDesign | { problem: string } | null} [design] the drawn screens on
+ *   develop: null when it has none, and a problem when they can't be read
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
  * @property {MobilePreview | null} [app] a mobile product's preview run, read with ci
@@ -339,6 +342,20 @@ export function assess(facts, { plugin }) {
     'Run /factory:doctor and install what it lists.',
   );
   if (!synced || !skills) return failed();
+  const design = facts.design ?? null;
+  const unread = design && 'problem' in design ? design.problem : '';
+  if (
+    design &&
+    !check(
+      'design',
+      !unread,
+      unread
+        ? `the drawn screens on develop can't be read: ${unread}`
+        : 'the drawn screens are read',
+      `Put spec/design/ right in a PR into develop that you merge yourself, since Build may not change it. node "${plugin}/scripts/check-design.mjs" lists all that is wrong. Then run /factory:verify again.`,
+    )
+  )
+    return failed();
   if (facts.ci === undefined || facts.preview === undefined) {
     return { ...decided('read-deploy', 'read ci and staging'), ok: true };
   }
@@ -421,6 +438,8 @@ export function assess(facts, { plugin }) {
           ? { platform: 'extension', preview: { path: folder?.path, dist: folder?.dist } }
           : { stagingUrl: preview?.url ?? '' }),
       sha: facts.developSha,
+      // Left out without a design, so that such a product's checks stay as they were.
+      ...(design && !('problem' in design) && { design }),
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
@@ -431,6 +450,15 @@ export function assess(facts, { plugin }) {
       ),
     },
   };
+}
+
+/** The drawn screens at a commit of develop. @param {string} sha @returns {Facts['design']} */
+function readDesignOn(sha) {
+  try {
+    return developDesign(sha);
+  } catch (err) {
+    return { problem: /** @type {Error} */ (err).message };
+  }
 }
 
 /** @param {string[]} args */
@@ -752,6 +780,11 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
       preview: undefined,
     };
     let result = assess(facts, { plugin });
+    if (result.next === 'read-deploy') {
+      facts.design = readDesignOn(developSha);
+      // One that can't be read stops here, before the long wait.
+      result = assess(facts, { plugin });
+    }
     if (result.next === 'read-deploy') {
       const started = Date.now();
       // An app's whole wait, ci's part included, ends with the preview's.

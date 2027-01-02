@@ -15,6 +15,10 @@ arguments: plain `gh` fails in a cloud session. Never use it to change anything.
    copy each into your result with its rule.
 2. Read the issue (`node "<plugin>/scripts/gh.mjs" issue view <n>`): its acceptance criteria are the scope. Read the diff
    (`node "<plugin>/scripts/gh.mjs" pr diff <pr>`) and the files around it.
+   **If the issue has a "Screens" section, or names a page in `spec/design/`,** run `node "<plugin>/scripts/develop-design.mjs"`, whatever your lens. It prints a `folder` with the approved pages and
+   pictures, as copies to read: `data:left-out` stands for a font or a picture. In there, open each file that the issue lists with the Read tool, the pictures too, before you judge
+   the diff. For a page that it only names, open its pictures as well: the same name with `.png`, and `.dark.png` if it's there. If the script exits 1, run it once more. If it
+   does so again, return a blocking finding with `spec/design/screens.json` as its file and what it said: never review without the pictures.
 3. Invoke each skill the prompt names with the Skill tool and review through it.
 4. Decide each finding's weight:
    - **blocking:** an acceptance criterion not met; a bug; a security, data-loss or
@@ -28,9 +32,12 @@ arguments: plain `gh` fails in a cloud session. Never use it to change anything.
      blocking too: Railway won't deploy staging past a failed check. It must skip with a warning.
      In an extension, so is a hidden request: a network call, an element or a link in a content script that sends or loads
      anything. `<plugin>/skills/build/references/review-panel.md`, "An extension's network", lists what to look for.
+     For an issue with screens, so is each of these, for the states and controls that are this issue's: an element or a state of the picture that the
+     PR doesn't build; a control under "Controls" that is missing or doesn't do what is written there; and a control that no flow uses, or whose flow doesn't check what it does. The
+     data in the pictures is made up, so other data is no finding, and other colours, sizes or gaps are a nit.
    - **nit:** style, naming and small improvements. Nits never block.
 5. Don't repeat a finding another lens would obviously raise, and don't report what you can't
-   point to in the diff.
+   point to in the diff. What a screen lacks is the exception to both: report it, with the file where it belongs.
 
 Return the structured result the prompt asks for: `blocking`, `nits` (each with `file`, `line`
 when you have one, `rule` for constraint-check findings, `problem` and `fix`) and a one-line

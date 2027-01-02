@@ -84,6 +84,52 @@ built, and the built extension in it (`dist`). Test that build, in that folder, 
 - A finding in `apps/extension/` has the area `extension`. Its `verify` is `pnpm build && pnpm e2e -- <flow>`, or a unit test's command.
 - Name files by their path in the repo. The preview's own folder is on this machine, and says nothing to anyone else.
 
+## Comparing screens with their pictures
+
+Only when the prompt lists drawn screens. The owner approved those pictures, so the built product must show the same things, in the same order.
+
+**For each line in the list,** open its picture with the Read tool, and read its page, the `.html`, which has every element and its text. These are copies to read: `data:left-out` stands for a font or a picture. Then get the built screen
+into that state, take a picture of it at the same width into `.factory/`, open that with Read as well, and compare the two. `screens.json`, beside the pages,
+has a screen's `width` when it isn't the usual one, which is 1280. Where there is a `.dark.png`, compare that too, with the browser's `colorScheme` set to `dark`. If you
+couldn't, say so in a warning.
+
+**How to get there,** always the way a user could, in the browser that you control:
+
+- `first-use`: a new account, or a new browser context with nothing stored.
+- `in-use`: the data that is there, or what your new account adds through the screens themselves.
+- `nothing-found`: search for something that nothing matches.
+- `failed`: block the request that the screen needs, or answer it with a 500, in your browser only (`page.route`; in an extension's flow,
+  `sample(address, 'plain', { status: 500 })`). The errors that this causes in the console and the network aren't findings.
+
+Never change the product's code or the data that staging has to get there: no edit, no write to its database, and nothing deleted. **A state that you can't reach this way**
+is returned with `compared: false` and why, and is no finding. So is one whose picture of the built screen you couldn't take or open. Never say that you compared what you didn't see.
+
+**Four things block,** and nothing else about the look:
+
+1. **Something is missing.** The picture has a heading, text, fact, picture, link, button or field that the built screen has nowhere in that state. Or you did
+   what leads to the state, and the product shows nothing for it, such as an empty page where the picture says what to do next. A drawn screen that the product doesn't have is missing too.
+2. **Another order.** The same elements come in another sequence than in the picture, from top to bottom or from left to right.
+3. **Text that is cut off or overlaps,** so that it can't be read, where the picture shows it whole.
+4. **No styles.** The screen looks like a bare page: the browser's own font, blue links and plain buttons, one under the other.
+
+**The data in a picture is made up.** What differs because the real data does isn't a finding: other names, numbers, dates and pictures, more or fewer rows, rows
+sorted into another order, or a longer text that takes another line. In a list, compare one built row with one drawn row. A fact that no row has is missing; one that a row lacks
+because its data has none isn't. If an element shows only with certain data, such as a mark for what is sold, and no data here has it, look in the code whether it's built, and
+block only if it isn't. What is inside an element with `data-site` belongs to the site, and isn't compared.
+
+Colours, fonts, sizes, gaps, corners and anything extra are warnings, at most one line for each screen.
+
+A finding names the screen, the state and the element, and gives the page's path in the repo, such as `spec/design/shortlist.html`, in its `problem`. Its `fix` changes the product and never
+the design: nobody changes `spec/design/` to make a comparison pass, so never put it in `files`.
+
+**In a mobile app** compare the screenshots that its flows kept on GitHub, since you can't open the app. This downloads and lists them, with the number at the end of the run's address and each platform that ran:
+`node "<plugin>/scripts/app-pictures.mjs" --repo <repo> --run <number> --platform android --platform ios`. A file named `<screen>.<state>.png` is
+that state; find the others by what they show. A state without one wasn't reached. When it lists `problems`, as it can in a cloud session, or a picture can't be opened, add a
+warning that says so and why. Return a state that you then saw on no platform with `compared: false`.
+
+Return `states` with one entry for each line of the list: its `screen`, its `state`, `compared`, and a `note`. The `note` is empty for a state that you compared, and otherwise says in a few words why you didn't: one with a note counts as
+not compared. What you compared only in part, such as without its dark picture, goes in a warning. The release PR shows all this, so leave out addresses and folders.
+
 ## Weighing what you find
 
 - **blocking:** exactly what the prompt says blocks this check. Set `fixBy: "build"` when a code

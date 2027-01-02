@@ -107,6 +107,45 @@ describe('the verify skill', () => {
       assert.match(about, new RegExp(`\\| \`${id}\``), id);
   });
 
+  it('says how drawn screens are compared, and what is no finding', () => {
+    const tester = read('agents/tester.md');
+    const part = tester.split('## Comparing screens with their pictures')[1]?.split('\n## ')[0];
+    const text = (part ?? '').replace(/\s+/g, ' ');
+    assert.match(text, /^ Only when the prompt lists drawn screens\./);
+    // The heading that the prompt sends it to.
+    assert.match(read('workflows/verify.js'), /"Comparing screens with their pictures"/);
+    assert.match(tester, /^tools: Read, .*Bash/m);
+    assert.match(text, /open its picture with the Read tool/);
+    for (const state of ['first-use', 'in-use', 'nothing-found', 'failed'])
+      assert.match(text, new RegExp(`- \`${state}\`: `), state);
+    assert.match(text, /a new account, or a new browser context with nothing stored/);
+    assert.match(text, /block the request .* in your browser only/);
+    assert.match(text, /Never change the product's code or the data that staging has to get there/);
+    assert.match(text, /returned with `compared: false` and why, and is no finding/);
+    assert.deepEqual(
+      [...(part ?? '').matchAll(/^\d\. \*\*(.*?)\*\*/gm)].map((m) => m[1]),
+      [
+        'Something is missing.',
+        'Another order.',
+        'Text that is cut off or overlaps,',
+        'No styles.',
+      ],
+    );
+    assert.match(text, /The `note` is empty for a state that you compared/);
+    assert.match(text, /The data in a picture is made up\.\*\* What differs because the real data/);
+    assert.match(text, /A fact that no row has is missing; one that a row lacks/);
+    assert.match(text, /nobody changes `spec\/design\/` to make a comparison pass/);
+    // An app: what its preview run kept, under the names that mobile-preview.yml gives them.
+    assert.match(text, /scripts\/app-pictures\.mjs" --repo <repo> --run <number> --platform/);
+    const preview = read('templates/mobile/.github/workflows/mobile-preview.yml');
+    for (const name of ['preview-android', 'preview-ios'])
+      assert.match(preview, new RegExp(`name: ${name}\\n +path: apps/mobile/preview`));
+    assert.match(
+      text,
+      /lists `problems`, .* or a picture can't be opened, add a warning that says/,
+    );
+  });
+
   it('links its three references, which exist', () => {
     for (const ref of ['checks.md', 'fix-loop.md', 'dossier.md']) {
       assert.match(SKILL, new RegExp(`\\(references/${ref.replace('.', '\\.')}\\)`));

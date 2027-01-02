@@ -45,6 +45,20 @@ models, and `migrations` never has anything to do. These differ:
 `verify-plan.mjs` blocks before the checks when that build isn't ready. It always adds a warning for the release PR: the live site wasn't
 tested, and how the user can try `develop`'s build on it, and in Edge.
 
+## A product with drawn screens
+
+When `develop` has `spec/design/`, `verify-plan.mjs` copies it to a folder under `.factory/design/copy/`, without the fonts in its pages, and gives the workflow `design: {folder, screens}`. A design
+that can't be read blocks there, before the checks. `browser-sweep` (`screen-sweep` for a mobile app) then also compares each built screen with its
+picture, in each drawn state:
+
+- **What blocks:** an element or a state that is missing, elements in another order, text that is cut off or overlaps, and a screen without styles.
+  Everything else about the look is a warning. What differs because the pictures' data is made up isn't a finding.
+- **States:** the evidence names those that were compared, and each one that wasn't, with why. That doesn't block, but the release PR says it under "Read before merging".
+- **A mobile app** is compared by the screenshots that its preview run kept, as the artifacts `preview-android` and `preview-ios`: `app-pictures.mjs`
+  downloads them. When it can't, as may happen in a cloud session, a warning says so. **An extension** is compared by pictures of its built screens in Chromium.
+
+Without `spec/design/` nothing is compared, and the checks are as above.
+
 ## Weighing findings
 
 - **Blocking, `fixBy: "build"`:** a code change fixes it. It becomes a `found-in-verify` issue

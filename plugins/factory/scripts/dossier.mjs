@@ -261,6 +261,7 @@ function gather(result, repo, filesPath) {
     stagingUrl: result.stagingUrl ?? '',
     sha: result.sha ?? '',
     warnings,
+    ...(result.drawn && { drawn: result.drawn }),
     gate1Risks,
     notes: result.release?.notes ?? [],
     migrations: {

@@ -163,9 +163,15 @@ Open each picture, put right what differs from `measures`, and make them again.
 
 ## 5. The critic
 
+The critic can't read a page with a font in it, so make copies without them, again before each round, and give it those. This prints their `folder`:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/develop-design.mjs" --here
+```
+
 Use the Agent tool with `subagent_type: "factory:design-critic"`. Its prompt has only this: never what you think of the drawings, what you tried, or what you fixed.
 
-> Judge the drawn screens of the product in `<product dir>`. The pictures: <each file in `spec/design/`, with its screen and state>. The reference:
+> Judge the drawn screens of the product in `<product dir>`. The pictures: <each file in `<folder>/spec/design/`, with its screen and state>. The reference:
 > <`.factory/design/reference.png`, or "its picture isn't available">, with these measurements: <`measures`>. The product's rules: `spec/INTENT.md` and `spec/SPEC.md`<, and
 > `spec/features/<slug>.md`>. <Its screens today: each file in `.factory/design/today/`.>
 
