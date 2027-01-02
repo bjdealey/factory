@@ -45,6 +45,13 @@ described in `schemas/task-issue.md`.
 - **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
   an anchor.
 - **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.
+- **Nothing that Build may not do:** a likely file is never one that the constraint check protects (the spec, the
+  constraints, the factory's own files), and no criterion or Verify command names a path in `spec/`. A criterion may
+  name one in `spec/design/`.
+- **removesTests:** only when an issue has to remove a test or take assertions out of one, such as when what it tests
+  goes away. Find those tests before you plan it, and list each one: `{ "file": "<path from the root>", "test": "<its
+  name as written in the file, or null for the whole file>", "why": "<a few words>" }`. Build may not remove a test
+  that isn't listed, so the issue would be blocked.
 - **areas:** `web`, `api`, `mobile`, `extension` and/or `shared`, from the likely files' folders.
 
 ## Order

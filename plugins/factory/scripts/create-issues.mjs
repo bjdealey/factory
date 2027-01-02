@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // @ts-check
 // Define step 9 (SPEC-define): turns the planner's plan JSON into GitHub issues. It checks the
-// plan first (schema, known dependencies, no cycles, at most 5 likely files per issue) and
-// creates nothing if any check fails. Issues are created in dependency order, so each body can
-// name its dependencies by number, and labelled factory:task + factory:planned + risk + area.
+// plan first (schema, known dependencies, no cycles, at most 5 likely files per issue, nothing
+// that Build may not do) and creates nothing if any check fails. Run it in the product's folder:
+// the screens and the tests that a plan names are looked up there. Issues are created in
+// dependency order, so each body can name its dependencies by number, and labelled
+// factory:task + factory:planned + risk + area.
 //
 // Safe to run again after a failure: an open factory:planned issue whose marker carries the
 // same key and cycle is reused, not duplicated. Each issue is recorded in the ledger as `planned`.

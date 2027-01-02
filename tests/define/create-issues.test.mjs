@@ -2,9 +2,9 @@
 // T32: the plan check, the task-issue format, and create-issues against a stubbed gh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -263,6 +263,312 @@ describe('the task-issue format', () => {
   });
 });
 
+describe('what Build may not carry out', () => {
+  /** @type {string[]} */
+  const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** A product's folder with these files. @param {Record<string, string>} files */
+  const product = (files) => {
+    const root = mkdtempSync(join(tmpdir(), 'factory-plan-check-'));
+    dirs.push(root);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return root;
+  };
+  const SCREENS = {
+    screens: [
+      {
+        id: 'shortlist',
+        title: 'Shortlist',
+        states: {
+          'first-use': 'shortlist.first-use.html',
+          'in-use': 'shortlist.html',
+          'nothing-found': null,
+          failed: 'shortlist.failed.html',
+        },
+        why: { 'nothing-found': 'it has no search' },
+      },
+    ],
+  };
+  const DESIGN = { 'spec/design/screens.json': JSON.stringify(SCREENS) };
+  /** @param {Record<string, unknown>} extra @param {string} [root] */
+  const problems = (extra, root = product({})) => {
+    const result = checkPlan({ issues: [issue('a', [], extra)] }, root);
+    return result.ok ? [] : result.problems;
+  };
+  const LIST_TEST = 'apps/web/src/list.test.tsx';
+  const REMOVAL = { file: LIST_TEST, test: 'sorts by price', why: 'the list is replaced' };
+
+  it('refuses a likely file that is protected, or a folder of them, and says what to do', () => {
+    for (const [file, why] of [
+      ['spec/SPEC.md', 'the approved spec'],
+      ['./spec/SPEC.md', 'the approved spec'],
+      ['apps/../spec/SPEC.md', 'the approved spec'],
+      ['spec\\SPEC.md', 'the approved spec'],
+      ['spec', 'the approved spec'],
+      ['spec/design/', 'the approved spec'],
+      ['CONSTRAINTS.md', 'the approved constraints'],
+      ['.claude/', 'Claude settings and hooks'],
+      ['.factory/hooks', 'the guard and quality gate'],
+      ['.factory/product.json', "the product's settings"],
+      ['.github/workflows/release.yml', 'the release workflow'],
+      ['apps/mobile/src/factory', 'how the app reports to the preview'],
+    ]) {
+      const found = problems({ likelyFiles: ['apps/web/src/a.ts', file] });
+      assert.equal(found.length, 1, file);
+      assert.ok(found[0].startsWith(`"a" has ${file} as a likely file, which is ${why}`), found[0]);
+      assert.match(found[0], /Build may not change it\. Plan the issue without it/);
+    }
+    for (const file of [
+      'apps/web/spec/a.ts',
+      'specs/a.ts',
+      '.github/workflows/ci.yml',
+      'apps/web/',
+    ])
+      assert.deepEqual(problems({ likelyFiles: [file] }), [], file);
+  });
+
+  it('refuses a criterion that names the approved spec, but not its design folder', () => {
+    for (const [text, path] of [
+      ['spec/SPEC.md says what the export holds', 'spec/SPEC.md'],
+      ['The table in `spec/interfaces.md` has the new route.', 'spec/interfaces.md'],
+      ['It is described (see ./spec/features/export.md).', 'spec/features/export.md'],
+      ['the shape is as in spec/design/../SPEC.md', 'spec/SPEC.md'],
+      ['nothing in spec/ is out of date', 'spec/'],
+      ['it follows spec/designs.md', 'spec/designs.md'],
+    ]) {
+      const found = problems({ acceptance: ['it works', text] });
+      assert.equal(found.length, 1, text);
+      assert.ok(found[0].startsWith(`"a": its criterion "${text}" names ${path}, `), found[0]);
+      assert.match(found[0], /Say what the product must do instead/);
+    }
+    for (const text of [
+      'it looks like spec/design/shortlist.html.',
+      'each page in `spec/design` has its screen',
+      'apps/web/spec/a.ts runs, and so does e2e/list.spec.ts',
+    ])
+      assert.deepEqual(problems({ acceptance: [text] }), [], text);
+  });
+
+  it('refuses a Verify command that names any path in spec/', () => {
+    for (const [verify, path] of [
+      ['grep -q export spec/SPEC.md', 'spec/SPEC.md'],
+      ['pnpm test && node scripts/a.mjs --in=spec/design/screens.json', 'spec/design/screens.json'],
+      ['cd apps/web && node a.mjs "../../spec/interfaces.md"', 'spec/interfaces.md'],
+    ]) {
+      const found = problems({ verify });
+      assert.equal(found.length, 1, verify);
+      assert.ok(found[0].startsWith(`"a": its verify command names ${path}, `), found[0]);
+      assert.match(found[0], /Use a command that runs the issue's own tests/);
+    }
+    assert.deepEqual(problems({ verify: 'pnpm e2e -- list.spec.ts' }), []);
+  });
+
+  it('takes a screen of the design, and refuses an unknown one', () => {
+    const root = product(DESIGN);
+    assert.deepEqual(problems({ screens: ['shortlist'] }, root), []);
+    const found = problems({ screens: ['shortlist', 'setup'] }, root);
+    assert.equal(found.length, 1);
+    assert.match(found[0], /^"a" names the screen "setup", .*screens\.json.* It has: shortlist/);
+  });
+
+  it('refuses a screen when there is no design, or none that can be read, and says why', () => {
+    const screens = ['shortlist'];
+    const [none, ...rest] = problems({ screens });
+    assert.match(none, /^"a" names a screen, but there is no spec\/design\/screens\.json/);
+    assert.deepEqual(rest, []);
+    for (const [text, why] of /** @type {[string, RegExp][]} */ ([
+      ['{ "screens": [', /JSON/],
+      ['null', /"screens"/],
+      ['{ "screens": {} }', /"screens"/],
+      ['{ "screens": [{ "title": "No id", "states": {} }] }', /screen 1/],
+      ['{ "screens": [{ "id": "shortlist" }] }', /screen 1/],
+      ['{ "screens": [{ "id": "shortlist", "states": { "in-use": "../a.html" } }] }', /in-use/],
+    ])) {
+      const found = problems({ screens }, product({ 'spec/design/screens.json': text }));
+      assert.equal(found.length, 1, text);
+      assert.match(
+        found[0],
+        /^"a" names a screen, but spec\/design\/screens\.json can't be read: /,
+      );
+      assert.match(found[0], why);
+    }
+    // A plan that names no screen doesn't need it.
+    assert.deepEqual(problems({}, product({ 'spec/design/screens.json': '{' })), []);
+  });
+
+  it("refuses a removal from a file that isn't in the repo, isn't a test or is protected", () => {
+    const outer = product({
+      [LIST_TEST]: '',
+      [`repo/${LIST_TEST}`]: '',
+      'repo/apps/web/src/list.tsx': '',
+      'repo/apps/web/e2e/list.ts': '',
+      'repo/apps/extension/e2e/factory/fixture.spec.ts': '',
+    });
+    const root = join(outer, 'repo');
+    const removal = (/** @type {string} */ file) =>
+      problems({ removesTests: [{ ...REMOVAL, file }] }, root);
+    assert.deepEqual(removal(LIST_TEST), []);
+    assert.deepEqual(removal('apps/web/e2e/list.ts'), []);
+    for (const [file, why] of /** @type {[string, RegExp][]} */ ([
+      ['apps/web/src/gone.test.tsx', /isn't a file in the repo/],
+      ['apps/web/e2e', /isn't a file in the repo/],
+      [`${LIST_TEST}/more`, /isn't a file in the repo/],
+      // Windows would open this one, but a diff never has it.
+      [LIST_TEST.replace('apps', 'Apps'), /isn't a file in the repo.*same capitals/],
+      [`./${LIST_TEST}`, /isn't a file in the repo.*path from the repo's root/],
+      [`../${LIST_TEST}`, /isn't a file in the repo/],
+      [join(root, LIST_TEST).replaceAll('\\', '/'), /isn't a file in the repo/],
+      ['apps/web/src/list.tsx', /isn't a test/],
+      ['apps/extension/e2e/factory/fixture.spec.ts', /how the extension's flows run/],
+    ])) {
+      const found = removal(file);
+      assert.equal(found.length, 1, file);
+      assert.ok(found[0].startsWith(`"a" removes tests from ${file}, `), found[0]);
+      assert.match(found[0], why);
+    }
+    const twice = { ...REMOVAL, file: 'apps/web/src/list.tsx' };
+    const found = problems({ removesTests: [twice, { ...twice, test: 'sorts by name' }] }, root);
+    assert.equal(found.length, 1);
+  });
+
+  it('needs the file, the test or null, and the reason of each removal', () => {
+    const root = product({ [LIST_TEST]: '' });
+    assert.deepEqual(problems({ removesTests: [{ ...REMOVAL, test: null }] }, root), []);
+    for (const wrong of [
+      { file: LIST_TEST, test: null },
+      { file: LIST_TEST, why: 'replaced' },
+      { test: null, why: 'replaced' },
+      { ...REMOVAL, test: '' },
+      { ...REMOVAL, why: 'two\nlines' },
+      { ...REMOVAL, more: 1 },
+    ])
+      assert.match(problems({ removesTests: [wrong] }, root).join(), /removesTests\/0/);
+  });
+
+  it('shows both in the body, and the rest reads back the same', () => {
+    const root = product({
+      'spec/design/screens.json': JSON.stringify({ ...SCREENS, dark: true }),
+    });
+    const plain = /** @type {any} */ (issue('a'));
+    const before = renderTaskIssue(plain, new Map(), 'v1');
+    const body = renderTaskIssue(
+      {
+        ...plain,
+        screens: ['shortlist'],
+        removesTests: [REMOVAL, { file: 'apps/web/e2e/old.spec.ts', test: null, why: 'it went' }],
+      },
+      new Map(),
+      'v1',
+      root,
+    );
+    assert.equal(
+      body,
+      `${before}
+## Screens
+- shortlist
+  - first-use: spec/design/shortlist.first-use.html, spec/design/shortlist.first-use.png, spec/design/shortlist.first-use.dark.png
+  - in-use: spec/design/shortlist.html, spec/design/shortlist.png, spec/design/shortlist.dark.png
+  - failed: spec/design/shortlist.failed.html, spec/design/shortlist.failed.png, spec/design/shortlist.failed.dark.png
+
+## Tests it removes
+- apps/web/src/list.test.tsx, the test "sorts by price": the list is replaced
+- apps/web/e2e/old.spec.ts, the whole file: it went
+`,
+    );
+    assert.deepEqual(parseTaskIssue(body), parseTaskIssue(before));
+    const removing = renderTaskIssue({ ...plain, removesTests: [REMOVAL] }, new Map(), 'v1', root);
+    assert.match(removing, /\n## Tests it removes\n/);
+    assert.deepEqual(parseTaskIssue(removing), parseTaskIssue(before));
+    writeFileSync(join(root, 'spec/design/screens.json'), JSON.stringify(SCREENS));
+    const light = renderTaskIssue({ ...plain, screens: ['shortlist'] }, new Map(), 'v1', root);
+    assert.match(light, /- in-use: spec\/design\/shortlist\.html, spec\/design\/shortlist\.png\n/);
+  });
+
+  it('reads an older body whose own text has a heading of the same name', () => {
+    const body =
+      '## Acceptance criteria\n- [ ] one\n## Screens\n- [ ] two\n\n## Risk\nlow: small\n';
+    const parsed = parseTaskIssue(body);
+    assert.deepEqual(
+      parsed.acceptance.map((a) => a.text),
+      ['one', 'two'],
+    );
+    assert.equal(parsed.riskReason, 'small');
+  });
+
+  it('gives the same result and body without the new fields, in any folder', () => {
+    const plan = { issues: [issue('a')] };
+    assert.deepEqual(checkPlan(plan), { ok: true, ordered: plan.issues });
+    assert.deepEqual(checkPlan(plan, product({})), checkPlan(plan));
+    assert.equal(
+      renderTaskIssue(/** @type {any} */ (issue('a')), new Map(), 'v2'),
+      `<!-- factory:task v1 key=a cycle=v2 -->
+## Goal
+The a part works.
+
+## Acceptance criteria
+- [ ] a does its job
+- [ ] it has a test
+
+## Verify
+\`pnpm exec vitest run --passWithNoTests=false apps/web/src/a.test.ts\`
+
+## Likely files
+- apps/web/src/a.ts
+- apps/web/src/a.test.ts
+
+## Spec
+spec/SPEC.md#a
+
+## Depends on
+none
+
+## Risk
+low: isolated logic with tests
+`,
+    );
+  });
+
+  // The four issues that earlier plans got blocked, in plain terms: the products are private.
+  it('takes the two blocked issues that needed a test removed, once they list it', () => {
+    const root = product({ [LIST_TEST]: '', 'apps/web/src/filters.test.tsx': '' });
+    for (const [goal, removal] of /** @type {const} */ ([
+      ['The new list replaces the old one.', REMOVAL],
+      [
+        'The filters are gone.',
+        { file: 'apps/web/src/filters.test.tsx', test: null, why: 'nothing filters any more' },
+      ],
+    ])) {
+      const planned = issue('a', [], { goal, removesTests: [removal] });
+      const result = checkPlan({ issues: [planned] }, root);
+      assert.ok(result.ok, goal);
+      const body = renderTaskIssue(result.ordered[0], new Map(), 'v1', root);
+      assert.match(
+        body,
+        /\n## Tests it removes\n- apps\/web\/src\/(list|filters)\.test\.tsx, the /,
+      );
+    }
+  });
+
+  it('refuses the two blocked issues that needed the approved spec changed', () => {
+    const asFile = problems({
+      goal: 'The price rule is the one that the owner chose.',
+      likelyFiles: ['apps/web/src/price.ts', 'spec/SPEC.md'],
+    });
+    assert.match(asFile.join(), /spec\/SPEC\.md as a likely file, which is the approved spec/);
+    const asCriterion = problems({
+      goal: 'The export has its final name.',
+      acceptance: ['the export is called by its new name', 'spec/interfaces.md has the new name'],
+    });
+    assert.match(asCriterion.join(), /names spec\/interfaces\.md/);
+  });
+});
+
 describe('create-issues.mjs', () => {
   /** @type {string[]} */
   const dirs = [];
@@ -369,6 +675,40 @@ describe('create-issues.mjs', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), { ok: true, order: ['model', 'api', 'ui'] });
     assert.deepEqual(t.calls(), []);
+  });
+
+  it('judges screens and removals by the folder it runs in, and writes both into the issue', () => {
+    const t = setup({
+      issues: [
+        issue('a', [], {
+          screens: ['list'],
+          removesTests: [{ file: 'apps/web/src/old.test.ts', test: null, why: 'replaced' }],
+        }),
+      ],
+    });
+    const refused = t.run(['--check']);
+    assert.equal(refused.status, 1);
+    assert.equal(JSON.parse(refused.stdout).problems.length, 2);
+    for (const [path, text] of [
+      ['spec/design/screens.json', '{"screens":[{"id":"list","states":{"in-use":"list.html"}}]}'],
+      ['apps/web/src/old.test.ts', ''],
+    ]) {
+      mkdirSync(dirname(join(t.root, path)), { recursive: true });
+      writeFileSync(join(t.root, path), text);
+    }
+    assert.equal(t.run(['--check']).status, 0);
+    const made = t.run([]);
+    assert.equal(made.status, 0, made.stderr);
+    const body = t.issues()[0]?.body ?? '';
+    assert.match(body, /\n## Screens\n- list\n {2}- in-use: spec\/design\/list\.html, /);
+    assert.match(body, /\n## Tests it removes\n- apps\/web\/src\/old\.test\.ts, the whole file: /);
+  });
+
+  it("passes the plan of this repo's own cycle", () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const plan = JSON.parse(readFileSync(join(root, 'spec/cycles/cycle-5/plan.json'), 'utf8'));
+    const result = checkPlan(plan, root);
+    assert.ok(result.ok, result.ok ? '' : result.problems.join('\n'));
   });
 
   it('creates nothing when the plan is rejected', () => {

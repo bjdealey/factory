@@ -37,7 +37,8 @@ export const PROTECTED = [
   { pattern: /^CONSTRAINTS\.md$/, why: 'the approved constraints' },
 ];
 
-const TEST_FILE = /(^|\/)(tests?|e2e|__tests__|\.maestro)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+/** What counts as a test, or a part of one. */
+export const TEST_FILE = /(^|\/)(tests?|e2e|__tests__|\.maestro)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SUPPRESSION = /@ts-(ignore|nocheck|expect-error)\b|eslint-disable/;
 const SKIPPED_TEST =

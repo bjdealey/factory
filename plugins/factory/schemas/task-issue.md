@@ -29,6 +29,15 @@ spec/SPEC.md#compiler-input
 
 ## Risk
 medium: new module boundary between compiler and exporter
+
+## Screens
+- shortlist
+  - first-use: spec/design/shortlist.first-use.html, spec/design/shortlist.first-use.png
+  - in-use: spec/design/shortlist.html, spec/design/shortlist.png
+
+## Tests it removes
+- apps/web/src/list.test.tsx, the test "sorts by price": the list is replaced
+- apps/web/src/filters.test.tsx, the whole file: nothing filters any more
 ```
 
 ## Rules
@@ -38,14 +47,25 @@ medium: new module boundary between compiler and exporter
   Re-running `create-issues` reuses an open `factory:planned` issue with the same key and cycle
   instead of creating a second one. The cycle decides nothing else: Build takes what's labelled
   `factory:ready`.
+- **Acceptance criteria:** none names a path in `spec/` outside `spec/design/`, since Build may not
+  change the approved spec.
 - **Verify:** one command, in backticks; a fenced `sh` block if the command itself contains a
-  backtick. Build runs it to decide the issue is done.
+  backtick. Build runs it to decide the issue is done. It names no path in `spec/`.
 - **Likely files:** at most 5. A plan with more for one issue is rejected with a message to split
-  it.
+  it. So is one with a file, or a folder, that `PROTECTED` in `scripts/lib/constraint-check.mjs`
+  matches.
 - **Depends on:** issue numbers, or `none`. Dependencies form a DAG; `create-issues` checks for
   cycles before creating anything, and creates issues in dependency order.
 - **Risk:** `low`, `medium` or `high`, a colon, then the reason, following
   [the risk rubric](../skills/start/references/risk-rubric.md).
+- **Screens:** only when the plan's issue has `screens`. Each is an id in the product's
+  `spec/design/screens.json`, with the page and the pictures of each state that has one: a light
+  picture, and a dark one when the design has `dark`. A plan that names any other screen is rejected, and
+  so is one that names a screen when that file is missing or can't be read.
+- **Tests it removes:** only when the plan's issue has `removesTests`: the file, the test's name as
+  written in it or the whole file (`"test": null`), and why. The file must be a test that is in the repo,
+  named by its path from the root, and not a protected one.
+- **These two come last.** `parseTaskIssue` doesn't return them, and reads the rest as if they weren't there.
 - **Labels:** `factory:task`, `factory:planned` (becomes `factory:ready` at gate 1), `risk:<level>`
   and one `area:<web|api|mobile|extension|shared>` per area.
 
