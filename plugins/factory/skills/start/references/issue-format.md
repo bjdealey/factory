@@ -45,6 +45,16 @@ described in `schemas/task-issue.md`.
 - **spec:** the section of `spec/SPEC.md` (or `spec/interfaces.md`) it implements, as a path and
   an anchor.
 - **Risk:** from [the risk rubric](risk-rubric.md), with the reason in a few words.
+- **Nothing that Build may not do:** a likely file is never one that the constraint check protects (the spec, the
+  constraints, the factory's own files), and no criterion or Verify command names a path in `spec/`. A criterion may
+  name one in `spec/design/`.
+- **screens:** the ids, from `spec/design/screens.json`, of the screens that the issue makes or changes: `["shortlist"]`. The issue then shows their pages and pictures, and
+  lists their controls with what each does. Every screen that this cycle draws or changes is in at least one issue, and every state and control of it is made by one that has it:
+  when several issues share a screen, the criteria of each say which states and controls are its own. Leave the field out when there are none.
+- **removesTests:** only when an issue has to remove a test or take assertions out of one, such as when what it tests
+  goes away. Find those tests before you plan it, and list each one: `{ "file": "<path from the root>", "test": "<its
+  name as written in the file, or null for the whole file>", "why": "<a few words>" }`. Build may not remove a test
+  that isn't listed, so the issue would be blocked.
 - **areas:** `web`, `api`, `mobile`, `extension` and/or `shared`, from the likely files' folders.
 
 ## Order

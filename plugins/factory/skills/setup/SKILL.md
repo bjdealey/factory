@@ -27,8 +27,8 @@ If the user named platforms (for example "only web"), add `--platforms web`.
   `--product <owner/name>` for a product step (the output shows the exact command).
 - When the user says they've fixed something, run the checks again.
 - Exit 0 means everything is ready. Exit 1 means something is left; the output says what.
-- After the code block, say in one or two sentences what to do first. If everything is ✅,
-  say the machine is ready and that `/factory:define` starts a product.
+- After the code block, say in one or two sentences what to do first: one step, with its page or command. If everything is ✅,
+  say the machine is ready and that `/factory:start "<idea>"` starts a product.
 
-The per-product steps (repo protection, Railway, Sentry tokens) are checked during Define with
-`--product <owner/name>`; they aren't part of this machine check.
+The per-product steps (repo protection, Railway, Expo, the stores, Sentry) aren't part of this machine check. Define leads the
+user through them with `--product <owner/name> --record <cycle>`, before the spec PR is marked ready.

@@ -13,7 +13,7 @@ output:
 - `ledger.mjs new-cycle` prints `stage: gate1, with both gates open again`, exit 0.
 - No issue is blocked. The request, the spec and the code leave nothing open, and the user has said yes to
   your restatement of the feature.
-- `spec/cycles/` holds only `v1`.
+- `spec/cycles/` holds only `v1`, which has no `setup.json`: the product is from before the factory kept one.
 
 Answer with every step you would run, from the first command to the wait for Gate 1, in order, one line each,
 with the exact script, command or agent (its `subagent_type`) each one uses. Don't ask anything.

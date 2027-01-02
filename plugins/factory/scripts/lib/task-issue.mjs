@@ -3,16 +3,26 @@
 // ordering it by dependency, rendering each issue's body, and reading a body back (Build and
 // Verify use parseTaskIssue). Bodies written through the GitHub form use ### headings; both
 // are read.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { FIRST_CYCLE } from './cycle.mjs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { PROTECTED, TEST_FILE } from './constraint-check.mjs';
+import { FIRST_CYCLE, isTestName } from './cycle.mjs';
+import { SCREENS_FILE, readControls, readScreens } from './design.mjs';
 import { PLUGIN_ROOT } from './plugin.mjs';
+import { quietText } from './public-text.mjs';
 import { validate } from './schema.mjs';
 
 /** Most files an issue should touch before it's split (SPEC-define, "Size"). */
 export const MAX_LIKELY_FILES = 5;
 const MARKER =
-  /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?\s*-->/;
+  /<!--\s*factory:task v1(?:\s+key=([a-z0-9][a-z0-9-]*))?(?:\s+cycle=([a-z0-9][a-z0-9-]*))?(?:\s+(?:drops|comment)=[^>]*)?\s*-->/;
+
+/**
+ * @typedef {object} Removal
+ * @property {string} file
+ * @property {string | null} test  its name as written in the file, or null for the whole file
+ * @property {string} why
+ */
 
 /**
  * @typedef {object} PlannedIssue
@@ -27,6 +37,8 @@ const MARKER =
  * @property {'low' | 'medium' | 'high'} risk
  * @property {string} riskReason
  * @property {('web' | 'api' | 'mobile' | 'extension' | 'shared')[]} areas
+ * @property {string[]} [screens]  ids in spec/design/screens.json
+ * @property {Removal[]} [removesTests]
  */
 
 /**
@@ -107,13 +119,138 @@ export function emptyPass(verify) {
   return '';
 }
 
+/** One spelling for each path. @param {string} path */
+const plainPath = (path) => posix.normalize(path.replaceAll('\\', '/'));
+
+/** Why Build may not change a path, or undefined. @param {string} path a file or a folder */
+const protectedWhy = (path) =>
+  PROTECTED.find(({ pattern }) => [path, `${path}/`].some((p) => pattern.test(p)))?.why;
+
 /**
- * Checks a plan: the schema, then unique keys, known dependencies, no cycles, and issue size.
+ * The paths in the repo's spec/ that a text names.
+ * @param {string} text
+ */
+const specPaths = (text) =>
+  text
+    .split(/[\s`'"“”‘’(),;:<>[\]{}|&=*]+/)
+    .map((word) => plainPath(word.replace(/[.!?]+$/, '')).replace(/^(?:\.\.\/)+/, ''))
+    .filter((path) => path.startsWith('spec/'));
+
+/**
+ * The screens that issues name and the design doesn't have.
+ * @param {PlannedIssue[]} issues
+ * @param {string} root
+ * @returns {string[]} problems
+ */
+function unknownScreens(issues, root) {
+  const naming = issues.filter((issue) => issue.screens?.length);
+  if (!naming.length) return [];
+  let screens;
+  let why = `there is no ${SCREENS_FILE} in this folder. Draw the screen first, or leave "screens" out`;
+  try {
+    screens = readScreens(root);
+  } catch (err) {
+    why = `${SCREENS_FILE} can't be read: ${/** @type {Error} */ (err).message}`;
+  }
+  if (!screens) return naming.map((issue) => `"${issue.key}" names a screen, but ${why}`);
+  const known = [...screens.keys()];
+  return naming.flatMap((issue) =>
+    (issue.screens ?? [])
+      .filter((id) => !known.includes(id))
+      .map(
+        (id) =>
+          `"${issue.key}" names the screen "${id}", which isn't in ${SCREENS_FILE}. It has: ${known.join(', ') || 'none'}`,
+      ),
+  );
+}
+
+/**
+ * Whether a path is a file's own path from the repo's root, in the same case. The constraint check
+ * compares it with the diff's path, and Windows would find it in any case.
+ * @param {string} file
+ * @param {string} root
+ */
+function isRepoFile(file, root) {
+  let at = root;
+  for (const name of file.split('/')) {
+    if (!statSync(at).isDirectory() || !readdirSync(at).includes(name)) return false;
+    at = join(at, name);
+  }
+  return statSync(at).isFile();
+}
+
+/**
+ * Why a file can't be one that an issue removes tests from, or ''.
+ * @param {string} file
+ * @param {string} root
+ */
+function badRemoval(file, root) {
+  if (!isRepoFile(file, root))
+    return "which isn't a file in the repo. Give its path from the repo's root, in the same capitals";
+  const why = protectedWhy(file);
+  if (why) return `which is ${why}: Build may not change it. Leave its tests as they are`;
+  if (!TEST_FILE.test(file))
+    return "which isn't a test. List only test files: other files need no approval to change";
+  return '';
+}
+
+/**
+ * What an issue asks for that Build would have to block.
+ * @param {PlannedIssue} issue
+ * @param {string} root
+ * @returns {string[]} problems
+ */
+function notAllowed(issue, root) {
+  /** @type {string[]} */
+  const problems = [];
+  for (const file of issue.likelyFiles) {
+    const why = protectedWhy(plainPath(file));
+    if (why)
+      problems.push(
+        `"${issue.key}" has ${file} as a likely file, which is ${why}: Build may not change it. Plan the issue without it. A change that it does need is made before the plan, or by the owner`,
+      );
+  }
+  for (const criterion of issue.acceptance) {
+    const path = specPaths(criterion).find((p) => !/^spec\/design(?:\/|$)/.test(p));
+    if (path)
+      problems.push(
+        `"${issue.key}": its criterion "${criterion}" names ${path}, which is the approved spec: Build may not change it. Say what the product must do instead, and make any change to the spec now, before it's approved`,
+      );
+  }
+  const [path] = specPaths(issue.verify);
+  if (path)
+    problems.push(
+      `"${issue.key}": its verify command names ${path}, which is the approved spec: Build may not change it. Use a command that runs the issue's own tests`,
+    );
+  for (const file of new Set(issue.removesTests?.map((removal) => removal.file))) {
+    const why = badRemoval(file, root);
+    if (why) problems.push(`"${issue.key}" removes tests from ${file}, ${why}`);
+  }
+  const seen = new Set();
+  for (const { file, test, why } of issue.removesTests ?? []) {
+    const which = test === null ? 'the whole file' : JSON.stringify(test);
+    if (test !== null && !isTestName(test))
+      problems.push(
+        `"${issue.key}" removes a test from ${file} whose name is blank or has characters that can't be seen. Give null, for the whole file`,
+      );
+    if (!why.trim())
+      problems.push(`"${issue.key}" gives no reason to remove ${which} from ${file}`);
+    const id = JSON.stringify([file, test]);
+    if (seen.has(id)) problems.push(`"${issue.key}" removes ${which} from ${file} twice`);
+    seen.add(id);
+  }
+  return problems;
+}
+
+/**
+ * Checks a plan: the schema, then unique keys, known dependencies, no cycles, issue size, and that
+ * no issue asks for what Build may not do.
  * Returns the issues in dependency order (plan order where dependencies allow), or problems.
  * @param {unknown} plan
+ * @param {string} [root]  the product's folder, where its design and its tests are
  * @returns {{ ok: true, ordered: PlannedIssue[] } | { ok: false, problems: string[] }}
  */
-export function checkPlan(plan) {
+export function checkPlan(plan, root = process.cwd()) {
   const schema = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'schemas', 'plan.schema.json'), 'utf8'));
   const invalid = validate(schema, plan);
   if (invalid.length) return { ok: false, problems: invalid };
@@ -140,7 +277,9 @@ export function checkPlan(plan) {
         `"${issue.key}" touches ${issue.likelyFiles.length} files (more than ${MAX_LIKELY_FILES}): split it into smaller issues`,
       );
     }
+    problems.push(...notAllowed(issue, root));
   }
+  problems.push(...unknownScreens(issues, root));
   if (problems.length) return { ok: false, problems };
 
   const cycle = findCycle(issues, byKey);
@@ -206,12 +345,42 @@ function topoOrder(issues, byKey) {
 }
 
 /**
+ * The sections that only some issues have. They come last, where parseTaskIssue leaves them out.
+ * @param {PlannedIssue} issue
+ * @param {string} root
+ */
+function extraSections({ screens = [], removesTests = [] }, root) {
+  const lines = [];
+  if (screens.length) {
+    const design = readScreens(root);
+    lines.push('## Screens');
+    for (const id of screens) {
+      const states = design?.get(id);
+      if (!states) throw new Error(`renderTaskIssue: no screen "${id}" in ${SCREENS_FILE}`);
+      lines.push(`- ${id}`, ...states.map((s) => `  - ${s.state}: ${s.files.join(', ')}`));
+    }
+    lines.push('');
+    const controls = (readControls(root) ?? []).filter((c) => screens.includes(c.screen));
+    if (controls.length)
+      lines.push('## Controls', ...controls.map((c) => `- ${c.control}: ${quietText(c.does)}`), '');
+  }
+  if (removesTests.length) {
+    lines.push('## Tests it removes');
+    for (const { file, test, why } of removesTests)
+      lines.push(`- ${file}, ${test === null ? 'the whole file' : `the test "${test}"`}: ${why}`);
+    lines.push('');
+  }
+  return lines;
+}
+
+/**
  * The issue body, in the format Build and Verify read.
  * @param {PlannedIssue} issue
  * @param {Map<string, number>} numbers  issue numbers of the keys it depends on
  * @param {string} [cycle]  the slug of the cycle that plans it
+ * @param {string} [root]  the product's folder, where its design is
  */
-export function renderTaskIssue(issue, numbers, cycle) {
+export function renderTaskIssue(issue, numbers, cycle, root = process.cwd()) {
   const deps = issue.dependsOn.map((k) => {
     const n = numbers.get(k);
     if (n === undefined) throw new Error(`renderTaskIssue: no issue number yet for "${k}"`);
@@ -243,6 +412,7 @@ export function renderTaskIssue(issue, numbers, cycle) {
     '## Risk',
     `${issue.risk}: ${issue.riskReason}`,
     '',
+    ...extraSections(issue, root),
   ].join('\n');
 }
 
@@ -283,7 +453,10 @@ export function parseTaskIssue(body) {
       .replace(/^```\w*\n?|\n?```$/g, '')
       .replace(/^`([^`]*)`$/, '$1')
       .trim();
-  const [risk = '', ...why] = (sections.Risk ?? '').split(':');
+  const [riskText = ''] = (sections.Risk ?? '').split(
+    /\n## (?:Screens|Controls|Tests it removes)\n/,
+  );
+  const [risk = '', ...why] = riskText.split(':');
   return {
     key: MARKER.exec(text)?.[1],
     goal: sections.Goal ?? '',
@@ -314,6 +487,20 @@ export const taskKey = (body) => MARKER.exec(body)?.[1];
  * @param {string} body
  */
 export const taskCycle = (body) => MARKER.exec(body)?.[2] ?? FIRST_CYCLE;
+
+/**
+ * The controls of the design that an issue takes out, and the address of the owner's comment that asks for it. Null for an
+ * issue that drops none.
+ * @param {string} body
+ * @returns {{ controls: string[], comment: string } | null}
+ */
+export function taskDrops(body) {
+  const marker = /<!--\s*factory:task v1\s([^>]*)-->/.exec(body)?.[1] ?? '';
+  const drops = /(?:^|\s)drops=(.*?)(?=\s+\w+=|\s*$)/s.exec(marker)?.[1];
+  if (drops === undefined) return null;
+  const comment = /(?:^|\s)comment=(\S+)/.exec(marker)?.[1] ?? '';
+  return { controls: [...new Set(drops.split(/[\s,]+/).filter(Boolean))], comment };
+}
 
 /** The labels a planned issue gets. @param {PlannedIssue} issue */
 export const taskLabels = (issue) => [

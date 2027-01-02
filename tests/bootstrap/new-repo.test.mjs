@@ -92,6 +92,7 @@ describe('new-repo', () => {
     assert.match(run.stdout, /✅ tester\/demo-app is ready/);
     assert.match(run.stdout, /protect-repo\.mjs" tester\/demo-app\n/);
     assert.match(run.stdout, /Setup checklist for tester\/demo-app:\n.*develop-branch/);
+    assert.match(run.stdout, /\n\nNext step(, for Claude)?: [a-z-]+.*\n {3}[^❌❓]*$/);
   });
 
   it('commits the rendered repo, the hooks and the lockfile, but not local state', () => {

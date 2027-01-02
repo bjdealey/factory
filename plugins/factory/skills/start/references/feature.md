@@ -8,7 +8,7 @@ no folder of that name in `spec/cycles/`, no branch `factory/spec-<slug>` on `or
 ## Start the cycle
 
 It must be the product's own checkout, with the guard on (see the rules). There's no machine check, no
-new repo and no setup checklist. Run these two:
+new repo, and the setup comes later ("The setup" below). Run these two:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs" rebuild
@@ -55,9 +55,9 @@ If there are any, list them for the user first: they'd stop this feature's Verif
 closed.
 
 Then read the request, `spec/`, `CONSTRAINTS.md`, `docs/adr/` and the code it touches. Invoke
-`agent-skills:interview-me`, with these factory overrides: ask only what the request and the repo leave open,
-**at most 3 questions** in all, one at a time, and none if nothing is open. Record every other guess as an
-assumption. Then restate the feature in a few lines, with what's out of scope, and get the user's explicit
+`agent-skills:interview-me`, with these factory overrides: ask only what the request and the repo leave open
+and step 1 of the skill says is theirs to decide, **at most 3 questions** in all, one at a time, and none if nothing is open. The look is the product's own: ask about it only when the request changes it. Settle the
+rest yourself, and list it under "Decided for you" in `spec/features/<slug>.md`. Then restate the feature in a few lines, with what's out of scope, and get the user's explicit
 yes. If they'd rather not go on, run `ledger.mjs rebuild`, which makes the product released again, and stop.
 
 Skip steps 2 and 3.
@@ -69,7 +69,7 @@ git fetch origin main
 git switch --no-track -c <branch> origin/main
 ```
 
-Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, how it's checked, assumptions
+Write `spec/features/<slug>.md`: the outcome, who it's for, what they can do, "Look", how it's checked, "Decided for you"
 and what's out of scope. End it with this table, which says for each file whether the feature changes it:
 
 ```markdown
@@ -79,6 +79,7 @@ and what's out of scope. End it with this table, which says for each file whethe
 | --- | --- |
 | `spec/SPEC.md` | <what, or "none"> |
 | `CONSTRAINTS.md` | <what, or "none"> |
+| `spec/design/` | <the screens that it adds or changes, or "none"> |
 | `spec/interfaces.md` | <what, or "none"> |
 | `docs/adr/` | <what, or "none"> |
 ```
@@ -90,6 +91,22 @@ will be marked ready for review."
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --draft --base main --head factory/spec-<slug> --title "Spec: <feature>" --label factory:spec --body-file <body file>
 ```
+
+### The setup
+
+A product that was released had its setup done once. See which cycle recorded it last:
+
+```bash
+git log -1 --format= --name-only origin/main -- "spec/cycles/*/setup.json"
+```
+
+- **It prints nothing, and the product was released:** it's from before the factory kept this record. Leave the setup out, here and in step 11, as before. `new-cycle` starts a
+  feature only on a released product. After "Merged without an approval" it may never have been: then it counts as released only if `gh.mjs pr list --label factory:release --state merged --json number`
+  lists a PR and `ledger.mjs get --field release`, after a rebuild, isn't `null`.
+- **It prints nothing, and it never was:** do all of the setup, as [setup.md](setup.md) says.
+- **It prints a file:** write what `git show origin/main:<that file>` prints to `spec/cycles/<slug>/setup.json`, and commit it. Then run `--record <slug>` as
+  [setup.md](setup.md) says. It asks only for what is new since then. If steps are in `waiting` there from the last cycle, ask once whether they're all done by now, and on a yes run
+  the `confirm` command of each, in their order.
 
 ### An extension that needs another site or permission
 
@@ -107,6 +124,8 @@ extension, and what people saved is gone. Commit and push it, then run the comma
 Do steps 4 to 7 only for the files the table says the feature changes, and change only what the feature
 needs. If a step shows that the table was wrong, correct it. Then:
 
+- **Step 5b, the screens:** draw only those that the feature adds or changes, in the product's own look. When it changes none, draw none and ask nothing: the table says "none"
+  for `spec/design/`.
 - **Step 8, the doubt review**, is never skipped here either. Add `spec/features/<slug>.md` to the files its
   prompt names, say "the feature in `spec/features/<slug>.md`" in place of "the product spec", and add that this
   file, not `spec/INTENT.md`, says what the user asked for.
@@ -117,6 +136,7 @@ needs. If a step shows that the table was wrong, correct it. Then:
 
 ## Step 11: ready for review
 
+Check the design first, as step 11 of the skill says: on exit 3 the PR stays a draft. Then the setup, with `--record <slug>`, unless the product was released and has no record ("The setup" above). Mark it ready only when both have exited 0.
 The PR is open already, so write its real body from [pr-body.md](pr-body.md), then mark it ready:
 
 ```bash
@@ -143,8 +163,9 @@ that reopening the PR and running `/factory:start --continue` picks it up again.
 | Step | Done when |
 | --- | --- |
 | 1 Interview | `spec/features/<slug>.md` is listed |
-| 3 Repo and setup | always |
-| 4 to 7 | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
+| 3 Repo and setup | the repo: always. The setup: `--record <slug>` exits 0, or the product was released and has no record ("The setup" above) |
+| 4 to 7, but for 5b | the file is listed, or the table in `spec/features/<slug>.md` says "none" for it |
+| 5b Screens | as there, or the table says "none" for `spec/design/` |
 | 11 Spec PR | the PR is open and not a draft |
 
 ## Merged without an approval
@@ -152,6 +173,7 @@ that reopening the PR and running `/factory:start --continue` picks it up again.
 The spec PR merged before it had its approval file, or it's from before 0.11.0. Nothing was approved, and what it
 wrote is on `main` already. Finish it in another spec PR: choose a new `<slug>`, start `<branch>` from
 `origin/main`, and do the steps from "The branch and its draft PR" on. In `spec/features/<slug>.md`, write up the
-feature from what's on `main` and in the merged PR, and ask the user nothing that those answer. The issues the
+feature from what's on `main` and in the merged PR, and ask the user nothing that those answer. If the product was never
+released, all of its setup is due, as "The setup" above says. The issues the
 merged PR made, if any, stay parked: once the new ones exist, close each one they replace with
 `gh.mjs issue close <n> --reason "not planned"`.

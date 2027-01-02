@@ -50,8 +50,8 @@ Otherwise **read the existing code first**: what it does, who uses it, how it's 
 do step 1 (and 2, if needed) with these differences:
 
 - No name to settle: the product takes the repo's.
-- What the code answers, you don't ask. Guess from it, and have them confirm.
-- Settle what the product reuses from the code, and what becomes of what's here now: it stays as it is unless they say otherwise.
+- What the code answers, you don't ask. Guess from it, and have them confirm. The look is still your first question: keep it, or what should it be like?
+- Decide yourself what the product reuses from the code, and list it under "Decided for you". What's here now stays as it is unless they say otherwise.
 
 On their yes, write the confirmed intent to `.factory/adopt.intent.md`. Give it a section "Already in this repo" with what you
 found, and end it with the title, the platforms and, for `mobile`, the stores and the identifier, or, for
@@ -86,7 +86,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/adopt-repo.mjs" --finish
 
 It checks that the merge kept every file of theirs, then makes `develop`, the labels and the ledger. It's safe to run again.
 
-- Exit 0: tell them any `warnings`, then make the branch and go on with step 3's product checklist and step 4.
+- Exit 0: tell them any `warnings`, then make the branch and go on with the setup in step 3, one step at a time, and step 4.
 
   ```bash
   git switch --no-track -c factory/spec origin/main

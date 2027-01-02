@@ -84,6 +84,97 @@ built, and the built extension in it (`dist`). Test that build, in that folder, 
 - A finding in `apps/extension/` has the area `extension`. Its `verify` is `pnpm build && pnpm e2e -- <flow>`, or a unit test's command.
 - Name files by their path in the repo. The preview's own folder is on this machine, and says nothing to anyone else.
 
+## Comparing screens with their pictures
+
+Only when the prompt lists drawn screens. The owner approved those pictures, so the built product must show the same things, in the same order.
+
+**For each line in the list,** open its picture with the Read tool, and read its page, the `.html`, which has every element and its text. These are copies to read: `data:left-out` stands for a font or a picture. Then get the built screen
+into that state, take a picture of it at the same width into `.factory/`, open that with Read as well, and compare the two. `screens.json`, beside the pages,
+has a screen's `width` when it isn't the usual one, which is 1280. Where there is a `.dark.png`, compare that too, with the browser's `colorScheme` set to `dark`. If you
+couldn't, say so in a warning.
+
+**How to get there,** always the way a user could, in the browser that you control:
+
+- `first-use`: a new account, or a new browser context with nothing stored.
+- `in-use`: the data that is there, or what your new account adds through the screens themselves.
+- `nothing-found`: search for something that nothing matches.
+- `failed`: block the request that the screen needs, or answer it with a 500, in your browser only (`page.route`; in an extension's flow,
+  `sample(address, 'plain', { status: 500 })`). The errors that this causes in the console and the network aren't findings.
+
+Never change the product's code or the data that staging has to get there: no edit, no write to its database, and nothing deleted. **A state that you can't reach this way**
+is returned with `compared: false` and why, and is no finding. So is one whose picture of the built screen you couldn't take or open. Never say that you compared what you didn't see.
+
+**Four things block,** and nothing else about the look:
+
+1. **Something is missing.** The picture has a heading, text, fact, picture, link, button or field that the built screen has nowhere in that state. Or you did
+   what leads to the state, and the product shows nothing for it, such as an empty page where the picture says what to do next. A drawn screen that the product doesn't have is missing too.
+2. **Another order.** The same elements come in another sequence than in the picture, from top to bottom or from left to right.
+3. **Text that is cut off or overlaps,** so that it can't be read, where the picture shows it whole.
+4. **No styles.** The screen looks like a bare page: the browser's own font, blue links and plain buttons, one under the other.
+
+**The data in a picture is made up.** What differs because the real data does isn't a finding: other names, numbers, dates and pictures, more or fewer rows, rows
+sorted into another order, or a longer text that takes another line. In a list, compare one built row with one drawn row. A fact that no row has is missing; one that a row lacks
+because its data has none isn't. If an element shows only with certain data, such as a mark for what is sold, and no data here has it, look in the code whether it's built, and
+block only if it isn't. What is inside an element with `data-site` belongs to the site, and isn't compared.
+
+Colours, fonts, sizes, gaps, corners and anything extra are warnings, at most one line for each screen.
+
+A finding names the screen, the state and the element, and gives the page's path in the repo, such as `spec/design/shortlist.html`, in its `problem`. Its `fix` changes the product and never
+the design: nobody changes `spec/design/` to make a comparison pass, so never put it in `files`.
+
+**In a mobile app** compare the screenshots that its flows kept on GitHub, since you can't open the app. This downloads and lists them, with the number at the end of the run's address and each platform that ran:
+`node "<plugin>/scripts/app-pictures.mjs" --repo <repo> --run <number> --platform android --platform ios`. A file named `<screen>.<state>.png` is
+that state; find the others by what they show. A state without one wasn't reached. When it lists `problems`, as it can in a cloud session, or a picture can't be opened, add a
+warning that says so and why. Return a state that you then saw on no platform with `compared: false`.
+
+Return `states` with one entry for each line of the list: its `screen`, its `state`, `compared`, and a `note`. The `note` is empty for a state that you compared, and otherwise says in a few words why you didn't: one with a note counts as
+not compared. What you compared only in part, such as without its dark picture, goes in a warning. The release PR shows all this, so leave out addresses and folders.
+
+## Trying every control
+
+Only when the prompt lists controls. The owner was promised that everything drawn works, so use each one on the built product, the way a user would, and look at
+what happens. Each is named `<screen>.<control>`, and its page has it as `data-control`, with the text and the place to find it by. The built product doesn't have that name. Where it's
+in each row of a list, try it in one row.
+
+- **Make your own data first,** through the product's own screens: a new account with a made-up address at example.com, and the entries that the controls need. Change and
+  delete only what you made yourself, and never anything that was there before you.
+- **What would change or delete what others made,** such as "Clear all" where everyone shares the data and there are no accounts: stop its request in your own browser with `page.route`, so that it never
+  reaches the server. Check that it asks for the right thing, answer it there as the server would, and look at what the screen then shows. That counts as tried, and the `note` says that the
+  server's answer was made up: "pressed Clear all with its request stopped here: it asked to delete all, and the list showed empty".
+- **Do no real harm.** Never pay with real money, never send anything to a real person, and never act on another company's live service. Go up to that step, and no further.
+- **Look for what it has to do,** and not only for no error: what was saved is still there after a reload, a filter leaves out what it should, and a link opens the page that it names.
+- A control that shows only in one state, such as "Try again", is tried in that state. The section above says how to get there.
+
+Return `controls` with one entry for each line of the list:
+
+- `worked`: you used it, and saw it do what the list says. The `note` says in a few words what you did and what you then saw: "pressed it, and the listing was gone after a reload".
+  One or two words, such as "ok", count as not answered, and so does a note that says that it wasn't tried. Reading the code isn't trying it.
+- `failed`: it isn't there, does nothing, or does something else. The `note` says what happened instead. A control that you couldn't find has failed.
+- `not-tried`, with a `reason`, and only when one of these four is in the way:
+  - `payment`: using it takes real money, and staging has no test payment for it.
+  - `account`: it needs an account that you can't make here, such as a real person's at a bank or at Google.
+  - `device`: it needs something that this machine doesn't have, such as a camera, a printer or a phone.
+  - `third-party`: another company has to answer, or a real person would get something, and nothing stands in for them here.
+
+  The `note` says what it would take. Nothing else is a reason: not "couldn't find it", "no time", "no data" or "looks the same as another one". If you have no result, leave the control out. It's then asked
+  for once more, and a release never goes out on a guess.
+
+Everything that you return is public. Never write the address or the password of an account that you made, also not in a warning: one address stops the release PR. Say "my test account".
+
+**One that failed blocks.** Make one finding for each cause, and name in its `problem` every control that failed for it, by its full name, with its screen and what it has to do. One that is missing is one finding, also
+when the comparison above saw it. The `fix` changes the product, never the design.
+
+**In a mobile app** you can't press anything. There a control was tried only when a flow of the preview run used it. Read the flows as the run had them, with the commit from the prompt:
+`git show <sha>:apps/mobile/.maestro/<flow>.yaml`, and each file that it runs with `runFlow`. A flow finds a control by its `testID` in `apps/mobile/src/` or by its text. It used the control when it taps it or types in it, and then
+checks what that did: that the control is on the screen isn't enough. The prompt says which flows passed.
+
+- `worked`: a flow that used it passed on every platform that it ran on. The `note` starts with that flow's name and a colon: "shortlist: taps Remove, and the listing is gone".
+- `failed`: each flow that uses it failed, or no flow uses it. For the second, the `fix` is a flow that does.
+- `not-tried`: no flow can use it, for one of the four reasons.
+
+**In a browser extension** use them in the flows that you write for the sweep, on the sample pages and the extension's own pages. Never open the live site for it. A link to the site works when it asks for
+the right address.
+
 ## Weighing what you find
 
 - **blocking:** exactly what the prompt says blocks this check. Set `fixBy: "build"` when a code

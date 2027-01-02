@@ -4,7 +4,15 @@
 // FACTORY_TEST_TOOLCHAIN=1, as in plugin-ci's `extension` job, on Linux and Windows.
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -15,6 +23,10 @@ const RENDER = fileURLToPath(new URL('../../scripts/render-product.mjs', import.
 /** A stopped worker starts again for an event that it listens to. */
 const WAKES = `chrome.runtime.onMessage.addListener(() => {});`;
 const OTHER = 'https://other.example/x';
+const DESIGN = fileURLToPath(new URL('../fixtures/design/', import.meta.url));
+const BROWSERS = new URL('../../plugins/factory/scripts/browsers.mjs', import.meta.url);
+const MEASURE_DESIGN = new URL('../../plugins/factory/scripts/measure-design.mjs', import.meta.url);
+const CHECK_DESIGN = new URL('../../plugins/factory/scripts/check-design.mjs', import.meta.url);
 
 /**
  * One way each to break the extension: code added to a file before the build, or a change to the built manifest.
@@ -342,11 +354,14 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
       }
       queue.push({ name, id, flows: spec ?? 'content' });
     }
-    // Three browsers at a time: each flow has its own, and a busy machine would make them slow.
-    const lanes = [0, 1, 2].map(() => Promise.resolve());
+    // Three browsers at a time: each flow has its own, and a busy machine would make them slow. GitHub's
+    // Windows machine is busy already, with the job's other files, and flows ran out of time there.
+    const busy = process.platform === 'win32' && process.env.CI;
+    const lanes = Array.from({ length: busy ? 1 : 3 }, () => Promise.resolve());
     queue.forEach(({ name, id, flows }, i) => {
-      const result = lanes[i % 3].then(() => flow(id, flows));
-      lanes[i % 3] = result.then(() => undefined);
+      const lane = i % lanes.length;
+      const result = lanes[lane].then(() => flow(id, flows));
+      lanes[lane] = result.then(() => undefined);
       runs.set(name, result);
     });
     await Promise.all(lanes);
@@ -410,4 +425,137 @@ describe("an extension's flows", { skip: process.env.FACTORY_TEST_TOOLCHAIN !== 
       assert.equal(status, says ? 1 : 0, out);
       assert.match(out, says ?? /1 passed/);
     });
+
+  // Cycle 5, R1: the drawn screens' pictures, with the browser that's here already.
+  it('has pictures made of its drawn screens', async () => {
+    cpSync(DESIGN, at('spec/design'), { recursive: true });
+    const check = (/** @type {string[]} */ ...args) => {
+      const script = [fileURLToPath(CHECK_DESIGN), '--root', dir, ...args];
+      const r = spawnSync(process.execPath, script, { encoding: 'utf8', timeout: 100_000 });
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    };
+    check('--make');
+    check();
+    const picture = (/** @type {string} */ name) => readFileSync(at(`spec/design/${name}.png`));
+    // A PNG says its width and height after its first 16 bytes.
+    const size = (/** @type {string} */ name) => [16, 20].map((i) => picture(name).readUInt32BE(i));
+    assert.equal(size('shortlist')[0], 720);
+    // As high as what's in it, and not as a browser's window.
+    assert.ok(size('shortlist')[1] > 200 && size('shortlist')[1] < 800, String(size('shortlist')));
+    assert.deepEqual(size('panel'), [2560, 1600]);
+    assert.notDeepEqual(picture('shortlist'), picture('shortlist.dark'));
+
+    // What the check of the page would have refused.
+    const page = 'spec/design/asks.html';
+    const html = `<style>@import "a.css";</style><img src="${OTHER}"><script>new Image().src = '/ran'</script>`;
+    writeFileSync(at(page), html);
+    const { makePictures } = await import(CHECK_DESIGN.href);
+    const make = (/** @type {string} */ name) =>
+      makePictures(
+        dir,
+        [
+          {
+            ...{ page: `spec/design/${name}.html`, width: 300, height: 100, remove: [] },
+            pictures: [{ file: `spec/design/${name}.png`, dark: false }],
+          },
+        ],
+        'chromium',
+      );
+    const problems = await make('asks');
+    assert.deepEqual(
+      problems.map((/** @type {any} */ p) => /asked for (\S+)/.exec(p.problem)?.[1]).sort(),
+      ['http://design.invalid/a.css', OTHER],
+    );
+    assert.ok(!existsSync(at('spec/design/asks.png')));
+
+    // One that is too wide gets a picture of what the screen shows.
+    writeFileSync(
+      at('spec/design/wide.html'),
+      '<p style="margin:0;width:900px;height:250px">x</p>',
+    );
+    assert.deepEqual(await make('wide'), []);
+    assert.deepEqual(size('wide')[0], 600);
+    assert.ok(size('wide')[1] >= 500, String(size('wide')));
+  });
+
+  // Cycle 5, R1.8: pictures of both kinds of loss and at other scales, read by the browser itself.
+  it('has a rebuild measured against a PNG, a JPEG and a WebP', async () => {
+    const folder = '.factory/design';
+    mkdirSync(at(folder), { recursive: true });
+    const row = (/** @type {number} */ i, /** @type {number} */ by) =>
+      `<i style="top:${i * 40 + 10 + by}px;background:${i % 2 ? '#d1d5db' : '#111928'}"></i><b style="top:${i * 40 + 8 + by}px">Row</b>`;
+    const html = (/** @type {number} */ moved) =>
+      `<!doctype html><style>*{margin:0}i,b{position:absolute;left:16px}i{width:80px;height:20px;border-radius:4px}b{left:150px;color:#6b7280;font:16px/24px sans-serif}</style>${Array.from({ length: 10 }, (_, i) => row(i, i < moved ? 3 : 0)).join('')}`;
+    const parts = Array.from({ length: 10 }, (_, i) => [
+      { name: `bar ${i}`, box: [8, i * 40, 100, 40] },
+      { name: `word ${i}`, box: [140, i * 40, 100, 40] },
+    ]).flat();
+    writeFileSync(at(`${folder}/parts.json`), JSON.stringify(parts));
+
+    const { startChromium } = await import(BROWSERS.href);
+    const browser = await startChromium(dir, 'chromium');
+    try {
+      const look = { viewport: { width: 300, height: 420 }, deviceScaleFactor: 3 };
+      const page = await browser.newPage(look);
+      await page.setContent(html(0));
+      const png = await page.screenshot({ path: at(`${folder}/reference.png`) });
+      await page.screenshot({ path: at(`${folder}/reference.jpg`), type: 'jpeg', quality: 60 });
+      const webp = await page.evaluate(async (/** @type {string} */ base64) => {
+        const { Image, document } = /** @type {any} */ (globalThis);
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [image.width, image.height];
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return canvas.toDataURL('image/webp', 0.6);
+      }, png.toString('base64'));
+      assert.match(webp, /^data:image\/webp/);
+      writeFileSync(at(`${folder}/reference.webp`), Buffer.from(webp.split(',')[1], 'base64'));
+    } finally {
+      await browser.close();
+    }
+
+    /** The command that references/design.md gives. @param {string} name @param {number} moved */
+    const shoot = (name, moved) => {
+      writeFileSync(at(`${folder}/${name}.html`), html(moved));
+      const r = spawnSync(
+        process.execPath,
+        [
+          ...[fileURLToPath(BROWSERS), '--picture', `${folder}/${name}.html`],
+          ...['--to', `${folder}/${name}.png`, '--size', '300x420'],
+        ],
+        { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+      );
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    };
+    /** @param {string} reference @param {string} rebuild */
+    const measure = (reference, rebuild) => {
+      const r = spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(MEASURE_DESIGN),
+          ...['--reference', `${folder}/${reference}`, '--reference-scale', '3'],
+          ...['--rebuild', `${folder}/${rebuild}`, '--rebuild-scale', '2'],
+          ...['--parts', `${folder}/parts.json`],
+        ],
+        { cwd: dir, encoding: 'utf8', timeout: 60_000 },
+      );
+      return { status: r.status, out: `${r.stdout}\n${r.stderr}`, json: r.stdout };
+    };
+    shoot('rebuild', 0);
+    shoot('moved', 2);
+    for (const kind of ['png', 'jpg', 'webp']) {
+      const same = measure(`reference.${kind}`, 'rebuild.png');
+      assert.equal(same.status, 0, `${kind}: ${same.out}`);
+      assert.equal(JSON.parse(same.json).within, 20, `${kind}: ${same.out}`);
+      // Two rows of two parts each: 16 of 20.
+      const moved = measure(`reference.${kind}`, 'moved.png');
+      assert.equal(moved.status, 1, `${kind}: ${moved.out}`);
+      assert.equal(JSON.parse(moved.json).within, 16, `${kind}: ${moved.out}`);
+    }
+    const page = measure('reference.png', 'rebuild.html');
+    assert.equal(page.status, 4, page.out);
+    assert.match(page.out, /rebuild\.html can't be read/);
+  });
 });

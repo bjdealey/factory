@@ -37,7 +37,7 @@ export function usesRest(env) {
 }
 
 // These already use REST, or work through the proxy as they are.
-const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'pr diff']);
+const PASS_THROUGH = new Set(['run list', 'run view', 'run watch', 'run download', 'pr diff']);
 // bootstrap makes new products from the owner's computer.
 const NEEDS_COMPUTER = new Set(['repo create']);
 
@@ -61,7 +61,7 @@ export function restGh(args, context) {
     }
   };
   if (name === 'api') return run(args, context.input);
-  if (PASS_THROUGH.has(name)) return run(args, undefined, name === 'run watch');
+  if (PASS_THROUGH.has(name)) return run(args, undefined, /^run (?:watch|download)$/.test(name));
   if (NEEDS_COMPUTER.has(name)) {
     throw new UnsupportedGhError(`\`gh ${name}\` needs your own computer, not a cloud session`);
   }
@@ -584,15 +584,17 @@ function checksOf(get, base, number) {
  * The check runs and commit statuses on a commit. As in gh, when a workflow ran twice for one
  * event, or an app checked twice, only the newest round counts. With `every`, all rounds count,
  * and so does a workflow run that has no checks yet: two PRs can share a commit, and one's pass
- * mustn't hide the other's failure.
+ * mustn't hide the other's failure. With `newest`, only the newest run of each workflow counts for
+ * each event and branch, whole, and it's in the list itself unless it has passed and has checks: its
+ * next check may not be there yet, and a run can fail without a check that says so.
  * @param {Get} get @param {string} base  repos/<owner>/<name> @param {string} sha
- * @param {{ every?: boolean }} [options]
+ * @param {{ every?: boolean, newest?: boolean }} [options]
  * @returns {any[]}
  */
-export function checksAt(get, base, sha, { every = false } = {}) {
+export function checksAt(get, base, sha, { every = false, newest: rounds = false } = {}) {
   const commit = `${base}/commits/${sha}`;
   const runs = counted(get, `${commit}/check-runs`, 'check_runs');
-  const known = every || runs.length > 0;
+  const known = every || rounds || runs.length > 0;
   /** @type {any[]} */
   const workflowRuns = known
     ? counted(get, `${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')
@@ -639,6 +641,30 @@ export function checksAt(get, base, sha, { every = false } = {}) {
       .filter((w) => !started.has(w.check_suite_id))
       .map((w) => ({ name: `workflow ${nameOf(w)}`, state: stateOf(w), link: w.html_url ?? '' }));
     return [...checks, ...waiting, ...statuses];
+  }
+  if (rounds) {
+    /** @type {Map<string, any>} */
+    const last = new Map();
+    for (const run of workflowRuns) {
+      const round = JSON.stringify([run.workflow_id, run.event, run.head_branch]);
+      if (run.id > (last.get(round)?.id ?? 0)) last.set(round, run);
+    }
+    const current = new Set([...last.values()].map((w) => w.check_suite_id));
+    const started = new Set(checks.map((c) => c.suite));
+    const judged = [...last.values()]
+      .filter((w) => stateOf(w) !== 'SUCCESS' || !started.has(w.check_suite_id))
+      .map((w) => ({
+        ...{ name: `workflow ${nameOf(w)}`, state: stateOf(w), link: w.html_url ?? '' },
+        event: w.event ?? '',
+      }));
+    // An app's checks belong to no workflow.
+    const apps = checks.filter((c) => !suites.has(c.suite));
+    return [
+      ...checks.filter((c) => current.has(c.suite)),
+      ...apps.filter((c) => !apps.some((o) => o.source === c.source && o.suite > c.suite)),
+      ...judged,
+      ...statuses,
+    ];
   }
   /** @type {Map<string, number>} */
   const newest = new Map();
@@ -1077,6 +1103,17 @@ const COMMANDS = {
       const issues = list(get, `${base}/issues?${query}`, limitOf(options), isIssue);
       return withClosingPrs(issues, fields, get, base);
     },
+  },
+  'label list': {
+    flags: ['limit'],
+    plain: (all) =>
+      lines(all.map((/** @type {any} */ l) => [l.name, l.description ?? '', `#${l.color}`])),
+    fields: {
+      name: (l) => l.name,
+      color: (l) => l.color,
+      description: (l) => l.description ?? '',
+    },
+    read: ({ get, base, options }) => list(get, `${base}/labels`, limitOf(options)),
   },
   'repo view': {
     words: 1,

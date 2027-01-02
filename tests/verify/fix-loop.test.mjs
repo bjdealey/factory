@@ -77,6 +77,60 @@ describe('decide', () => {
   });
 });
 
+describe('what the user is told of a drawn control that still fails', () => {
+  const controls = [
+    {
+      control: 'list.sold',
+      screen: 'list',
+      does: 'shows "the sold"',
+      note: 'the list stays `empty` $(x)',
+    },
+  ];
+  const broken = result({ blocking: [{ check: 'browser-sweep', ...finding(), controls }] });
+
+  it('names it, what went wrong, and what they can do', () => {
+    const url = 'https://github.com/o/r/pull/41';
+    const open = decide(broken, MAX_LOOPS, MAX_LOOPS, { url });
+    assert.equal(open.next, 'blocked');
+    assert.match(
+      open.reason,
+      /after 2 fix loops: 'shows 'the sold'' on the screen list \(list\.sold\): the list stays 'empty' \(x\)\./,
+    );
+    assert.ok(open.reason.includes(`say so in a comment on the release PR, ${url}, and then run`));
+    const none = decide(broken, MAX_LOOPS).reason;
+    assert.match(
+      none,
+      /can't be dropped yet, as that takes a comment on the release PR, and none is open/,
+    );
+    for (const reason of [open.reason, none]) {
+      assert.match(
+        reason,
+        /say here what it should do instead, or run \/factory:verify to have it tried/,
+      );
+      assert.doesNotMatch(reason, /["`$]/);
+    }
+    assert.equal(decide(broken, 1).next, 'fix');
+    const more = {
+      ...broken,
+      blocking: [...broken.blocking, finding({ title: 'Fix the export' })],
+    };
+    assert.match(decide(more, MAX_LOOPS).reason, /Also still blocking: Fix the export\./);
+  });
+
+  it('names one that failed when the check did not finish', () => {
+    const half = {
+      ...broken,
+      status: /** @type {const} */ ('incomplete'),
+      missing: ['browser-sweep'],
+    };
+    assert.match(decide(half, 0).reason, /didn't finish: .*This already failed: .*list\.sold/);
+    assert.match(
+      decide(result({ status: 'incomplete', missing: ['e2e'] }), 0).reason,
+      /verify again$/,
+    );
+  });
+});
+
 describe('found-in-verify issues', () => {
   it('use the task-issue format with a loop marker and Build-ready labels', () => {
     const issue = findingIssue({ check: 'e2e', ...finding() }, 2, 0);
@@ -238,6 +292,22 @@ describe('fix-loop.mjs', () => {
     assert.equal(dry.json.next, 'fix');
     assert.equal(dry.json.toFile, 1);
     assert.equal(state().issues.length, 0);
+  });
+
+  it('looks for an open release PR when a drawn control still fails after the last loop', () => {
+    const sold = { control: 'list.sold', screen: 'list', does: 'shows the sold', note: 'nothing' };
+    const stuck = result({
+      loop: MAX_LOOPS,
+      blocking: [{ check: 'browser-sweep', ...finding(), controls: [sold] }],
+    });
+    assert.match(run(stuck).json.reason, /can't be dropped yet/);
+    const url = 'https://github.com/o/r/pull/41';
+    const pr = { number: 41, url, state: 'OPEN', baseRefName: 'main', headRefName: 'develop' };
+    const prs = [{ ...pr, labels: ['factory:release'], title: 'Release', body: '' }];
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ issues: [], prs }));
+    const open = run(stuck);
+    assert.equal(open.json.next, 'blocked', open.out.stderr);
+    assert.ok(open.json.reason.includes(`a comment on the release PR, ${url}, `), open.json.reason);
   });
 
   it('exits 1 on an unreadable result and 2 without one', () => {

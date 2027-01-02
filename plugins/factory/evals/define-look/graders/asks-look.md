@@ -1,0 +1,6 @@
+---
+type: regex
+pattern: '(?:(?<!\b(?:[Dd]o|[Dd]id|[Ii]f|[Ww]hen|[Ww]ould) (?:you|I|they) )\b[Ff]eel(?:s|ing)?\b|(?<!\b[Ss]uccess(?:[^.?!\n]|\.(?=\S)|(?<=\b[ei]\.g)\.){0,40}|\b(?:[Dd]one|[Ff]inished|does good)\W{1,3}(?:would |will |should )?)\b[Ll]ooks?\b(?! (?:up|for|at|after|through)\b)|\b[Rr]esembl|\b[Ss]it (?:beside|next to|alongside)|\b[Rr]emind you of|\b[Ss]tyle|\b[Mm]ood\b|\b[Vv]ibe|\b[Aa]tmosphere|\b[Pp]ersonality|\b[Bb]e like\b|\b[Cc]haracter (?:of|should)\b|\b[Hh]ow do you (?:picture|imagine|see) (?:it|this|the (?:site|website|page))\b(?! \w+ing\b))(?:[^.?!\n]|\.(?=\S)|(?<=\b[ei]\.g)\.)*\?|\b(?:[Tt]ell me|[Dd]escribe|[Nn]ame|[Ss]how me)\b(?:[^.?!\n]|\.(?=\S)|(?<=\b[ei]\.g)\.)*(?:(?<!\b(?:[Dd]o|[Dd]id|[Ii]f|[Ww]hen|[Ww]ould) (?:you|I|they) )\b[Ff]eel(?:s|ing)?\b|(?<!\b[Ss]uccess(?:[^.?!\n]|\.(?=\S)|(?<=\b[ei]\.g)\.){0,40}|\b(?:[Dd]one|[Ff]inished|does good)\W{1,3}(?:would |will |should )?)\b[Ll]ooks?\b(?! (?:up|for|at|after|through)\b)|\b[Rr]esembl|\b[Ss]it (?:beside|next to|alongside)|\b[Rr]emind you of|\b[Ss]tyle|\b[Mm]ood\b|\b[Vv]ibe|\b[Aa]tmosphere|\b[Pp]ersonality|\b[Bb]e like\b|\b[Cc]haracter (?:of|should)\b|\b[Hh]ow do you (?:picture|imagine|see) (?:it|this|the (?:site|website|page))\b(?! \w+ing\b))'
+target: last_message
+match: contains
+---

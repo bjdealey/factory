@@ -1,0 +1,9 @@
+{
+  "source": {
+    "product": "A notes app",
+    "screen": "The list of notes",
+    "why": "it shows many rows in a small window"
+  },
+  "match": { "parts": 15, "within": 13, "limit": 2 },
+  "measures": { "margin": 16, "gap": 24, "title": "30/36 500", "ink": "#111928" }
+}

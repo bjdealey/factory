@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHubUnavailableError, ghJson, ghRun } from './lib/gh.mjs';
-import { decide, findingIssue, MAX_LOOPS } from './lib/fix-loop.mjs';
+import { decide, findingIssue, isStuckOnControl, MAX_LOOPS } from './lib/fix-loop.mjs';
 import { recordIssue } from './lib/ledger-cli.mjs';
 import { taskKey } from './lib/task-issue.mjs';
 
@@ -49,8 +49,32 @@ function main(argv) {
     return 1;
   }
   const loop = Number.isInteger(result?.loop) ? result.loop : 0;
-  const decision = decide(result, loop);
   const repo = values.repo ? ['--repo', values.repo] : [];
+  let releasePr = null;
+  if (isStuckOnControl(result, loop)) {
+    try {
+      [releasePr = null] = ghJson([
+        'pr',
+        'list',
+        ...repo,
+        '--base',
+        'main',
+        '--head',
+        'develop',
+        '--label',
+        'factory:release',
+        '--state',
+        'open',
+        '--json',
+        'number,url',
+      ]);
+    } catch (err) {
+      const error = /** @type {Error} */ (err).message;
+      process.stdout.write(`${JSON.stringify({ ok: false, error })}\n`);
+      return err instanceof GitHubUnavailableError ? 4 : 1;
+    }
+  }
+  const decision = decide(result, loop, MAX_LOOPS, releasePr);
   /** @type {{ number: number, url: string, title: string, created: boolean }[]} */
   const issues = [];
   /** @type {string[]} */

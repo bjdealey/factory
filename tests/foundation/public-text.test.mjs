@@ -2,7 +2,26 @@
 // CP7: product repos are public, so no issue, PR or comment the factory writes names a Railway URL.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { publicGhText, redactRailwayUrls } from '../../plugins/factory/scripts/lib/public-text.mjs';
+import {
+  publicGhText,
+  quietText,
+  redactRailwayUrls,
+} from '../../plugins/factory/scripts/lib/public-text.mjs';
+
+describe('quietText', () => {
+  it('keeps the words, without what GitHub would act on', () => {
+    for (const text of [
+      'ask @some-one',
+      'as in #12, o/r#3 and GH-4',
+      'https://github.com/o/r/issues/5',
+    ]) {
+      const quiet = quietText(text);
+      assert.equal(quiet.replaceAll('\u200b', ''), text);
+      assert.doesNotMatch(quiet, /@\w|#\d|GH-\d|github\.com/);
+    }
+    assert.equal(quietText('costs 5 @ 3, #tag'), 'costs 5 @ 3, #tag');
+  });
+});
 
 describe('redactRailwayUrls', () => {
   it('swaps each Railway address for the variable that holds it', () => {

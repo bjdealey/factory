@@ -4,9 +4,9 @@
 // of `gh pr merge`, which a cloud session refuses. It can't merge into main: that's the owner's.
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { checkDiff } from './lib/constraint-check.mjs';
-import { GitHubUnavailableError, ghRun } from './lib/gh.mjs';
+import { GitHubUnavailableError } from './lib/gh.mjs';
 import { MergeUnknownError, mergeIntoDevelop } from './lib/merge.mjs';
+import { checkPull } from './lib/removals.mjs';
 
 const USAGE = `usage: node merge-pr.mjs <pr> --repo <owner/name> --subject "<squash commit subject>"
   Squash-merges an open PR into develop: never into another branch, from a fork, as a draft, with
@@ -20,10 +20,10 @@ exit codes: 0 merged, now or before, 1 refused (reason), 2 bad usage, 4 GitHub c
  * @param {string} repo @param {number} pr
  */
 function constraints(repo, pr) {
-  const findings = checkDiff(ghRun(['pr', 'diff', String(pr), '--repo', repo]));
+  const { findings, note } = checkPull(pr, repo);
   if (findings.length === 0) return '';
   const list = findings.map((f) => `${f.rule} in ${f.file}${f.line ? `:${f.line}` : ''}`);
-  return `the constraint check found ${[...new Set(list)].join(', ')}`;
+  return `the constraint check found ${[...new Set(list)].join(', ')}${note && `. ${note}`}`;
 }
 
 /** @param {string[]} argv */

@@ -112,6 +112,74 @@ const GROUPS_SCHEMA = {
   },
 };
 
+/**
+ * What the sweep returns for a product with drawn screens: also what became of each state. The workflow writes the
+ * evidence from it, so that a state nobody saw can't be told as compared.
+ */
+const DRAWN_SCHEMA = {
+  ...VERIFY_SCHEMA,
+  required: [...VERIFY_SCHEMA.required, 'states'],
+  properties: {
+    ...VERIFY_SCHEMA.properties,
+    states: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['screen', 'state', 'compared', 'note'],
+        additionalProperties: false,
+        properties: {
+          screen: { type: 'string' },
+          state: { type: 'string' },
+          compared: {
+            type: 'boolean',
+            description:
+              'true only if you opened a picture of the built screen in this state; its note is then empty',
+          },
+          note: {
+            type: 'string',
+            maxLength: 120,
+            description:
+              'why it was not compared, and empty when it was; what was compared only in part is a warning',
+          },
+        },
+      },
+    },
+  },
+};
+
+/** The only reasons for which a control may go untried. */
+const REASONS = ['payment', 'account', 'device', 'third-party'];
+/** What the sweep returns for the controls on the drawn screens. */
+const CONTROLS_LIST = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['control', 'result', 'note'],
+    additionalProperties: false,
+    properties: {
+      control: { type: 'string', description: 'its full name, as in the list' },
+      result: { type: 'string', enum: ['worked', 'failed', 'not-tried'] },
+      // Not an enum: whoever has another reason must be able to say so, and not be made to pick one of these.
+      reason: {
+        type: 'string',
+        description: `only for not-tried, and then one of ${REASONS.join(', ')}`,
+      },
+      note: {
+        type: 'string',
+        maxLength: 200,
+        description:
+          'worked: what you did, and what you then saw. failed: what happened instead. not-tried: what it would take',
+      },
+    },
+  },
+};
+/** A sweep's schema that asks for the controls as well. */
+const withControlsIn = (schema) => ({
+  ...schema,
+  required: [...schema.required, 'controls'],
+  properties: { ...schema.properties, controls: CONTROLS_LIST },
+});
+
 const input = args && typeof args === 'object' ? args : {};
 const mobile = input.platform === 'mobile';
 const extension = input.platform === 'extension';
@@ -154,6 +222,55 @@ const releaseDiff = previousTag ? `git diff ${previousTag}...origin/develop` : '
 const earlier = Array.isArray(input.warnings)
   ? input.warnings.filter((text) => typeof text === 'string' && text)
   : [];
+
+/**
+ * The drawn screens on develop, {folder, screens: [{id, states: [{state, files}]}]}, or null for a product without them.
+ * One that isn't whole is an error: taken for none, the release would go out without the comparison.
+ */
+const design = input.design === undefined ? null : input.design;
+if (
+  input.design !== undefined &&
+  !(
+    design &&
+    typeof design.folder === 'string' &&
+    design.folder &&
+    Array.isArray(design.screens) &&
+    design.screens.length &&
+    design.screens.every(
+      (s) =>
+        s &&
+        typeof s.id === 'string' &&
+        Array.isArray(s.states) &&
+        s.states.length &&
+        s.states.every((one) => one && one.state && Array.isArray(one.files) && one.files.length),
+    )
+  )
+) {
+  throw new Error(
+    "factory:verify can't read the drawn screens in args.design {folder, screens}: start it with /factory:verify, and pass on its args as they are",
+  );
+}
+
+/**
+ * The controls on those screens, [{control, screen, does}], and those that the owner dropped since, [{control, does, issue,
+ * comment}], which aren't among them. A design without the list is an error: the release would go out with nothing tried.
+ */
+const controls = design ? input.controls : [];
+const dropped = design ? (input.dropped ?? []) : [];
+const areTexts = (one, keys) =>
+  one && keys.every((key) => typeof one[key] === 'string' && one[key]);
+if (
+  (!design && (input.controls !== undefined || input.dropped !== undefined)) ||
+  !Array.isArray(controls) ||
+  !controls.every((one) => areTexts(one, ['control', 'screen', 'does'])) ||
+  new Set(controls.map((one) => one.control)).size < controls.length ||
+  !Array.isArray(dropped) ||
+  !dropped.every((one) => areTexts(one, ['control', 'does', 'comment']))
+) {
+  throw new Error(
+    "factory:verify can't read the controls of the drawn screens in args.controls and args.dropped: start it with /factory:verify, and pass on its args as they are",
+  );
+}
 
 const flowNames = (flows) => flows.map((f) => `${f.name} on ${f.platform}`).join(', ') || 'none';
 /** What the mobile preview showed, for the two checks that rest on it. */
@@ -283,7 +400,94 @@ const CHECKS = [
   .map((check) => ({
     ...check,
     ...(mobile ? MOBILE_CHECKS[check.id] : extension ? EXTENSION_CHECKS[check.id] : {}),
+    drawn: Boolean(design) && check.id === 'browser-sweep',
   }));
+
+/**
+ * Text as it can be in a public issue: the folder that the design was copied to is this machine's, and the files in it
+ * have their paths in the repo. Without a design, the text as it is.
+ */
+function publicText(text) {
+  if (!design) return text;
+  const pattern = (path) =>
+    path
+      .split(/[\\/]+/)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[\\\\/]+')
+      .replace(/^([a-z]):/i, '(?:$1:|[\\\\/]$1)');
+  // In full, with /c/ for C:/ as well, or from any other start.
+  const copy = `(?:${pattern(design.folder)}|[^\\s"'\`(]*${pattern(
+    design.folder
+      .split(/[\\/]+/)
+      .slice(-3)
+      .join('/'),
+  )})`;
+  return text
+    .replace(new RegExp(`${copy}[\\\\/]+(?=spec[\\\\/])`, 'gi'), '')
+    .replace(new RegExp(copy, 'gi'), 'spec/design')
+    .replace(/\bspec[\\/]+(?:\.[\\/]+)*design[\\/]+/g, 'spec/design/');
+}
+
+/** The files that Build may change: never the design, however its path is written. */
+function filesToFix(files) {
+  if (!design) return files;
+  return files.map(publicText).filter((file) => {
+    const parts = [];
+    for (const part of file.split(/[\\/]+/)) {
+      if (part === '..') parts.pop();
+      else if (part && part !== '.') parts.push(part);
+    }
+    const path = `/${parts.join('/')}/`.toLowerCase();
+    return !path.startsWith('/spec/') && !path.includes('/spec/design/');
+  });
+}
+
+/** A finding as it's filed. */
+function publicFinding(finding) {
+  if (!design) return finding;
+  const texts = Object.entries(finding).map(([key, value]) => [
+    key,
+    typeof value === 'string' ? publicText(value) : value,
+  ]);
+  return { ...Object.fromEntries(texts), files: filesToFix(finding.files) };
+}
+
+/** What the sweep is told of the drawn screens. How to compare them is in the tester's own instructions. */
+const drawnTask = design
+  ? [
+      `The same check also compares each drawn screen that the owner approved with the built one, as "Comparing screens with their pictures" in your instructions says. The page and the pictures of each state, in ${design.folder}:`,
+      ...design.screens.flatMap((screen) =>
+        screen.states.map((one) => `- ${screen.id}, ${one.state}: ${one.files.join(', ')}`),
+      ),
+      'Return one entry in states for each of these lines.',
+      ...(dropped.length
+        ? [
+            `The owner has dropped these controls since, so that one is missing is no finding: ${dropped.map((one) => one.control).join(', ')}.`,
+          ]
+        : []),
+    ]
+  : [];
+const controlLines = (list) => list.map((one) => `- ${one.control}: ${one.does}`);
+/**
+ * How many controls one agent tries. The sweep tries the first of them, and each further batch is one more call, with one
+ * more for what it leaves out.
+ */
+const BATCH = 20;
+const batches = Array.from({ length: Math.ceil(controls.length / BATCH) }, (_, n) =>
+  controls.slice(n * BATCH, (n + 1) * BATCH),
+);
+/** What the sweep is told of the controls. How to try them is in the tester's own instructions too. */
+const controlsTask = controls.length
+  ? [
+      'The same check also tries each of these controls on those screens, as "Trying every control" in your instructions says. Each, as <screen>.<control>, and what it has to do:',
+      ...controlLines(batches[0]),
+      'Return one entry in controls for each of these lines.',
+    ]
+  : [];
+const CONTROLS_BLOCK =
+  "A control on the list that isn't there, does nothing or does something else blocks as well.";
+const DRAWN_BLOCKS =
+  'Of the comparison, only these four block: an element or a state that is missing, elements in another order, text that is cut off or overlaps, and a screen without styles. Everything else about the look is a warning.';
 
 let calls = 0;
 
@@ -297,7 +501,8 @@ async function spend(prompt, options) {
   }
 }
 
-function checkPrompt(check) {
+/** What every check is told of the release candidate. */
+function aboutRun() {
   return [
     `Repo: ${repo}. The factory plugin's folder (<plugin>): ${plugin}. Previous release: ${previousTag || 'none'}.`,
     ...(mobile
@@ -314,9 +519,38 @@ function checkPrompt(check) {
             `Staging: ${stagingUrl}, running ${sha} (develop HEAD).`,
             'Your findings become public GitHub issues: write that address as $STAGING_URL, never the URL itself.',
           ]),
+  ];
+}
+
+function checkPrompt(check) {
+  const blocks = [
+    check.blocks,
+    ...(check.drawn ? [DRAWN_BLOCKS] : []),
+    ...(check.drawn && controls.length ? [CONTROLS_BLOCK] : []),
+  ];
+  return [
+    ...aboutRun(),
     `Your check: ${check.id}. ${check.task}`,
     `Use these skills, in order: ${check.skills.join(', ')}.`,
-    `What blocks the release: ${check.blocks}`,
+    ...(check.drawn ? [...drawnTask, ...controlsTask] : []),
+    `What blocks the release: ${blocks.join(' ')}`,
+  ].join('\n');
+}
+
+/** What is asked for these controls alone: a further batch, or those that an answer left out. */
+function controlsPrompt(check, list, again) {
+  const before = again
+    ? ` An earlier answer left them out, said "worked" without what was seen${mobile ? ' or without a flow that passed' : ''}, or gave a reason that doesn't count.`
+    : '';
+  return [
+    ...aboutRun(),
+    `Your check: ${check.id}, and of it only these controls on the drawn screens.${before} Try each, as "Trying every control" in your instructions says. Each, as <screen>.<control>, and what it has to do:`,
+    ...controlLines(list),
+    'Return one entry in controls for each of these lines.',
+    `The pages that they are drawn on are in ${design.folder}/spec/design/.`,
+    ...(mobile ? [ran] : []),
+    `Use these skills, in order: ${check.skills.join(', ')}.`,
+    `What blocks the release: ${CONTROLS_BLOCK}`,
   ].join('\n');
 }
 
@@ -332,7 +566,7 @@ async function groupFindings(found) {
   const list = build
     .map(
       (f, n) =>
-        `${n}. [${f.check}] ${f.title}\n   problem: ${f.problem}\n   fix: ${f.fix}\n   files: ${f.files.join(', ') || 'none named'}`,
+        `${n}. [${f.check}] ${f.title}\n   problem: ${f.problem}\n   fix: ${f.fix}\n   files: ${f.files.join(', ') || 'none named'}${f.controls ? `\n   controls that failed: ${f.controls.map((one) => `${one.control} (${one.does})`).join('; ')}` : ''}`,
     )
     .join('\n');
   const answer = await spend(
@@ -355,11 +589,13 @@ async function groupFindings(found) {
   const merged = groups.map((group) => {
     if (group.members.length === 1) return build[group.members[0]];
     const checks = [...new Set(group.members.map((n) => build[n].check))];
+    const failed = [...new Set(group.members.flatMap((n) => build[n].controls ?? []))];
     return {
       ...group.finding,
+      ...(failed.length && { controls: failed }),
       check: checks.join('+'),
       fixBy: 'build',
-      files: group.finding.files.slice(0, 5),
+      files: filesToFix(group.finding.files).slice(0, 5),
     };
   });
   log(`${build.length} findings for Build share causes: ${merged.length} to fix`);
@@ -387,13 +623,204 @@ async function runCheck(check) {
     const result = await spend(checkPrompt(check), {
       agentType: check.agentType,
       model: check.model,
-      schema: VERIFY_SCHEMA,
+      schema: !check.drawn
+        ? VERIFY_SCHEMA
+        : controls.length
+          ? withControlsIn(DRAWN_SCHEMA)
+          : DRAWN_SCHEMA,
       label: `${check.id}${attempt > 1 ? ' (again)' : ''}`,
       phase: 'Checks',
     });
-    if (result) return result;
+    if (result) return check.drawn ? withControls(check, withStates(result)) : result;
   }
   return null;
+}
+
+/**
+ * The sweep's result with evidence of which drawn states it compared, and of each that it didn't. One that it
+ * says nothing about, or two things, wasn't compared. Nor was one with a note: it says what was in the way.
+ */
+function withStates({ states, ...result }) {
+  const said = Array.isArray(states) ? states : [];
+  let compared = 0;
+  const evidence = design.screens.flatMap((screen) => {
+    const seen = [];
+    const unseen = [];
+    for (const { state } of screen.states) {
+      const answers = said.filter((s) => s.screen === screen.id && s.state === state);
+      if (
+        answers.length &&
+        answers.every((s) => s.compared === true && !String(s.note ?? '').trim())
+      )
+        seen.push(state);
+      else {
+        const why = answers.map((s) => s.note).find(Boolean) || 'the check gave no reason';
+        // Before it's cut, or half of a folder's path could stay.
+        unseen.push(publicText(`${screen.id}, ${state}: ${why}`).slice(0, 200));
+      }
+    }
+    compared += seen.length;
+    return [
+      ...(seen.length
+        ? [
+            {
+              label: 'Compared with its picture',
+              detail: `${screen.id}: ${seen.join(', ')}`,
+              url: '',
+            },
+          ]
+        : []),
+      ...unseen.map((detail) => ({ label: 'Not compared with its picture', detail, url: '' })),
+    ];
+  });
+  return {
+    ...result,
+    drawn: { states: design.screens.flatMap((screen) => screen.states).length, compared },
+    warnings: [
+      ...result.warnings,
+      ...(compared
+        ? []
+        : ['No drawn screen was compared with its picture. The evidence says why.']),
+    ],
+    evidence: [...result.evidence, ...evidence],
+  };
+}
+
+/**
+ * Whether a note says what was seen: at least three words, and not that it wasn't tried or that no flow uses it. An app's
+ * starts with the name of a flow that passed wherever the preview ran it, and a colon.
+ */
+function saysWhatWasSeen(note) {
+  const [, name = '', saw = ''] = mobile ? (/^([^:]*):(.*)$/s.exec(note) ?? []) : ['', '', note];
+  const runs = mobile
+    ? preview.flows.filter((f) => f.name === name.replaceAll('`', '').trim())
+    : [];
+  if (mobile && !(runs.length && runs.every((f) => f.ok === true))) return false;
+  const untried =
+    /(?:\b(?:not|never|cannot)|n['’]t)\s+(?:\w+\s+)?(?:try|tried|test|tested)\b|\b(?:untried|untested|no flow)\b/i;
+  return (saw.match(/[\p{L}\d]{2,}/gu) ?? []).length >= 3 && !untried.test(saw);
+}
+
+/**
+ * What became of one control: {result, reason, note}, or null when it counts as left out. Of two answers the worse
+ * counts. A failure always does. The rest must say what it rests on.
+ */
+function outcomeOf({ control }, said) {
+  const all = said
+    .filter((one) => one && one.control === control)
+    .map((one) => ({ ...one, note: publicText(String(one.note ?? '')).trim() }));
+  const failed = all.find((one) => one.result === 'failed');
+  if (failed) return failed;
+  const counts = (one) =>
+    one.result === 'not-tried'
+      ? REASONS.includes(one.reason)
+      : one.result === 'worked' && saysWhatWasSeen(one.note);
+  if (!all.length || !all.every(counts)) return null;
+  return all.find((one) => one.result === 'not-tried') ?? all[0];
+}
+
+/** Whether a finding names this control, and not only one whose name starts or ends the same. */
+function namesControl(finding, { control }) {
+  const name = control.replaceAll('.', '\\.');
+  return new RegExp(`(?<![\\w.-])${name}(?![\\w-])`, 'i').test(
+    `${finding.title} ${finding.problem}`,
+  );
+}
+
+/**
+ * The sweep's result with what became of each control. Each batch is asked once more for those that were left out. What is
+ * missing then makes the check unfinished. One that failed blocks, whether or not there is a finding of it.
+ */
+async function withControls(check, { controls: first, ...sweep }) {
+  if (!controls.length && !dropped.length) return sweep;
+  const outcomes = new Map();
+  const answers = [sweep];
+  const said = [];
+  const hear = (list, answer) => {
+    const entries = Array.isArray(answer) ? answer.filter(Boolean) : [];
+    said.push(...entries);
+    for (const one of list) outcomes.set(one, outcomeOf(one, entries));
+    return list.filter((one) => !outcomes.get(one));
+  };
+  const ask = async (list, n, again) => {
+    const answer = await spend(controlsPrompt(check, list, again), {
+      agentType: check.agentType,
+      model: check.model,
+      schema: withControlsIn(VERIFY_SCHEMA),
+      label: `${check.id} controls${n ? ` ${n + 1}` : ''}${again ? ' (again)' : ''}`,
+      phase: 'Checks',
+    });
+    if (answer) answers.push(answer);
+    return hear(list, answer?.controls);
+  };
+  await parallel(
+    batches.map((list, n) => async () => {
+      const left = n ? await ask(list, n, false) : hear(list, first);
+      if (left.length) await ask(left, n, true);
+    }),
+  );
+  // A failure counts whoever saw it, also in an answer that was asked about others.
+  for (const one of controls) {
+    const any = outcomeOf(one, said);
+    if (any?.result === 'failed') outcomes.set(one, any);
+  }
+  const left = controls.filter((one) => !outcomes.get(one));
+  const result = {
+    ...sweep,
+    ...Object.fromEntries(
+      ['blocking', 'warnings', 'evidence'].map((key) => [key, answers.flatMap((a) => a[key])]),
+    ),
+  };
+
+  const having = (what) => controls.filter((one) => outcomes.get(one)?.result === what);
+  const failed = having('failed').map((one) => ({ ...one, note: outcomes.get(one).note }));
+  const found = result.blocking.map((finding) => {
+    const named = failed.filter((one) => namesControl(finding, one));
+    return named.length ? { ...finding, controls: named } : finding;
+  });
+  const unnamed = failed.filter((one) => !found.some((f) => f.controls?.includes(one)));
+  return {
+    ...result,
+    unfinished: left.length > 0,
+    blocking: [...found, ...unnamed.map(failedControl)],
+    warnings: [
+      ...result.warnings,
+      ...(left.length
+        ? [`No answer that counts for these controls: ${left.map((one) => one.control).join(', ')}`]
+        : []),
+    ],
+    tried: {
+      total: controls.length,
+      worked: having('worked').length,
+      notTried: having('not-tried').map((one) => ({
+        control: one.control,
+        does: one.does,
+        reason: outcomes.get(one).reason,
+        note: outcomes.get(one).note,
+      })),
+      dropped,
+    },
+  };
+}
+
+/** The finding for a control that failed and that no finding of the sweep names. */
+function failedControl(one) {
+  const { note } = one;
+  return {
+    title: `Make ${one.control} work as drawn`.slice(0, 120),
+    problem:
+      `On the screen ${one.screen}, ${one.control} doesn't do what the design promises${note ? `: ${note}` : '.'}`.slice(
+        0,
+        1000,
+      ),
+    fix: 'Make it do what the design promises, with a flow that uses it and checks what it did.',
+    fixBy: 'build',
+    risk: 'medium',
+    area: mobile ? 'mobile' : extension ? 'extension' : 'web',
+    verify: 'pnpm factory:check',
+    files: [],
+    controls: [one],
+  };
 }
 
 /**
@@ -430,7 +857,7 @@ const results = answers.map(
 );
 const checks = CHECKS.map((check, i) => ({
   check: check.id,
-  ran: Boolean(results[i]),
+  ran: Boolean(results[i] && !results[i].unfinished),
   blocking: results[i] ? results[i].blocking.length : 0,
 }));
 const blocking = CHECKS.flatMap((check, i) =>
@@ -439,11 +866,17 @@ const blocking = CHECKS.flatMap((check, i) =>
 const warnings = [
   ...earlier,
   ...CHECKS.flatMap((check, i) =>
-    results[i] ? results[i].warnings.map((text) => `${check.id}: ${text}`) : [],
+    results[i] ? results[i].warnings.map((text) => publicText(`${check.id}: ${text}`)) : [],
   ),
 ];
-const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : []));
-const toFile = await groupFindings(blocking);
+const evidence = CHECKS.flatMap((check, i) => (results[i] ? results[i].evidence : [])).map((e) =>
+  design ? { ...e, detail: publicText(e.detail) } : e,
+);
+const toFile = (await groupFindings(blocking)).map(publicFinding);
+/** How many drawn states there are, and how many of them were compared. */
+const drawn = results.find((r) => r && r.drawn)?.drawn;
+/** How many controls worked, and which weren't tried or were dropped. */
+const tried = results.find((r) => r && r.tried)?.tried;
 const missing = checks.filter((c) => !c.ran).map((c) => c.check);
 const base = {
   repo,
@@ -453,6 +886,8 @@ const base = {
   migrations,
   loop: input.loop ?? 0,
   ciUrl: input.ciUrl ?? '',
+  ...(drawn && { drawn }),
+  ...(tried && { controls: tried }),
 };
 log(
   `${checks.length - missing.length} of ${checks.length} checks ran; ${blocking.length} blocking finding(s)`,

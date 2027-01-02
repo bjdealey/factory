@@ -2,11 +2,12 @@
   {
     "id": "operate-files",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["web", "mobile"],
     "who": "you",
     "do": "{{repo}} has Operate's files on main: .factory/operate/TRIAGE.md, the triager and hotfixer agents, and the Sentry poller. Products made with factory 0.9.0 or later have them from the start. For an older product, run the command in its folder, commit what it adds on a branch and open a PR into develop: the files reach main, where the cloud tasks read them, with the next release. After a plugin update changes them, /factory:doctor says so, and the same command with --update replaces them.",
-    "command": "node {{pluginRoot}}/scripts/add-operate.mjs",
+    "command": "node \"{{pluginRoot}}/scripts/add-operate.mjs\"",
     "browser": "Look for .factory/operate/TRIAGE.md on https://github.com/{{repo}}. If it's on neither main nor develop, ask Claude, in a session on this repo, to add Operate's files in a PR into develop, and merge that.",
     "verify": {
       "run": [
@@ -33,11 +34,12 @@
   {
     "id": "operate-extension-files",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["extension"],
     "who": "you",
     "do": "{{repo}} has Operate's files on main: .factory/operate/TRIAGE.md and the triager and hotfixer agents. A product has them from the start. If one is gone, run the command in its folder, commit what it adds on a branch and open a PR into develop: the files reach main, where the cloud tasks read them, with the next release. After a plugin update changes them, /factory:doctor says so, and the same command with --update replaces them.",
-    "command": "node {{pluginRoot}}/scripts/add-operate.mjs",
+    "command": "node \"{{pluginRoot}}/scripts/add-operate.mjs\"",
     "browser": "Look for .factory/operate/TRIAGE.md on https://github.com/{{repo}}. If it's on neither main nor develop, ask Claude, in a session on this repo, to add Operate's files in a PR into develop, and merge that.",
     "verify": {
       "run": [
@@ -64,6 +66,7 @@
   {
     "id": "operate-log-issue",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["web", "mobile", "extension"],
     "who": "claude",
@@ -90,6 +93,7 @@
   {
     "id": "operate-cloud-environment",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["web", "mobile"],
     "who": "you",
@@ -100,6 +104,7 @@
   {
     "id": "operate-extension-cloud-environment",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["extension"],
     "who": "you",
@@ -110,6 +115,7 @@
   {
     "id": "operate-daily-task",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["web", "mobile", "extension"],
     "who": "you",
@@ -120,6 +126,7 @@
   {
     "id": "operate-issue-task",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["web", "mobile"],
     "who": "you",
@@ -130,6 +137,7 @@
   {
     "id": "operate-extension-issue-task",
     "module": "operate",
+    "for": "operate",
     "scope": "product",
     "platforms": ["extension"],
     "who": "you",

@@ -46,26 +46,32 @@ export function refusal(pull) {
   return '';
 }
 
+/** @typedef {{ name: string, state: string, link: string }} Check */
+
 /**
- * Why a commit's checks don't allow a merge; '' if they do. `ci` must have passed, and nothing
- * may have failed or still be running. Skipped and neutral checks pass. Pure.
- * @param {{ name: string, state: string, link: string }[]} checks
- * @returns {string}
+ * Where a commit's checks stand. `ci` must have passed, and nothing may have failed or still be
+ * running. Skipped and neutral checks pass, and a state that nobody knows is a failure. Pure.
+ * @param {Check[]} checks
+ * @returns {{ state: 'passed' | 'failed' | 'running' | 'missing', reason: string }} missing: `ci` hasn't passed
  */
-export function checksRefusal(checks) {
+export function judgeChecks(checks) {
   const pass = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
   const running = new Set(['QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'PENDING']);
   const name = (/** @type {typeof checks} */ list) =>
     list.map((c) => (c.link ? `${c.name} (${c.link})` : c.name)).join(', ');
   const failed = checks.filter((c) => !pass.has(c.state) && !running.has(c.state));
-  if (failed.length) return `its checks failed: ${name(failed)}`;
+  if (failed.length) return { state: 'failed', reason: `its checks failed: ${name(failed)}` };
   const unfinished = checks.filter((c) => running.has(c.state));
-  if (unfinished.length) return `its checks haven't finished: ${name(unfinished)}`;
+  if (unfinished.length)
+    return { state: 'running', reason: `its checks haven't finished: ${name(unfinished)}` };
   if (!checks.some((c) => c.name === 'ci' && c.state === 'SUCCESS')) {
-    return "the check `ci` hasn't passed on it";
+    return { state: 'missing', reason: "the check `ci` hasn't passed on it" };
   }
-  return '';
+  return { state: 'passed', reason: '' };
 }
+
+/** Why a commit's checks don't allow a merge; '' if they do. @param {Check[]} checks */
+export const checksRefusal = (checks) => judgeChecks(checks).reason;
 
 /**
  * Squash-merges a PR into develop if nothing speaks against it, and deletes its branch.

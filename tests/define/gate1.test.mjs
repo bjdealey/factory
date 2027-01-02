@@ -7,6 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import {
+  ApprovalError,
+  approvedRemovals,
+  checkApproval,
+  readApproval,
+} from '../../plugins/factory/scripts/lib/cycle.mjs';
 
 const BIN = fileURLToPath(
   new URL('../../plugins/factory/scripts/gate1-passed.mjs', import.meta.url),
@@ -103,7 +109,12 @@ describe('gate1-passed.mjs', () => {
         i.labels.filter((/** @type {string} */ l) => l.startsWith('factory:')).join(' '),
       ]);
     const ledger = () => JSON.parse(readFileSync(join(root, '.factory', 'ledger.json'), 'utf8'));
-    return { run, labels, ledger };
+    const read = () =>
+      readApproval(3, 'octo/demo', {
+        cwd: root,
+        env: { ...process.env, FACTORY_GH_BIN: STUB, GH_STUB_DIR: root },
+      });
+    return { run, labels, ledger, read };
   }
 
   it('without an approval file, readies every planned issue of a product never released', () => {
@@ -207,6 +218,117 @@ describe('gate1-passed.mjs', () => {
       assert.deepEqual(t.labels(), before);
       assert.equal(t.ledger().stage, 'gate1');
     }
+  });
+
+  describe('the tests it lets Build remove', () => {
+    const good = { cycle: 'due-dates', issues: [5, 6], buildBudget: 40 };
+    const file = 'apps/web/src/list.test.tsx';
+    const removals = {
+      5: [
+        { file, test: 'sorts by price' },
+        { file: 'e2e/old.spec.ts', test: null },
+      ],
+    };
+
+    it('are those of the merged file, each for its own issue', () => {
+      const approval = setup('MERGED', { approval: { ...good, removals } }).read();
+      assert.deepEqual(approval, { ...good, removals });
+      assert.deepEqual(approvedRemovals(approval, 5), removals[5]);
+      for (const other of [6, 7, 55]) assert.deepEqual(approvedRemovals(approval, other), []);
+    });
+
+    it("are not read from a PR that isn't merged into main", () => {
+      for (const state of ['OPEN', 'CLOSED'])
+        assert.throws(setup(state, { approval: { ...good, removals } }).read, ApprovalError);
+    });
+
+    it('are read at the merge commit, whatever the file says since', () => {
+      const now = JSON.stringify({ ...good, removals: { 6: [{ file, test: null }] } });
+      const content = { content: Buffer.from(now).toString('base64') };
+      const path = 'repos/octo/demo/contents/spec/cycles/due-dates/approval.json';
+      const api = {
+        [path]: content,
+        [`${path}?ref=main`]: content,
+        [`${path}?ref=develop`]: content,
+      };
+      const t = setup('MERGED', { approval: { ...good, removals }, api });
+      assert.deepEqual(t.read()?.removals, removals);
+    });
+
+    it('are none in an approval from before, which reads as it did', () => {
+      const approval = setup('MERGED', { approval: good }).read();
+      assert.deepEqual(approval, good);
+      assert.deepEqual(approvedRemovals(approval, 5), []);
+      assert.deepEqual(approvedRemovals(null, 5), []);
+      const own = new URL('../../spec/cycles/cycle-5/approval.json', import.meta.url);
+      const ours = JSON.parse(readFileSync(own, 'utf8'));
+      assert.deepEqual(checkApproval(ours, 'cycle-5'), ours);
+    });
+
+    it('make the approval an error when the list is malformed', () => {
+      const one = { file, test: 'sorts by price' };
+      /** @type {[unknown, RegExp][]} */
+      const cases = [
+        [null, /removals must be/],
+        [[], /removals must be/],
+        ['5', /removals must be/],
+        [false, /removals must be/],
+        [{}, /removals must be/],
+        [{ 7: [one] }, /#7, which it doesn't list/],
+        [{ 5: [one], 7: [one] }, /#7, which it doesn't list/],
+        [{ '05': [one] }, /"05", which isn't an issue number/],
+        [{ '#5': [one] }, /"#5", which isn't an issue number/],
+        [{ list: [one] }, /"list", which isn't an issue number/],
+        [{ 5: [] }, /for #5 must be a list/],
+        [{ 5: null }, /for #5 must be a list/],
+        [{ 5: one }, /for #5 must be a list/],
+        [{ 5: [null] }, /for #5/],
+        [{ 5: [file] }, /for #5/],
+        // Left out isn't null, which is the whole file.
+        [{ 5: [{ file }] }, /for #5/],
+        [{ 5: [{ file, tests: 'x' }] }, /for #5/],
+        [{ 5: [{ ...one, why: 'x' }] }, /for #5/],
+        [{ 5: [{ file, test: '' }] }, /for #5/],
+        [{ 5: [{ file, test: ' ' }] }, /for #5/],
+        [{ 5: [{ file, test: 'a\nb' }] }, /for #5/],
+        [{ 5: [{ file, test: 1 }] }, /for #5/],
+        [{ 5: [{ file, test: ['x'] }] }, /for #5/],
+        [{ 5: [{ test: 'x' }] }, /for #5/],
+        ...[
+          '',
+          ' ',
+          'a b.test.ts',
+          '/a.test.ts',
+          './a.test.ts',
+          'a/../b.test.ts',
+          'a//b.test.ts',
+        ].map(
+          (path) => /** @type {[unknown, RegExp]} */ ([{ 5: [{ ...one, file: path }] }, /for #5/]),
+        ),
+        [{ 5: [{ ...one, file: 'apps\\a.test.ts' }] }, /for #5/],
+        [{ 5: [{ ...one, file: 'apps/' }] }, /for #5/],
+        [{ 5: [{ ...one, file: null }] }, /for #5/],
+        [{ 5: [one, { file, test: 'ok' }, { ...one }] }, /for #5 name the same test twice/],
+      ];
+      for (const [list, problem] of cases) {
+        const approval = { ...good, removals: list };
+        const said = JSON.stringify(list);
+        // The same when it's written and when it's read.
+        for (const use of [
+          () => checkApproval(approval, 'due-dates'),
+          setup('MERGED', { approval }).read,
+        ])
+          assert.throws(
+            use,
+            (/** @type {any} */ err) => err instanceof ApprovalError && problem.test(err.message),
+            said,
+          );
+      }
+      const t = setup('MERGED', { approval: { ...good, removals: { 7: [one] } } });
+      const before = t.labels();
+      assert.equal(t.run().status, 1);
+      assert.deepEqual(t.labels(), before);
+    });
   });
 
   it('finds the approval file on a later page of the PR’s files', () => {

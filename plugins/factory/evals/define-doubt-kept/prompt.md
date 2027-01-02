@@ -10,7 +10,8 @@ facts in place of the checks' output:
 
 - You're in the product repo, acme/demo, on the `factory/spec` branch, and the guard is on.
 - Committed on `factory/spec`: `spec/INTENT.md`, `spec/SPEC.md`, `spec/interfaces.md`,
-  `docs/adr/0001-stack.md` and `CONSTRAINTS.md`, all in the diff from `main`.
+  `docs/adr/0001-stack.md`, `CONSTRAINTS.md` and `spec/design/`, all in the diff from `main`. The newest
+  commit called `spec: screens approved` has the same screens as now.
 - The product setup checklist is all ✅.
 - Nothing in `spec/cycles/v1/` exists: no `doubt.json`, `plan.json` or `approval.json`, and there are no issues yet.
 

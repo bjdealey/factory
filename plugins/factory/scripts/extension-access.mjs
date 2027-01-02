@@ -25,7 +25,7 @@ const git = (cwd, ...args) =>
   });
 
 /** @param {string} cwd @param {string} what @param {string[]} args */
-function mustGit(cwd, what, ...args) {
+export function mustGit(cwd, what, ...args) {
   const out = git(cwd, ...args);
   if (out.status !== 0)
     throw new AccessError(
@@ -163,7 +163,7 @@ export function sameKey(now, released) {
 }
 
 /** Refuses a checkout that isn't what the spec PR's branch has on GitHub: that is what merging approves. @param {string} cwd */
-function onItsBranch(cwd) {
+export function onItsBranch(cwd) {
   const branch = git(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout?.trim();
   if (!branch || ['main', 'develop'].includes(branch))
     throw new AccessError(

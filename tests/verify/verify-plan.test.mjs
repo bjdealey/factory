@@ -9,9 +9,11 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parsePipelineSkills } from '../../plugins/factory/scripts/lib/doctor-core.mjs';
+import { readDropped } from '../../plugins/factory/scripts/lib/dropped.mjs';
 import { ghRun } from '../../plugins/factory/scripts/lib/gh.mjs';
 import { decide, findingIssue } from '../../plugins/factory/scripts/lib/fix-loop.mjs';
 import { PLUGIN_ROOT } from '../../plugins/factory/scripts/lib/plugin.mjs';
+import { verifiedMarker } from '../../plugins/factory/scripts/lib/release-pr.mjs';
 import {
   assess,
   deployBlockers,
@@ -397,6 +399,33 @@ describe('verify-plan assess', () => {
     assert.equal(plan({ releasePr, onlyBumped: false }).next, 'verify');
   });
 
+  it('a draft that describes develop is to be marked ready, once nothing is left to build', () => {
+    const developSha = 'd'.repeat(40);
+    const next = (/** @type {Record<string, any>} */ extra) => plan({ developSha, ...extra }).next;
+    const old = `## Evidence\n- Staging: ${STAGING} (sha ${developSha.slice(0, 7)})\n`;
+    const draft = (/** @type {string} */ body) => ({
+      ...{ number: 41, url: '', body, isDraft: true },
+    });
+    const releasePr = draft(`${old}${verifiedMarker(developSha)}\n`);
+    const result = plan({ developSha, releasePr });
+    assert.deepEqual([result.next, result.ok, result.releasePr], ['ready', true, 41]);
+    assert.equal(next({ releasePr, ahead: 0 }), 'ready');
+    const before = draft(verifiedMarker('9'.repeat(40)));
+    assert.equal(next({ releasePr: before, onlyBumped: true }), 'ready');
+    assert.equal(next({ releasePr: before, onlyBumped: false }), 'verify');
+    // release-ready.mjs goes by the marker alone, so a draft without one is verified again.
+    assert.equal(next({ releasePr: draft(old) }), 'verify');
+    // A fix that was filed made it a draft, and is built first.
+    assert.equal(next({ releasePr, openTasks: [task(5, 'factory:ready')] }), 'build');
+    assert.equal(next({ releasePr, openTasks: [task(5, 'factory:blocked')] }), 'blocked');
+    // main has commits that develop lacks: those come into develop first, or the PR could conflict for ever.
+    const behind = plan({ developSha, releasePr, mainAhead: 1 });
+    assert.equal(behind.next, 'blocked');
+    assert.equal(behind.checks.find((c) => !c.ok)?.id, 'develop-has-main');
+    // Ready for review, it's at Gate 2, whoever pressed the button.
+    assert.equal(next({ releasePr: { ...releasePr, isDraft: false } }), 'gate2');
+  });
+
   it('checks the guard before anything else, even a merged release PR', () => {
     const unguarded = plan({
       guard: { ok: false, detail: "this folder isn't a git checkout" },
@@ -428,6 +457,168 @@ describe('verify-plan assess', () => {
 
   it('uses the devtools sweep only when the repo configures it', () => {
     assert.equal(plan({ devtools: true }).args?.devtools, true);
+  });
+});
+
+describe('verify-plan assess, for a product with drawn screens', () => {
+  const files = ['spec/design/list.html', 'spec/design/list.png'];
+  const design = { folder: '/d', screens: [{ id: 'list', states: [{ state: 'in-use', files }] }] };
+
+  it('gives the workflow the design, and changes nothing for a product without one', () => {
+    assert.deepEqual(plan({ design }).args?.design, design);
+    const before = plan();
+    assert.deepEqual(plan({ design: null }), before);
+    assert.ok(!('design' in (before.args ?? {})));
+    assert.ok(!before.checks.some((c) => c.id === 'design'));
+  });
+
+  it('gives it the controls, and leaves out and names those that the owner dropped', () => {
+    const controls = ['open', 'sold'].map((id) => ({
+      ...{ control: `list.${id}`, screen: 'list', does: id },
+    }));
+    const { args } = plan({ design, controls });
+    assert.deepEqual(args?.controls, controls);
+    assert.ok(!('dropped' in (args ?? {})));
+    const comment = 'https://github.com/o/r/pull/41#issuecomment-9';
+    const dropped = [{ control: 'list.sold', does: 'sold', issue: 12, comment }];
+    const less = plan({ design, controls, drops: { dropped, warnings: ['#13 says'] } }).args;
+    assert.deepEqual(less?.controls, controls.slice(0, 1));
+    assert.deepEqual(less?.dropped, dropped);
+    assert.deepEqual(less?.warnings, ['#13 says']);
+    for (const key of ['controls', 'dropped']) assert.ok(!(key in (plan().args ?? {})));
+  });
+
+  it('blocks on a design that cannot be read, before it waits for anything', () => {
+    const problem = 'spec/design/list.png is missing';
+    for (const more of [{}, { ci: undefined, preview: undefined }]) {
+      const { ok, next, args, checks } = plan({ design: { problem }, ...more });
+      assert.deepEqual([ok, next, args], [false, 'blocked', null]);
+      const check = checks.at(-1);
+      assert.equal(check?.id, 'design');
+      assert.match(check?.detail ?? '', /can't be read: spec\/design\/list\.png is missing/);
+      assert.match(check?.fix ?? '', /in a PR into develop that you merge yourself/);
+    }
+  });
+});
+
+describe('readDropped', () => {
+  const at = (/** @type {number} */ pr, id = 1) =>
+    `https://github.com/o/r/pull/${pr}#issuecomment-${id}`;
+  const controls = ['list.sold', 'list.open', 'panel.save'].map((control) => ({
+    ...{ control, screen: control.split('.')[0], does: control },
+  }));
+  const screens = ['list', 'panel'].map((id) => ({
+    id,
+    states: [
+      { state: 'in-use', files: [`spec/design/${id}.html`, `spec/design/${id}.png`] },
+      { state: 'failed', files: [`spec/design/${id}.failed.html`] },
+    ],
+  }));
+  const release = { base: { ref: 'main' }, labels: [{ name: 'factory:release' }] };
+  const changed = (/** @type {string} */ date) => [{ commit: { committer: { date } } }];
+  const [BEFORE, MADE, ISSUE, AFTER] = ['15T10', '16T09', '16T10', '18T10'].map(
+    (when) => `2026-12-${when}:00:00Z`,
+  );
+  /** What is read of one issue for each marker, all built. @param {string[]} markers @param {Record<string, any>} [more] */
+  const read = (markers, more = {}) => {
+    const numbers = markers.map((_, i) => 12 + i);
+    const gh = cloud({
+      '/issues': numbers.map((number, i) => ({
+        ...{ id: number, number, title: 'x', state: 'closed', state_reason: 'completed' },
+        ...{ labels: [{ name: 'factory:task' }], created_at: ISSUE },
+        body: `<!-- factory:task v1 key=x ${markers[i]} -->\n`,
+      })),
+      '/pulls': numbers.map((number) => ({
+        ...{ id: number, number: number + 100, state: 'closed', labels: [] },
+        ...{
+          body: `Closes #${number}`,
+          merged_at: ISSUE,
+          html_url: 'https://github.com/o/r/pull/9',
+        },
+        head: { ref: `feat/${number}-x`, repo: { full_name: 'o/r' } },
+        base: { ref: 'develop', repo: { full_name: 'o/r' } },
+      })),
+      '/pulls/41': release,
+      '/issues/comments/1': {
+        ...{ html_url: at(41), author_association: 'OWNER', body: 'Leave it out' },
+        ...{ created_at: MADE, updated_at: MADE },
+      },
+      '/commits': changed(BEFORE),
+      ...more,
+    });
+    const names = ['FACTORY_GH_BIN', 'FACTORY_GH_REST', 'FACTORY_GH_ANSWERS', 'FACTORY_GH_LOG'];
+    const old = names.map((name) => /** @type {const} */ ([name, process.env[name]]));
+    for (const name of names) process.env[name] = gh.env[name];
+    try {
+      const { dropped, warnings } = readDropped('o/r', SHA, controls, screens);
+      return { names: dropped.map((d) => d.control), said: warnings.join('\n') };
+    } finally {
+      for (const [name, value] of old)
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    }
+  };
+  const SOLD = `drops=list.sold comment=${at(41)}`;
+
+  it('takes only a comment on a release PR', () => {
+    assert.deepEqual(read([SOLD]), { names: ['list.sold'], said: '' });
+    for (const pull of [
+      { ...release, base: { ref: 'develop' } },
+      { ...release, labels: [{ name: 'factory:spec' }] },
+      { status: 404, body: { message: 'Not Found' } },
+    ]) {
+      const { names, said } = read([SOLD], { '/pulls/41': pull });
+      assert.deepEqual(names, []);
+      assert.match(said, /#12 .*list\.sold, .*still expected: .*on #41, which isn't a release PR/);
+    }
+  });
+
+  it("ends a drop when a page of that control's screen changed after the comment", () => {
+    const both = `drops=list.sold,panel.save comment=${at(41)}`;
+    assert.deepEqual(read([both]).names, ['list.sold', 'panel.save']);
+    for (const page of ['list', 'list.failed']) {
+      const more = { [`/commits?path=spec/design/${page}.html`]: changed(AFTER) };
+      const { names, said } = read([both], more);
+      assert.deepEqual(names, ['panel.save'], "the other screen's page is as it was");
+      assert.match(
+        said,
+        /^#12 .*list\.sold, .*still expected: its screen's page was changed after/,
+      );
+    }
+    // Dropped once more since.
+    const again = at(41, 2);
+    const { names, said } = read([both, `drops=list.sold comment=${again}`], {
+      '/commits?path=spec/design/list.html': changed('2026-12-16T09:30:00Z'),
+      '/issues/comments/2': {
+        ...{ html_url: again, author_association: 'OWNER', body: 'Again' },
+        ...{ created_at: '2026-12-16T09:45:00Z', updated_at: '2026-12-16T09:45:00Z' },
+      },
+    });
+    assert.deepEqual([names.sort(), said], [['list.sold', 'panel.save'], '']);
+  });
+
+  it('does not count a comment that was edited after the issue was made', () => {
+    const comment = { html_url: at(41), author_association: 'OWNER', body: 'Keep it' };
+    const edited = { '/issues/comments/1': { ...comment, created_at: MADE, updated_at: AFTER } };
+    const { names, said } = read([SOLD], edited);
+    assert.deepEqual(names, []);
+    assert.match(said, /list\.sold, .*changed after the issue was made/);
+  });
+
+  it('reads a list with spaces, and warns for a name that the design does not have', () => {
+    const spaced = read([`drops=list.sold, list.open comment=${at(41)}`]);
+    assert.deepEqual(spaced, { names: ['list.sold', 'list.open'], said: '' });
+    for (const name of ['sold', 'list.Sold']) {
+      const { names, said } = read([`drops=${name} comment=${at(41)}`]);
+      assert.deepEqual(names, []);
+      assert.match(
+        said,
+        new RegExp(`#12 drops ${name}, and the design has no control of that name`),
+      );
+    }
+    // Gone because the screen was drawn again.
+    const redrawn = { '/commits?path=spec/design/list.html': changed(AFTER) };
+    assert.equal(read([`drops=list.old comment=${at(41)}`], redrawn).said, '');
   });
 });
 
@@ -756,14 +947,16 @@ describe('verify-plan.mjs', () => {
       assert.ok(start);
       const verified = commit({ version: '0.1.0', dependencies: { a: '1' } });
       const body = `## Evidence\n- Staging: https://x.example (sha ${verified.slice(0, 7)})\n`;
-      const next = async () => {
-        const prs = [{ number: 41, url: 'u', body, base: 'main', head: 'develop', state: 'OPEN' }];
+      const next = async (/** @type {Record<string, unknown>} */ more = {}) => {
+        const pr = { number: 41, url: 'u', body, base: 'main', head: 'develop', state: 'OPEN' };
+        const prs = [{ ...pr, ...more }];
         const state = { variables: [], secrets: [], releases: [], issues: [], runs: [], prs };
         writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
         return (await plan({ STAGING_URL: '' }, '', ['--ci-timeout', '0'])).json.next;
       };
       commit({ version: '0.2.0', dependencies: { a: '1' } }, 'CHANGELOG.md');
       assert.equal(await next(), 'gate2');
+      assert.equal(await next({ isDraft: true, body: verifiedMarker(verified) }), 'ready');
       commit({ version: '0.2.0', dependencies: { a: '2' } });
       assert.equal(await next(), 'blocked', 'no ci: it went on to verify again');
       commit({ version: '0.2.0', dependencies: { a: '1' } }, 'app.js');
@@ -968,6 +1161,172 @@ process.exitCode = out.status ?? 1;
       assert.match(settled.json.detail, /Correct \.factory\/product\.json/);
     };
     await withProduct('./gh-sentry-stub.mjs', use, 'mobile');
+  });
+
+  it("reads the drawn screens of develop, not the checkout's, and stops when it can't", async () => {
+    await withProduct('./gh-sentry-stub.mjs', async ({ dir, git, plan }) => {
+      const state = { variables: [], secrets: [], releases: [], issues: [], runs: [] };
+      writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
+      const product = join(dir, 'product');
+      const at = async () => {
+        const { json } = await plan({ STAGING_URL: '' }, '', ['--ci-timeout', '0']);
+        return [json.next, json.checks.at(-1).id, json.detail];
+      };
+      const [, without] = await at();
+      assert.equal(without, 'develop-ci', 'without a design it goes on');
+
+      git('switch', '-q', '-c', 'design');
+      const folder = join(product, 'spec', 'design');
+      mkdirSync(folder, { recursive: true });
+      const states = {
+        'first-use': null,
+        'in-use': 'list.html',
+        'nothing-found': null,
+        failed: null,
+      };
+      const why = { 'first-use': 'same', 'nothing-found': 'no search', failed: 'it loads nothing' };
+      const screens = { screens: [{ id: 'list', title: 'List', states, why }] };
+      writeFileSync(join(folder, 'screens.json'), JSON.stringify(screens));
+      writeFileSync(join(folder, 'list.html'), '<h1>List</h1>');
+      const push = () => {
+        git('add', 'spec');
+        git('commit', '-q', '-m', 'design');
+        git('push', '-q', 'origin', 'HEAD:develop');
+        git('switch', '-q', 'main');
+        assert.ok(!existsSync(folder), 'the checkout has no design');
+      };
+      push();
+      const [next, check, detail] = await at();
+      assert.deepEqual([next, check], ['blocked', 'design']);
+      assert.match(detail, /spec\/design\/list\.png is missing/);
+
+      git('switch', '-q', 'design');
+      writeFileSync(join(folder, 'list.png'), 'a picture');
+      push();
+      assert.equal((await at())[1], 'develop-ci', 'it went on to wait for ci');
+
+      git('switch', '-q', 'design');
+      writeFileSync(join(folder, 'list.html'), '<button>Sort</button>');
+      push();
+      const [still, which, why2] = await at();
+      assert.deepEqual([still, which], ['blocked', 'design']);
+      assert.match(why2, /list\.html: its <button> has no data-control/);
+    });
+  });
+
+  it("gives the workflow develop's controls, without those that the owner dropped", async () => {
+    const staging = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ status: 'ok', sha }));
+    });
+    let sha = '';
+    await new Promise((resolve) => staging.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (staging.address());
+    const at = (/** @type {number} */ id) => `https://github.com/o/r/pull/41#issuecomment-${id}`;
+    const IDS = ['open', 'sold', 'stranger', 'missing', 'ongoing', 'unmerged', 'reply', 'planned'];
+    try {
+      await withProduct('./gh-sentry-stub.mjs', async ({ dir, git, plan }) => {
+        const folder = join(dir, 'product', 'spec', 'design');
+        mkdirSync(folder, { recursive: true });
+        // Broken only where a copy breaks a long line, so these must come from the page itself.
+        const does = (/** @type {string} */ id) => `${id} ${'}x'.repeat(300)}`;
+        const buttons = IDS.map((id) => `<button data-control="${id}" data-does="${does(id)}">`);
+        writeFileSync(join(folder, 'list.html'), buttons.join(''));
+        writeFileSync(join(folder, 'list.png'), 'a picture');
+        const states = {
+          'first-use': null,
+          'in-use': 'list.html',
+          'nothing-found': null,
+          failed: null,
+        };
+        const why = { 'first-use': 'a', 'nothing-found': 'b', failed: 'c' };
+        const screens = [{ id: 'list', title: 'List', states, why }];
+        writeFileSync(join(folder, 'screens.json'), JSON.stringify({ screens }));
+        git('add', 'spec');
+        git('commit', '-q', '-m', 'design');
+        git('push', '-q', 'origin', 'HEAD:develop');
+        sha = git('rev-parse', 'HEAD');
+
+        const issue = (
+          /** @type {number} */ number,
+          /** @type {string} */ id,
+          /** @type {number} */ comment,
+          more = {},
+        ) => ({
+          ...{ id: number, number, title: id, state: 'closed', state_reason: 'completed' },
+          ...{ labels: [{ name: 'factory:task' }], created_at: '2026-12-16T10:00:00Z' },
+          body: `<!-- factory:task v1 key=x drops=list.${id} comment=${at(comment)} -->\n## Goal\n`,
+          ...more,
+        });
+        const pull = (/** @type {number} */ number, merged = true) => ({
+          ...{
+            id: number,
+            number: number + 100,
+            state: 'closed',
+            labels: [],
+            body: `Closes #${number}`,
+          },
+          merged_at: merged ? '2026-12-17T10:00:00Z' : null,
+          html_url: `https://github.com/o/r/pull/${number + 100}`,
+          head: { ref: `feat/${number}-x`, repo: { full_name: 'o/r' } },
+          base: { ref: 'develop', repo: { full_name: 'o/r' } },
+        });
+        const comment = (/** @type {number} */ id, by = 'OWNER', body = 'Leave it out') => ({
+          [`/issues/comments/${id}`]: {
+            ...{ html_url: at(id), author_association: by, body },
+            ...{ created_at: '2026-12-16T09:00:00Z', updated_at: '2026-12-16T09:00:00Z' },
+          },
+        });
+        const PROXY = 'Access to this GitHub Actions path is not permitted through this proxy.';
+        const refused = { status: 403, body: { message: PROXY } };
+        const run = { databaseId: 1, headSha: sha, status: 'completed', conclusion: 'success' };
+        const gh = cloud({
+          ...{ '/releases': [], '/user': { login: 'octo' } },
+          ...{ '/actions/variables': refused, '/actions/secrets': refused },
+          '/issues': [
+            issue(12, 'sold', 1),
+            issue(13, 'stranger', 2),
+            issue(14, 'missing', 3),
+            // Still planned, so that Verify goes ahead.
+            issue(15, 'ongoing', 1, { state: 'open', state_reason: null }),
+            issue(16, 'unmerged', 1),
+            issue(17, 'reply', 4),
+            issue(18, 'planned', 1, { state_reason: 'not_planned' }),
+          ],
+          '/pulls': [12, 13, 14, 15, 17, 18].map((n) => pull(n)).concat(pull(16, false)),
+          '/pulls/41': { base: { ref: 'main' }, labels: [{ name: 'factory:release' }] },
+          '/commits': [{ commit: { committer: { date: '2026-12-15T10:00:00Z' } } }],
+          ...comment(1),
+          ...comment(2, 'CONTRIBUTOR'),
+          ...comment(4, 'OWNER', 'Noted. <!-- factory:reply -->'),
+          runs: [
+            { has: 'ci.yml', stdout: [{ ...run, url: 'https://github.com/o/r/actions/runs/1' }] },
+            { has: '--commit', stdout: [] },
+          ],
+        });
+        const session = Object.entries(gh.env).filter(([name]) => name.startsWith('FACTORY_GH_'));
+        const env = { ...Object.fromEntries(session), STAGING_URL: `http://127.0.0.1:${port}` };
+        const { json, text } = await plan(env);
+        assert.equal(json.next, 'verify', text);
+        const expected = IDS.filter((id) => id !== 'sold');
+        assert.deepEqual(
+          json.args.controls,
+          expected.map((id) => ({ control: `list.${id}`, screen: 'list', does: does(id) })),
+        );
+        assert.deepEqual(json.args.dropped, [
+          { control: 'list.sold', does: does('sold'), issue: 12, comment: at(1) },
+        ]);
+        const said = json.args.warnings.join('\n');
+        assert.match(said, /#13 .*list\.stranger, .*still expected: .*can't write to this repo/);
+        assert.match(said, /#14 .*list\.missing, .*isn't there/);
+        assert.match(said, /#16 .*list\.unmerged, .*no merged PR closed it/);
+        assert.match(said, /#17 .*list\.reply, .*Claude's own/);
+        assert.match(said, /#18 .*list\.planned, .*no merged PR closed it/);
+        assert.doesNotMatch(said, /#1[25] /);
+      });
+    } finally {
+      staging.close();
+    }
   });
 
   it("builds an extension's commit once ci has passed, and says why it isn't ready", async () => {

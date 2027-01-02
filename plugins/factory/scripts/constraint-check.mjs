@@ -6,13 +6,16 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GitHubUnavailableError, ghRun } from './lib/gh.mjs';
 import { checkDiff } from './lib/constraint-check.mjs';
+import { GitHubUnavailableError } from './lib/gh.mjs';
+import { checkPull } from './lib/removals.mjs';
 
 const USAGE = `usage: node constraint-check.mjs --pr <n> [--repo <owner/name>]
        node constraint-check.mjs --base <ref> [--head <ref>]
        node constraint-check.mjs --diff <file>
   Prints JSON: {ok, findings: [{rule, file, line, problem, fix}]}. Every finding is blocking.
+  With --pr, the tests that the merged approval lists for the PR's issue may go. When none may, and
+  the PR removes some, \`note\` says why.
 exit codes: 0 clean, 1 findings, 2 bad usage, 4 GitHub unreachable`;
 
 /** @param {string[]} argv */
@@ -45,17 +48,19 @@ function main(argv) {
     return values.help ? 0 : 2;
   }
 
-  let diff;
+  let findings;
+  let note = '';
   try {
     if (values.pr) {
-      diff = ghRun(['pr', 'diff', values.pr, ...(values.repo ? ['--repo', values.repo] : [])]);
+      ({ findings, note } = checkPull(Number(values.pr), values.repo));
     } else if (values.base) {
-      diff = execFileSync('git', ['diff', '--no-color', `${values.base}...${values.head}`], {
+      const diff = execFileSync('git', ['diff', '--no-color', `${values.base}...${values.head}`], {
         encoding: 'utf8',
         maxBuffer: 64 * 1024 * 1024,
       });
+      findings = checkDiff(diff);
     } else {
-      diff = readFileSync(/** @type {string} */ (values.diff), 'utf8');
+      findings = checkDiff(readFileSync(/** @type {string} */ (values.diff), 'utf8'));
     }
   } catch (err) {
     process.stdout.write(
@@ -63,8 +68,8 @@ function main(argv) {
     );
     return err instanceof GitHubUnavailableError ? 4 : 2;
   }
-  const findings = checkDiff(diff);
-  process.stdout.write(`${JSON.stringify({ ok: findings.length === 0, findings }, null, 2)}\n`);
+  const result = { ok: findings.length === 0, findings, ...(note ? { note } : {}) };
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return findings.length === 0 ? 0 : 1;
 }
 

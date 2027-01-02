@@ -164,6 +164,8 @@ export async function runVerify(args = {}, respond = () => undefined) {
       stagingUrl: STAGING,
       sha: 'abc1234def',
       previousTag: '',
+      // verify-plan.mjs gives the two together. A test of what is missing says `controls: undefined`.
+      ...('design' in args ? { controls: [] } : {}),
       ...args,
     },
     { total: null },

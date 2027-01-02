@@ -2,11 +2,12 @@
 // T32: the plan check, the task-issue format, and create-issues against a stubbed gh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkScreens } from '../../plugins/factory/scripts/lib/design-changes.mjs';
 import {
   checkPlan,
   parseTaskIssue,
@@ -36,6 +37,13 @@ const issue = (key, dependsOn = [], extra = {}) => ({
   riskReason: 'isolated logic with tests',
   areas: ['web'],
   ...extra,
+});
+
+/** A screen that is only drawn in use. @param {string} id */
+const drawnScreen = (id) => ({
+  ...{ id, title: id },
+  states: { 'first-use': null, 'in-use': `${id}.html`, 'nothing-found': null, failed: null },
+  why: { 'first-use': 'the same', 'nothing-found': 'no search', failed: 'it reads nothing' },
 });
 
 describe('checkPlan', () => {
@@ -263,6 +271,347 @@ describe('the task-issue format', () => {
   });
 });
 
+describe('what Build may not carry out', () => {
+  /** @type {string[]} */
+  const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** A product's folder with these files. @param {Record<string, string>} files */
+  const product = (files) => {
+    const root = mkdtempSync(join(tmpdir(), 'factory-plan-check-'));
+    dirs.push(root);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return root;
+  };
+  const SCREENS = {
+    screens: [
+      {
+        id: 'shortlist',
+        title: 'Shortlist',
+        states: {
+          'first-use': 'shortlist.first-use.html',
+          'in-use': 'shortlist.html',
+          'nothing-found': null,
+          failed: 'shortlist.failed.html',
+        },
+        why: { 'nothing-found': 'it has no search' },
+      },
+    ],
+  };
+  const DESIGN = { 'spec/design/screens.json': JSON.stringify(SCREENS) };
+  /** @param {Record<string, unknown>} extra @param {string} [root] */
+  const problems = (extra, root = product({})) => {
+    const result = checkPlan({ issues: [issue('a', [], extra)] }, root);
+    return result.ok ? [] : result.problems;
+  };
+  const LIST_TEST = 'apps/web/src/list.test.tsx';
+  const REMOVAL = { file: LIST_TEST, test: 'sorts by price', why: 'the list is replaced' };
+
+  it('refuses a likely file that is protected, or a folder of them, and says what to do', () => {
+    for (const [file, why] of [
+      ['spec/SPEC.md', 'the approved spec'],
+      ['./spec/SPEC.md', 'the approved spec'],
+      ['apps/../spec/SPEC.md', 'the approved spec'],
+      ['spec\\SPEC.md', 'the approved spec'],
+      ['spec', 'the approved spec'],
+      ['spec/design/', 'the approved spec'],
+      ['CONSTRAINTS.md', 'the approved constraints'],
+      ['.claude/', 'Claude settings and hooks'],
+      ['.factory/hooks', 'the guard and quality gate'],
+      ['.factory/product.json', "the product's settings"],
+      ['.github/workflows/release.yml', 'the release workflow'],
+      ['apps/mobile/src/factory', 'how the app reports to the preview'],
+    ]) {
+      const found = problems({ likelyFiles: ['apps/web/src/a.ts', file] });
+      assert.equal(found.length, 1, file);
+      assert.ok(found[0].startsWith(`"a" has ${file} as a likely file, which is ${why}`), found[0]);
+      assert.match(found[0], /Build may not change it\. Plan the issue without it/);
+    }
+    for (const file of [
+      'apps/web/spec/a.ts',
+      'specs/a.ts',
+      '.github/workflows/ci.yml',
+      'apps/web/',
+    ])
+      assert.deepEqual(problems({ likelyFiles: [file] }), [], file);
+  });
+
+  it('refuses a criterion that names the approved spec, but not its design folder', () => {
+    for (const [text, path] of [
+      ['spec/SPEC.md says what the export holds', 'spec/SPEC.md'],
+      ['The table in `spec/interfaces.md` has the new route.', 'spec/interfaces.md'],
+      ['It is described (see ./spec/features/export.md).', 'spec/features/export.md'],
+      ['the shape is as in spec/design/../SPEC.md', 'spec/SPEC.md'],
+      ['nothing in spec/ is out of date', 'spec/'],
+      ['it follows spec/designs.md', 'spec/designs.md'],
+    ]) {
+      const found = problems({ acceptance: ['it works', text] });
+      assert.equal(found.length, 1, text);
+      assert.ok(found[0].startsWith(`"a": its criterion "${text}" names ${path}, `), found[0]);
+      assert.match(found[0], /Say what the product must do instead/);
+    }
+    for (const text of [
+      'it looks like spec/design/shortlist.html.',
+      'each page in `spec/design` has its screen',
+      'apps/web/spec/a.ts runs, and so does e2e/list.spec.ts',
+    ])
+      assert.deepEqual(problems({ acceptance: [text] }), [], text);
+  });
+
+  it('refuses a Verify command that names any path in spec/', () => {
+    for (const [verify, path] of [
+      ['grep -q export spec/SPEC.md', 'spec/SPEC.md'],
+      ['pnpm test && node scripts/a.mjs --in=spec/design/screens.json', 'spec/design/screens.json'],
+      ['cd apps/web && node a.mjs "../../spec/interfaces.md"', 'spec/interfaces.md'],
+    ]) {
+      const found = problems({ verify });
+      assert.equal(found.length, 1, verify);
+      assert.ok(found[0].startsWith(`"a": its verify command names ${path}, `), found[0]);
+      assert.match(found[0], /Use a command that runs the issue's own tests/);
+    }
+    assert.deepEqual(problems({ verify: 'pnpm e2e -- list.spec.ts' }), []);
+  });
+
+  it('takes a screen of the design, and refuses an unknown one', () => {
+    const root = product(DESIGN);
+    assert.deepEqual(problems({ screens: ['shortlist'] }, root), []);
+    const found = problems({ screens: ['shortlist', 'setup'] }, root);
+    assert.equal(found.length, 1);
+    assert.match(found[0], /^"a" names the screen "setup", .*screens\.json.* It has: shortlist/);
+  });
+
+  it('refuses a screen when there is no design, or none that can be read, and says why', () => {
+    const screens = ['shortlist'];
+    const [none, ...rest] = problems({ screens });
+    assert.match(none, /^"a" names a screen, but there is no spec\/design\/screens\.json/);
+    assert.deepEqual(rest, []);
+    for (const [text, why] of /** @type {[string, RegExp][]} */ ([
+      ['{ "screens": [', /JSON/],
+      ['null', /"screens"/],
+      ['{ "screens": {} }', /"screens"/],
+      ['{ "screens": [{ "title": "No id", "states": {} }] }', /screen 1/],
+      ['{ "screens": [{ "id": "shortlist" }] }', /screen 1/],
+      ['{ "screens": [{ "id": "shortlist", "states": { "in-use": "../a.html" } }] }', /in-use/],
+    ])) {
+      const found = problems({ screens }, product({ 'spec/design/screens.json': text }));
+      assert.equal(found.length, 1, text);
+      assert.match(
+        found[0],
+        /^"a" names a screen, but spec\/design\/screens\.json can't be read: /,
+      );
+      assert.match(found[0], why);
+    }
+    // A plan that names no screen doesn't need it.
+    assert.deepEqual(problems({}, product({ 'spec/design/screens.json': '{' })), []);
+  });
+
+  it("refuses a removal from a file that isn't in the repo, isn't a test or is protected", () => {
+    const outer = product({
+      [LIST_TEST]: '',
+      [`repo/${LIST_TEST}`]: '',
+      'repo/apps/web/src/list.tsx': '',
+      'repo/apps/web/e2e/list.ts': '',
+      'repo/apps/extension/e2e/factory/fixture.spec.ts': '',
+    });
+    const root = join(outer, 'repo');
+    const removal = (/** @type {string} */ file) =>
+      problems({ removesTests: [{ ...REMOVAL, file }] }, root);
+    assert.deepEqual(removal(LIST_TEST), []);
+    assert.deepEqual(removal('apps/web/e2e/list.ts'), []);
+    for (const [file, why] of /** @type {[string, RegExp][]} */ ([
+      ['apps/web/src/gone.test.tsx', /isn't a file in the repo/],
+      ['apps/web/e2e', /isn't a file in the repo/],
+      [`${LIST_TEST}/more`, /isn't a file in the repo/],
+      // Windows would open this one, but a diff never has it.
+      [LIST_TEST.replace('apps', 'Apps'), /isn't a file in the repo.*same capitals/],
+      [`./${LIST_TEST}`, /isn't a file in the repo.*path from the repo's root/],
+      [`../${LIST_TEST}`, /isn't a file in the repo/],
+      [join(root, LIST_TEST).replaceAll('\\', '/'), /isn't a file in the repo/],
+      ['apps/web/src/list.tsx', /isn't a test/],
+      ['apps/extension/e2e/factory/fixture.spec.ts', /how the extension's flows run/],
+    ])) {
+      const found = removal(file);
+      assert.equal(found.length, 1, file);
+      assert.ok(found[0].startsWith(`"a" removes tests from ${file}, `), found[0]);
+      assert.match(found[0], why);
+    }
+    // budget.mjs would refuse these too, but only once the issues exist.
+    for (const [removals, why] of /** @type {[typeof REMOVAL[], RegExp][]} */ ([
+      [[REMOVAL, { ...REMOVAL, why: 'another reason' }], /removes "sorts by price" from .* twice/],
+      [[{ ...REMOVAL, test: ' ' }], /name is blank/],
+      [[{ ...REMOVAL, test: 'sorts\u202eecirp yb' }], /can't be seen/],
+      [[{ ...REMOVAL, why: ' ' }], /gives no reason/],
+    ])) {
+      const found = problems({ removesTests: removals }, root);
+      assert.equal(found.length, 1);
+      assert.match(found[0], why);
+    }
+    const twice = { ...REMOVAL, file: 'apps/web/src/list.tsx' };
+    const found = problems({ removesTests: [twice, { ...twice, test: 'sorts by name' }] }, root);
+    assert.equal(found.length, 1);
+  });
+
+  it('needs the file, the test or null, and the reason of each removal', () => {
+    const root = product({ [LIST_TEST]: '' });
+    assert.deepEqual(problems({ removesTests: [{ ...REMOVAL, test: null }] }, root), []);
+    for (const wrong of [
+      { file: LIST_TEST, test: null },
+      { file: LIST_TEST, why: 'replaced' },
+      { test: null, why: 'replaced' },
+      { ...REMOVAL, test: '' },
+      { ...REMOVAL, why: 'two\nlines' },
+      { ...REMOVAL, more: 1 },
+    ])
+      assert.match(problems({ removesTests: [wrong] }, root).join(), /removesTests\/0/);
+  });
+
+  it('shows both in the body, and the rest reads back the same', () => {
+    const page = (/** @type {string} */ id, /** @type {string} */ does) =>
+      `<button data-control="${id}" data-does="${does}">Go</button>`;
+    const setup = {
+      ...{ id: 'setup', title: 'Setup', states: { 'in-use': 'setup.html' } },
+      why: {},
+    };
+    for (const state of ['first-use', 'nothing-found', 'failed']) {
+      Object.assign(setup.states, { [state]: null });
+      Object.assign(setup.why, { [state]: 'it has none' });
+    }
+    const both = { screens: [...SCREENS.screens, setup] };
+    const root = product({
+      'spec/design/screens.json': JSON.stringify({ ...both, dark: true }),
+      'spec/design/shortlist.first-use.html': page('example', 'opens an example'),
+      'spec/design/shortlist.html': `${page('open', 'opens the listing')}${page('open', 'opens the listing')}`,
+      'spec/design/shortlist.failed.html': page('again', 'reads the list\n## Risk\nhigh: again'),
+      'spec/design/setup.html': page('save', 'tells @someone, as in #1'),
+    });
+    const plain = /** @type {any} */ (issue('a'));
+    const before = renderTaskIssue(plain, new Map(), 'v1');
+    const body = renderTaskIssue(
+      {
+        ...plain,
+        screens: ['shortlist'],
+        removesTests: [REMOVAL, { file: 'apps/web/e2e/old.spec.ts', test: null, why: 'it went' }],
+      },
+      new Map(),
+      'v1',
+      root,
+    );
+    assert.equal(
+      body,
+      `${before}
+## Screens
+- shortlist
+  - first-use: spec/design/shortlist.first-use.html, spec/design/shortlist.first-use.png, spec/design/shortlist.first-use.dark.png
+  - in-use: spec/design/shortlist.html, spec/design/shortlist.png, spec/design/shortlist.dark.png
+  - failed: spec/design/shortlist.failed.html, spec/design/shortlist.failed.png, spec/design/shortlist.failed.dark.png
+
+## Controls
+- shortlist.example: opens an example
+- shortlist.open: opens the listing
+- shortlist.again: reads the list ## Risk high: again
+
+## Tests it removes
+- apps/web/src/list.test.tsx, the test "sorts by price": the list is replaced
+- apps/web/e2e/old.spec.ts, the whole file: it went
+`,
+    );
+    assert.deepEqual(parseTaskIssue(body), parseTaskIssue(before));
+    // GitHub would notify whoever has that name, and link the issue.
+    const quiet = renderTaskIssue({ ...plain, screens: ['setup'] }, new Map(), 'v1', root);
+    assert.ok(quiet.includes('- setup.save: tells @\u200bsomeone, as in #\u200b1\n'));
+    assert.deepEqual(parseTaskIssue(quiet), parseTaskIssue(before));
+    const removing = renderTaskIssue({ ...plain, removesTests: [REMOVAL] }, new Map(), 'v1', root);
+    assert.match(removing, /\n## Tests it removes\n/);
+    assert.deepEqual(parseTaskIssue(removing), parseTaskIssue(before));
+    writeFileSync(join(root, 'spec/design/screens.json'), JSON.stringify(both));
+    const light = renderTaskIssue({ ...plain, screens: ['shortlist'] }, new Map(), 'v1', root);
+    assert.match(light, /- in-use: spec\/design\/shortlist\.html, spec\/design\/shortlist\.png\n/);
+  });
+
+  it('reads an older body whose own text has a heading of the same name', () => {
+    const body =
+      '## Acceptance criteria\n- [ ] one\n## Screens\n- [ ] two\n\n## Risk\nlow: small\n';
+    const parsed = parseTaskIssue(body);
+    assert.deepEqual(
+      parsed.acceptance.map((a) => a.text),
+      ['one', 'two'],
+    );
+    assert.equal(parsed.riskReason, 'small');
+  });
+
+  it('gives the same result and body without the new fields, in any folder', () => {
+    const plan = { issues: [issue('a')] };
+    assert.deepEqual(checkPlan(plan), { ok: true, ordered: plan.issues });
+    assert.deepEqual(checkPlan(plan, product({})), checkPlan(plan));
+    assert.equal(
+      renderTaskIssue(/** @type {any} */ (issue('a')), new Map(), 'v2'),
+      `<!-- factory:task v1 key=a cycle=v2 -->
+## Goal
+The a part works.
+
+## Acceptance criteria
+- [ ] a does its job
+- [ ] it has a test
+
+## Verify
+\`pnpm exec vitest run --passWithNoTests=false apps/web/src/a.test.ts\`
+
+## Likely files
+- apps/web/src/a.ts
+- apps/web/src/a.test.ts
+
+## Spec
+spec/SPEC.md#a
+
+## Depends on
+none
+
+## Risk
+low: isolated logic with tests
+`,
+    );
+  });
+
+  // The four issues that earlier plans got blocked, in plain terms: the products are private.
+  it('takes the two blocked issues that needed a test removed, once they list it', () => {
+    const root = product({ [LIST_TEST]: '', 'apps/web/src/filters.test.tsx': '' });
+    for (const [goal, removal] of /** @type {const} */ ([
+      ['The new list replaces the old one.', REMOVAL],
+      [
+        'The filters are gone.',
+        { file: 'apps/web/src/filters.test.tsx', test: null, why: 'nothing filters any more' },
+      ],
+    ])) {
+      const planned = issue('a', [], { goal, removesTests: [removal] });
+      const result = checkPlan({ issues: [planned] }, root);
+      assert.ok(result.ok, goal);
+      const body = renderTaskIssue(result.ordered[0], new Map(), 'v1', root);
+      assert.match(
+        body,
+        /\n## Tests it removes\n- apps\/web\/src\/(list|filters)\.test\.tsx, the /,
+      );
+    }
+  });
+
+  it('refuses the two blocked issues that needed the approved spec changed', () => {
+    const asFile = problems({
+      goal: 'The price rule is the one that the owner chose.',
+      likelyFiles: ['apps/web/src/price.ts', 'spec/SPEC.md'],
+    });
+    assert.match(asFile.join(), /spec\/SPEC\.md as a likely file, which is the approved spec/);
+    const asCriterion = problems({
+      goal: 'The export has its final name.',
+      acceptance: ['the export is called by its new name', 'spec/interfaces.md has the new name'],
+    });
+    assert.match(asCriterion.join(), /names spec\/interfaces\.md/);
+  });
+});
+
 describe('create-issues.mjs', () => {
   /** @type {string[]} */
   const dirs = [];
@@ -371,6 +720,232 @@ describe('create-issues.mjs', () => {
     assert.deepEqual(t.calls(), []);
   });
 
+  it('judges screens and removals by the folder it runs in, and writes both into the issue', () => {
+    const t = setup({
+      issues: [
+        issue('a', [], {
+          screens: ['list'],
+          removesTests: [{ file: 'apps/web/src/old.test.ts', test: null, why: 'replaced' }],
+        }),
+      ],
+    });
+    const who = [
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      '-c',
+      'commit.gpgsign=false',
+    ];
+    for (const args of [
+      ['init', '-q', '-b', 'main'],
+      ['remote', 'add', 'origin', '.'],
+      ['commit', '-q', '--allow-empty', '-m', 'x'],
+    ])
+      assert.equal(spawnSync('git', [...who, ...args], { cwd: t.root }).status, 0);
+    const refused = t.run(['--check']);
+    assert.equal(refused.status, 1);
+    assert.equal(JSON.parse(refused.stdout).problems.length, 2);
+    for (const [path, text] of [
+      ['spec/design/screens.json', JSON.stringify({ screens: [drawnScreen('list')] })],
+      ['spec/design/list.html', '<button data-control="add" data-does="adds one">Add</button>'],
+      ['apps/web/src/old.test.ts', ''],
+    ]) {
+      mkdirSync(dirname(join(t.root, path)), { recursive: true });
+      writeFileSync(join(t.root, path), text);
+    }
+    assert.equal(t.run(['--check']).status, 0);
+    const made = t.run([]);
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal(JSON.parse(made.stdout).numbers, `a=${t.issues()[0]?.number}`);
+    const body = t.issues()[0]?.body ?? '';
+    assert.match(body, /\n## Screens\n- list\n {2}- in-use: spec\/design\/list\.html, /);
+    assert.match(body, /\n## Controls\n- list\.add: adds one\n/);
+    assert.match(body, /\n## Tests it removes\n- apps\/web\/src\/old\.test\.ts, the whole file: /);
+  });
+
+  describe('a screen that no issue has', () => {
+    /** @param {string} cwd @param {string[]} args */
+    const git = (cwd, ...args) => {
+      const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+      const set = [...who, '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false'];
+      const out = spawnSync('git', [...set, ...args], { cwd, encoding: 'utf8' });
+      assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+      return out.stdout.trim();
+    };
+    const page = (/** @type {string} */ text) => `<p>\n${text}\n</p>\n`;
+    const SCREENS_JSON = 'spec/design/screens.json';
+    const design = (/** @type {any[]} */ screens, more = {}) =>
+      JSON.stringify({ screens, ...more });
+
+    /**
+     * A product whose main has these files, on its spec branch, and a plan whose one issue has these screens.
+     * @param {Record<string, string>} files @param {string[]} [screens]
+     */
+    function onBranch(files, screens) {
+      const t = setup({ issues: [issue('a', [], screens ? { screens } : {})] }, { ledger: false });
+      const write = (/** @type {Record<string, string>} */ some) => {
+        for (const [path, text] of Object.entries(some)) {
+          mkdirSync(dirname(join(t.root, path)), { recursive: true });
+          writeFileSync(join(t.root, path), text);
+        }
+      };
+      const origin = mkdtempSync(join(tmpdir(), 'factory-create-origin-'));
+      dirs.push(origin);
+      git(origin, 'init', '-q', '--bare', '-b', 'main');
+      git(t.root, 'init', '-q', '-b', 'main');
+      git(t.root, 'remote', 'add', 'origin', pathToFileURL(origin).href);
+      write({ 'README.md': 'x', ...files });
+      git(t.root, 'add', '-A');
+      git(t.root, 'commit', '-q', '-m', 'x');
+      git(t.root, 'push', '-q', 'origin', 'main');
+      git(t.root, 'switch', '-q', '-c', 'factory/spec');
+      const check = (/** @type {string[]} */ ...args) => {
+        const out = t.run(args.length ? args : ['--check']);
+        const json = JSON.parse(out.stdout);
+        assert.equal(out.status, json.ok ? 0 : 1, out.stderr);
+        return /** @type {string[]} */ (json.problems ?? []);
+      };
+      return { ...t, write, check, origin };
+    }
+    const MAIN = {
+      [SCREENS_JSON]: design([drawnScreen('list'), drawnScreen('setup')]),
+      'spec/design/list.html': page('the list'),
+      'spec/design/setup.html': page('the setup'),
+    };
+
+    it('is refused when this cycle draws it, also in the first, whose main has no design', () => {
+      const t = onBranch({}, ['list']);
+      t.write(MAIN);
+      const found = t.check();
+      assert.equal(found.length, 1);
+      assert.match(
+        found[0],
+        /^no issue has the screen "setup", .*setup\.html isn't on main\. Put it in the "screens" of the issue/,
+      );
+      // Nor are issues made from such a plan.
+      assert.equal(t.check('--cycle', 'v1').length, 1);
+      assert.deepEqual(t.calls(), []);
+    });
+
+    it('is refused when its page changed, and not when only the line endings did', () => {
+      const t = onBranch(MAIN);
+      assert.deepEqual(t.check(), []);
+      t.write({ 'spec/design/list.html': page('the list').replaceAll('\n', '\r\n') });
+      assert.deepEqual(t.check(), []);
+      t.write({ 'spec/design/list.html': page('another list') });
+      const found = t.check();
+      assert.equal(found.length, 1);
+      assert.match(found[0], /the screen "list", .*list\.html isn't the same on main/);
+      assert.equal(onBranch(MAIN, ['list']).check().length, 0);
+    });
+
+    it('is refused when only its width, its states or dark changed', () => {
+      const t = onBranch(MAIN);
+      const wide = { ...drawnScreen('list'), width: 900 };
+      t.write({ [SCREENS_JSON]: design([wide, drawnScreen('setup')]) });
+      assert.match(
+        t.check().join('\n'),
+        /^no issue has the screen "list", [^\n]*screens\.json[^\n]*$/,
+      );
+      t.write({
+        [SCREENS_JSON]: design([drawnScreen('list'), drawnScreen('setup')], { dark: true }),
+      });
+      assert.equal(t.check().length, 2);
+      const title = { ...drawnScreen('list'), title: 'Another title' };
+      t.write({ [SCREENS_JSON]: design([title, drawnScreen('setup')], { dark: false }) });
+      assert.deepEqual(t.check(), []);
+    });
+
+    it("doesn't matter when it's gone from the design, or there is no design", () => {
+      const t = onBranch(MAIN);
+      t.write({ [SCREENS_JSON]: design([drawnScreen('list')]) });
+      rmSync(join(t.root, 'spec/design/setup.html'));
+      assert.deepEqual(t.check(), []);
+      rmSync(join(t.root, 'spec/design'), { recursive: true });
+      // Without a design git isn't asked either.
+      rmSync(t.origin, { recursive: true, force: true });
+      assert.deepEqual(t.check(), []);
+    });
+
+    it('is found in a shallow clone of the spec branch alone, by what main has now', () => {
+      const t = onBranch(MAIN);
+      git(t.root, 'commit', '-q', '--allow-empty', '-m', 'spec');
+      git(t.root, 'push', '-q', 'origin', 'factory/spec');
+      const clone = mkdtempSync(join(tmpdir(), 'factory-create-clone-'));
+      dirs.push(clone);
+      git(
+        clone,
+        ...['clone', '-q', '--depth', '1', '-b', 'factory/spec', pathToFileURL(t.origin).href, '.'],
+      );
+      const check = () => {
+        const args = ['--plan', join(t.root, 'plan.json'), '--check'];
+        const out = spawnSync(process.execPath, [join(BIN, 'create-issues.mjs'), ...args], {
+          ...{ cwd: clone, encoding: 'utf8' },
+        });
+        return JSON.parse(out.stdout);
+      };
+      assert.equal(check().ok, true);
+      git(t.root, 'switch', '-q', 'main');
+      t.write({ 'spec/design/list.html': page('a hotfix') });
+      git(t.root, 'commit', '-q', '-a', '-m', 'x');
+      git(t.root, 'push', '-q', 'origin', 'main');
+      assert.match(check().problems.join(), /the screen "list"/);
+    });
+
+    it("is refused when main or the design can't be read", () => {
+      const t = onBranch(MAIN);
+      // origin/main is still in the clone, but nobody knows how old it is.
+      rmSync(t.origin, { recursive: true, force: true });
+      const unread = t.check();
+      assert.equal(unread.length, 1);
+      assert.match(unread[0], /^it isn't known which screens .*origin\/main can't be read: /);
+
+      const broken = onBranch(MAIN);
+      for (const [path, text] of [
+        ['spec/design/list.html', '<button>Without an id</button>'],
+        [SCREENS_JSON, '{'],
+      ]) {
+        broken.write({ [path]: text });
+        const found = broken.check();
+        assert.equal(found.length, 1);
+        assert.match(found[0], /^the design can't be read: /);
+      }
+      rmSync(join(broken.root, SCREENS_JSON));
+      assert.match(broken.check().join(), /^the design can't be read: .*screens\.json/);
+    });
+
+    it('only warns when main has it and the design no longer has', () => {
+      const t = onBranch(MAIN);
+      const warned = () => JSON.parse(t.run(['--check']).stdout).warnings;
+      assert.equal(warned(), undefined);
+      t.write({ [SCREENS_JSON]: design([drawnScreen('list')]) });
+      assert.deepEqual(t.check(), []);
+      assert.equal(warned().length, 1);
+      assert.match(
+        warned()[0],
+        /^the screen "setup" is on main, .*If the spec doesn't say that it goes, put back/,
+      );
+      assert.match(JSON.parse(t.run([]).stdout).warnings[0], /^the screen "setup"/);
+      rmSync(join(t.root, 'spec/design'), { recursive: true });
+      assert.equal(warned().length, 2);
+    });
+
+    it("counts each screen as changed when main's own screens.json can't be read", () => {
+      const t = onBranch({ ...MAIN, [SCREENS_JSON]: '{' });
+      t.write({ [SCREENS_JSON]: MAIN[SCREENS_JSON] });
+      assert.equal(t.check().length, 2);
+    });
+  });
+
+  it("passes the plan of this repo's own cycle", () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const plan = JSON.parse(readFileSync(join(root, 'spec/cycles/cycle-5/plan.json'), 'utf8'));
+    const result = checkPlan(plan, root);
+    assert.ok(result.ok, result.ok ? '' : result.problems.join('\n'));
+    assert.deepEqual(checkScreens(plan.issues, root), { problems: [], warnings: [] });
+  });
+
   it('creates nothing when the plan is rejected', () => {
     const t = setup({ issues: [issue('a', ['b']), issue('b', ['a'])] });
     const result = t.run([]);
@@ -405,6 +980,101 @@ describe('create-issues.mjs', () => {
       ],
     );
     assert.equal(t.issues().length, 3);
+  });
+
+  describe('an issue that an earlier run made', () => {
+    /** Runs again with this in place of the issue "api". @param {Record<string, unknown>} extra */
+    function again(
+      extra,
+      { change = (/** @type {any} */ _issue) => {}, later = {}, env = {} } = {},
+    ) {
+      const t = setup(PLAN);
+      assert.equal(t.run([]).status, 0);
+      const before = t.issues();
+      const file = (/** @type {string} */ name, /** @type {unknown} */ value) =>
+        writeFileSync(join(t.root, name), JSON.stringify(value));
+      change(before[1]);
+      file('issues.json', before);
+      file('issue-later.json', later);
+      const [ui, , model] = PLAN.issues;
+      const api = issue('api', ['model'], { risk: 'medium', areas: ['api'], ...extra });
+      file('plan.json', { issues: [ui, api, model] });
+      const seen = t.calls().length;
+      const out = t.run([], env);
+      return {
+        ...{ t, before, code: out.status, json: JSON.parse(out.stdout) },
+        edits: () =>
+          t
+            .calls()
+            .slice(seen)
+            .filter((c) => c[1] === 'edit'),
+      };
+    }
+    const updated = (/** @type {any} */ json) =>
+      json.issues.filter((/** @type {any} */ i) => i.updated).map((/** @type {any} */ i) => i.key);
+
+    it('gets the text, the title and the labels of the plan, and keeps its others', () => {
+      const r = again(
+        { title: 'Build another api', goal: 'Another.', risk: 'high', areas: ['api', 'shared'] },
+        { change: (i) => i.labels.push('mine') },
+      );
+      assert.equal(r.code, 0);
+      assert.deepEqual(updated(r.json), ['api']);
+      const [, now] = r.t.issues();
+      assert.equal(now.title, 'Build another api');
+      assert.equal(parseTaskIssue(now.body).goal, 'Another.');
+      assert.deepEqual(parseTaskIssue(now.body).dependsOn, [101]);
+      assert.deepEqual(now.labels.toSorted(), [
+        ...['area:api', 'area:shared', 'factory:planned', 'factory:task', 'mine', 'risk:high'],
+      ]);
+      assert.equal(r.t.issues().length, 3);
+      assert.match(r.json.warnings.join(), /^#102 was changed .*"The api part works\."/);
+    });
+
+    it('is left alone when nothing changed, whatever ends its lines', () => {
+      const r = again(
+        {},
+        { change: (i) => Object.assign(i, { body: i.body.replaceAll('\n', '\r\n').trimEnd() }) },
+      );
+      assert.deepEqual([r.code, updated(r.json), r.json.warnings], [0, [], []]);
+      assert.deepEqual(r.edits(), []);
+    });
+
+    it("names a person's line that it replaces, also when the change then fails", () => {
+      const change = (/** @type {any} */ i) =>
+        Object.assign(i, { body: `${i.body}\nAsk Sam first.\n` });
+      const r = again({}, { change, env: { GH_STUB_FAIL_EDIT: '1' } });
+      assert.equal(r.code, 1);
+      assert.match(
+        r.json.warnings.join(),
+        /gone: "Ask Sam first\."\. If a person added one, put it in the plan/,
+      );
+      // The next run finds it done.
+      const next = r.t.run([]);
+      assert.equal(next.status, 0, next.stderr);
+      assert.deepEqual(JSON.parse(next.stdout).warnings, []);
+      assert.equal(r.t.issues().length, 3);
+    });
+
+    it('is never changed once it is closed, or Build may have begun it', () => {
+      const labels = (/** @type {string[]} */ ...names) => ({ labels: ['factory:task', ...names] });
+      for (const later of [
+        { state: 'closed' },
+        labels('factory:ready'),
+        labels('factory:planned', 'factory:ready'),
+        labels('factory:planned', 'factory:in-progress'),
+        labels('factory:planned', 'factory:blocked'),
+      ]) {
+        const r = again({ goal: 'Another.' }, { later });
+        assert.equal(r.code, 0);
+        assert.deepEqual([updated(r.json), r.edits()], [[], []]);
+        assert.match(
+          r.json.warnings.join(),
+          /^#102 isn't what the plan says now, and wasn't changed/,
+        );
+        assert.equal(r.t.issues()[1]?.body, r.before[1]?.body);
+      }
+    });
   });
 
   it('works without a ledger, and reports bad usage', () => {

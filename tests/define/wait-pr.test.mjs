@@ -306,10 +306,25 @@ describe('wait-pr.mjs', () => {
     }
   });
 
+  it('waits on a draft too, and at once reports what nobody answered there', () => {
+    const draft = (/** @type {object[]} */ ...comments) => ({
+      ...pr('OPEN', { comments }),
+      isDraft: true,
+    });
+    const yes = comment('c1', 'Yes.', '2026-12-16T13:00:00Z');
+    assert.deepEqual(wait([draft(), draft(yes)]).out.comments[0].id, 'c1');
+    const now = ['--unanswered', '--timeout', '0'];
+    assert.equal(wait([draft(yes)], now).out.comments[0].at, '2026-12-16T13:00:00Z');
+    const stranger = comment('c2', 'Yes.', '2026-12-16T13:00:00Z', 'NONE');
+    assert.equal(wait([draft(stranger)], now).out.event, 'timeout');
+  });
+
   it('stops at --timeout with exit 8, and fails fast when GitHub is unreachable', () => {
     const timedOut = wait([pr('OPEN')], ['--timeout', '0'], { GH_STUB_LISTEN: 'timeout' });
     assert.equal(timedOut.status, 8);
     assert.equal(timedOut.out.event, 'timeout');
+    // What a question that Claude then asks on the PR ends with.
+    assert.match(timedOut.out.reply, /factory:reply.*\n.*factory:handled 2026-12-16T12:00:00Z/);
     const unreachable = wait(['FAIL']);
     assert.equal(
       wait(['FAIL', pr('MERGED')]).out.event,

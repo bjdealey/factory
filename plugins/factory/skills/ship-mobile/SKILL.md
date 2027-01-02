@@ -91,6 +91,28 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup-check.mjs" --product <owner/name> --pl
 
 Only signing for iOS needs a computer's terminal, once. Keys and tokens are the user's to enter, never yours.
 
+Define does them before the spec PR is marked ready, and records them with `--record <cycle>`. Only what waits for Apple or Google can come later,
+and the spec PR lists it. All of it must be done before the release.
+
+### A value that comes after Gate 1
+
+The app's number at Apple (`mobile.ascApp`) can come this late, when Apple took long. Build may not change `.factory/product.json`, so it takes one PR that the user merges:
+
+1. On a branch `chore/apple-app` from `origin/develop`, put the value in that field, change nothing else, commit and push.
+2. Make the label, which the repo may lack. It's safe to run again:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" label create factory:owner-merge --color D93F0B --description "Changes a protected file, so only the owner merges it" --force
+   ```
+
+3. Open the PR:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/gh.mjs" pr create --base develop --head chore/apple-app --title "chore: add the app's number at Apple" --label factory:owner-merge --body-file <body file>
+   ```
+
+4. Give the user its link, with one sentence on why it's theirs. **They** merge it, never you. Everything else goes on meanwhile.
+
 ## What is where
 
 - `.factory/product.json`, under `mobile`: the identifier, the stores, `expoProject` and `ascApp`. None is secret.

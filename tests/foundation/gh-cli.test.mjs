@@ -92,6 +92,14 @@ describe('on a computer', () => {
         ['pr', 'ready', '5', '--undo'],
         ['pr', 'ready', '5', '--undo'],
       ],
+      [
+        ['label', 'create', 'factory:owner-merge', '--color', 'D93F0B', '--force'],
+        ['label', 'create', 'factory:owner-merge', '--color=D93F0B', '--force'],
+      ],
+      [
+        ['label', 'list', '--json', 'name', '--limit', '200'],
+        ['label', 'list', '--json=name', '--limit=200'],
+      ],
     ];
     for (const [args, sent] of passed) {
       const out = local(args);
@@ -131,6 +139,9 @@ describe('what it refuses, calling nothing', () => {
     ['pr', 'update-branch', '5'],
     ['release', 'create', 'v1'],
     ['release', 'list'],
+    ['label', 'create', 'bug', '--color', 'D93F0B'],
+    ['label', 'create', '--color', 'D93F0B'],
+    ['label', 'delete', 'factory:owner-merge'],
     ['api', 'repos/o/n'],
     ['workflow', 'run', 'release.yml'],
     ['run', 'rerun', '9'],

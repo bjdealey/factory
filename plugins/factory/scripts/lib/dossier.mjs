@@ -3,6 +3,7 @@
 // decide Gate 2. An interface: Operate and the format check read it. Pure.
 import { PROTECTED } from './constraint-check.mjs';
 import { isOwners } from './product.mjs';
+import { harmlessText } from './public-text.mjs';
 
 export const SECTIONS = [
   'What ships',
@@ -48,6 +49,8 @@ const SECRETS = [
  * @property {string} stagingUrl
  * @property {string} sha
  * @property {string[]} warnings
+ * @property {{ states: number, compared: number }} [drawn] the states of the drawn screens, and how many were compared
+ * @property {TriedControls} [controls] what became of the controls on the drawn screens
  * @property {string[]} gate1Risks doubt-review risks Gate 1 accepted
  * @property {string[]} notes the release lead's launch notes
  * @property {{ files: string[], reviewed: boolean }} migrations
@@ -56,6 +59,13 @@ const SECRETS = [
  * @property {{ number: number, title: string }[]} deferred open factory:planned issues
  * @property {MobileRelease} [mobile] for an app, which has no staging and no production
  * @property {ExtensionRelease} [extension] for a browser extension, which has neither, and no way back but by hand
+ */
+/**
+ * @typedef {object} TriedControls
+ * @property {number} total without those that were dropped
+ * @property {number} worked
+ * @property {{ control: string, does: string, reason: string, note: string }[]} notTried
+ * @property {{ control: string, does: string, issue: number, comment: string }[]} dropped comment: the owner's, its address
  */
 /**
  * @typedef {object} ExtensionRelease
@@ -92,6 +102,41 @@ const folded = (summary, items) => [
   '</details>',
   '',
 ];
+
+/** @type {Record<string, string>} */
+const NOT_TRIED = {
+  payment: 'it needs a payment',
+  account: 'it needs a real account',
+  device: 'it needs a device',
+  'third-party': 'it needs another company',
+};
+
+/** What became of the controls on the drawn screens. @param {TriedControls} controls */
+function controlLines({ total, worked, notTried, dropped }) {
+  const name = (/** @type {{ control: string, does: string }} */ { control, does }) =>
+    `  - \`${control}\` (${harmlessText(does)})`;
+  return [
+    ...(total ? [`- Controls on the drawn screens: ${worked} of ${total} worked when tried.`] : []),
+    ...(notTried.length
+      ? [
+          '- **Not tried:**',
+          ...notTried.map((one) => {
+            const note = harmlessText(one.note);
+            return `${name(one)}: ${NOT_TRIED[one.reason] ?? harmlessText(one.reason)}${note ? `. ${note}` : ''}`;
+          }),
+        ]
+      : []),
+    ...(dropped.length
+      ? [
+          '- **Dropped since the design:**',
+          ...dropped.map(
+            (one) =>
+              `${name(one)}: ${link("the owner's comment", one.comment)}, done in #${one.issue}`,
+          ),
+        ]
+      : []),
+  ];
+}
 
 /** @param {number} n @param {string} one */
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -289,8 +334,22 @@ export function renderDossier(d) {
         '- Manual: fix forward through a hotfix PR into `main`.',
       ];
   // What the owner should read first; each is spelled out in its own section.
+  const { states = 0, compared = 0 } = d.drawn ?? {};
   const look = [
     ...(extension?.look ?? []),
+    ...(states > compared
+      ? [
+          compared
+            ? `${states - compared} of ${states} drawn states not compared with their pictures`
+            : 'no drawn screen was compared with its picture',
+        ]
+      : []),
+    ...(d.controls?.notTried.length
+      ? [`${count(d.controls.notTried.length, 'drawn control')} not tried`]
+      : []),
+    ...(d.controls?.dropped.length
+      ? [`${count(d.controls.dropped.length, 'control')} dropped since the design`]
+      : []),
     ...(high.length ? [`high-risk ${high.map((s) => `#${s.number}`).join(', ')}`] : []),
     ...(d.gate1Risks.length ? [count(d.gate1Risks.length, 'known risk')] : []),
     ...(d.notes.length ? [count(d.notes.length, 'launch note')] : []),
@@ -316,6 +375,7 @@ export function renderDossier(d) {
     '## Evidence',
     `- CI: ${link(d.ciUrl ? 'develop is green' : 'see the checks on this PR', d.ciUrl)}`,
     app?.evidence ?? `- Staging: the repo's \`STAGING_URL\` (sha ${d.sha.slice(0, 7)})`,
+    ...(d.controls ? controlLines(d.controls) : []),
     '',
     ...(evidence.length ? folded(`What the checks saw (${evidence.length})`, evidence) : []),
     "## Risks and how they're handled",
@@ -377,8 +437,10 @@ export function checkDossier(text) {
     if (at < last) problems.push(`"## ${section}" is out of order`);
     last = at;
   }
+  // Without what harmlessText puts in, which would hide an address from this.
+  const bare = body.replaceAll('\u200b', '');
   for (const { name, pattern } of SECRETS) {
-    if (pattern.test(body)) problems.push(`it contains ${name}; the PR is public`);
+    if (pattern.test(bare)) problems.push(`it contains ${name}; the PR is public`);
   }
   return problems;
 }

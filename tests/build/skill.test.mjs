@@ -78,6 +78,52 @@ describe('Build agents', () => {
       assert.match(panel, text);
   });
 
+  it('build an issue with screens from its pages and pictures, without copying them', () => {
+    const implementer = read('agents/implementer.md');
+    const part = implementer.split('## An issue with screens')[1]?.split('\n## ')[0] ?? '';
+    const text = part.replace(/\s+/g, ' ');
+    assert.match(implementer, /"Screens" section, see "An issue with screens" first/);
+    assert.match(text, /^ Only when the issue's body has a "Screens" section/);
+    assert.match(text, /open each page and each picture listed there with the Read tool/);
+    assert.match(text, /run `node "<plugin>\/scripts\/develop-design\.mjs"`/);
+    assert.match(text, /names a page in `spec\/design\/`/);
+    assert.match(text, /Don't copy the page's code/);
+    assert.match(text, /Write a flow that uses each one and checks what it does/);
+    assert.match(text, /- takeScreenshot: <screen>\.<state>/);
+    assert.match(text, /Never change `spec\/design\/`/);
+    assert.ok(PROTECTED.some(({ pattern }) => pattern.test('spec/design/shortlist.png')));
+    assert.match(frontmatter(implementer).tools, /\bRead\b/);
+  });
+
+  it('have every reviewer open the pictures, and block on what is missing', () => {
+    const reviewer = read('agents/reviewer.md');
+    const text = reviewer.replace(/\s+/g, ' ');
+    const { tools } = frontmatter(reviewer);
+    assert.match(tools, /^Read,/);
+    // It can't write a file, so a script puts develop's design where it can open it.
+    assert.match(tools, /Bash\(node:\*\)/);
+    assert.match(
+      text,
+      /has a "Screens" section, or names a page in `spec\/design\/`,\*\* run `node "<plugin>\/scripts\/develop-design\.mjs"`, whatever your lens/,
+    );
+    assert.ok(existsSync(`${PLUGIN}scripts/develop-design.mjs`));
+    assert.match(text, /open each file that the issue lists with the Read tool, the pictures too/);
+    const blocking = text.split('- **blocking:**')[1].split('- **nit:**')[0];
+    assert.match(blocking, /an element or a state of the picture that the PR doesn't build/);
+    assert.match(blocking, /a control under "Controls" that is missing or doesn't do what/);
+    assert.match(blocking, /a control that no flow uses, or whose flow doesn't check what it does/);
+    // Its rule to report only what the diff shows would hide what isn't there.
+    assert.match(text, /What a screen lacks is the exception to both/);
+    const panel = read('skills/build/references/review-panel.md');
+    assert.match(panel, /## An issue with screens\n/);
+    assert.match(panel, /"Screens" section, or names a page in `spec\/design\/`/);
+    // Without the pictures it can't clear the PR.
+    assert.match(
+      text,
+      /exits 1, .* return a blocking finding .* never review without the pictures/,
+    );
+  });
+
   it('give the reviewer no way to change files', () => {
     const tools = frontmatter(read('agents/reviewer.md')).tools.split(/,\s*/);
     for (const tool of ['Write', 'Edit', 'Bash'])

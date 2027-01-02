@@ -19,6 +19,11 @@ checks it; never write or edit one by hand.
 | Budget                        | the ledger's `runs[]` since the previous release, against `budget.mjs`'s weekly allowance and 30% cap                                                                                                     |
 | Not in this release           | open `factory:planned` issues                                                                                                                                                                             |
 
+## For a product with drawn screens
+
+"Evidence" also says how many of the controls on those screens worked, and lists those under "Not tried", each with its reason, and under "Dropped since the design", each with the
+owner's comment and the issue. The short list at the top counts both.
+
 ## For a mobile product
 
 There is no staging, no production and no way back to an earlier build, so four parts differ:

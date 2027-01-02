@@ -20,7 +20,10 @@ import {
   allSteps,
   checkStep,
   defaultExec,
+  formatForBrowser,
+  formatNext,
   formatResults,
+  nextStep,
   selectSteps,
 } from '../../plugins/factory/scripts/lib/checklist.mjs';
 
@@ -125,11 +128,14 @@ describe('setup.json files', () => {
     );
     const cli = /eas-cli@[\d.]+/.exec(all.find((s) => s.id === only[0])?.command ?? '')?.[0];
     assert.ok(cli && release.includes(cli), cli);
-    // The rest have it in `browser`, or are on a web page to begin with.
+    // The rest have it in `browser`, or are on a web page to begin with: a release step's is its link.
     for (const s of all)
-      if (s.who === 'you' && s.id !== only[0])
-        assert.match(s.browser ?? s.do, /https:\/\/|Scheduled page|same way|on the web/, s.id);
-    assert.match(JSON.stringify(all.find((s) => s.id === 'apple-app')), /Request Access/);
+      if (s.who === 'you' && s.id !== only[0]) {
+        if (s.for === 'release') assert.match(s.link ?? '', /^https:\/\//, s.id);
+        if (s.for !== 'release' || s.command)
+          assert.match(s.browser ?? s.do, /https:\/\/|Scheduled page|same way|on the web/, s.id);
+      }
+    assert.match(JSON.stringify(all.find((s) => s.id === 'apple-api-access')), /Request Access/);
     const text = JSON.stringify(mobile);
     for (const name of ['EXPO_TOKEN', 'expoProject', 'ascApp', 'SENTRY_AUTH_TOKEN'])
       assert.ok(text.includes(name), name);
@@ -169,6 +175,129 @@ describe('setup.json files', () => {
     assert.equal(expected(`${production?.command} --yes`), 'deny');
   });
 
+  it('mark every step that a website needs for its release, in an order that works from the top', () => {
+    const web = selectSteps(steps, {
+      ...{ scope: 'product', platforms: ['web'] },
+      values: { repo: 'o/demo', name: 'demo', pluginRoot: '/plugin' },
+    });
+    const mine = web.filter((s) => s.module === 'ship-web');
+    for (const s of mine) assert.equal(s.for, s.optional ? undefined : 'release', s.id);
+    for (const s of web.filter((x) => x.module === 'operate')) assert.equal(s.for, 'operate', s.id);
+
+    const order = web.map((s) => s.id);
+    for (const [k, s] of web.entries())
+      for (const need of s.needs ?? [])
+        assert.ok(order.indexOf(need) < k, `${s.id} comes after ${need}`);
+    // With no account at all: the sign-in first, then what it makes possible.
+    /** @type {Record<string, string[]>} */
+    const needs = {
+      'railway-github-app': ['railway-account'],
+      'railway-staging': ['railway-account'],
+      'railway-config-staging': ['railway-staging', 'railway-github-app'],
+      'staging-healthy': ['railway-config-staging'],
+      'railway-config-production': ['railway-staging'],
+      'production-url': ['railway-staging'],
+      'railway-token': ['railway-staging', 'production-environment'],
+      'sentry-project': ['sentry-organization'],
+      'sentry-dsn': ['sentry-project'],
+      'sentry-release-token': ['sentry-organization', 'production-environment'],
+      'sentry-read-token': ['sentry-project'],
+    };
+    for (const s of mine.filter((x) => !x.optional)) assert.deepEqual(s.needs, needs[s.id], s.id);
+    assert.equal(mine[0].id, 'railway-account');
+  });
+
+  it("link a website's steps to the page itself, and never to a service's home page", () => {
+    const pick = (/** @type {Record<string, string>} */ more) =>
+      selectSteps(steps, {
+        ...{ scope: 'product', platforms: ['web'] },
+        values: { repo: 'o/demo', name: 'demo', pluginRoot: '/plugin', ...more },
+      }).filter((s) => s.module === 'ship-web' && s.who === 'you');
+    const project = 'https://railway.com/project/1a2b';
+    for (const s of pick({ railwayProject: project })) {
+      assert.ok(s.see, s.id);
+      // This one is a command in the product folder, with no page.
+      if (s.id === 'railway-config-production') assert.ok(s.command && !s.link);
+      else assert.ok(new URL(s.link ?? '').pathname.length > 1, s.id);
+      assert.notEqual(s.link, 'https://railway.com/dashboard', s.id);
+      // All but that one can be done with only a browser.
+      if (s.command && s.id !== 'railway-config-production') assert.ok(s.browser, s.id);
+    }
+    const inProject = ['production-url', 'railway-token'];
+    // Where Railway's address for the project isn't known, the step names the project to open.
+    for (const s of pick({}).filter((x) => inProject.includes(x.id))) {
+      assert.equal(s.link, 'https://railway.com/dashboard', s.id);
+      for (const text of [s.do, s.browser ?? s.do]) assert.match(text, /project demo/, s.id);
+    }
+    for (const s of pick({ railwayProject: project }).filter((x) => inProject.includes(x.id)))
+      assert.equal(s.link, project, s.id);
+  });
+
+  it('have Claude connect staging to the repo, and never production', () => {
+    const step = steps.find((s) => s.id === 'railway-config-staging');
+    assert.equal(step?.who, 'claude');
+    assert.match(step?.command ?? '', /--environment staging/);
+    // `service source connect` connects a service, with no word on which environments follow.
+    assert.doesNotMatch(JSON.stringify(steps.map((s) => s.command)), /source connect/);
+    // The owner's way, where Claude can't: Railway holds the change back until Deploy is pressed.
+    assert.match(
+      step?.browser ?? '',
+      /environment staging.*"Connect Repo".*develop.*choose Deploy/,
+    );
+    assert.match(step?.do ?? '', /If it fails, .*"Connect Repo".*choose Deploy/);
+  });
+
+  it('check, for each step that reads the linked Railway project, that it is this product’s', () => {
+    for (const step of steps) {
+      for (const check of [step.verify, step.verify?.pendingIf])
+        if (check?.run[0] === 'railway' && check.run[1] !== 'whoami')
+          assert.equal(check.linkedProject, '{{name}}', step.id);
+      if (/railway (add|config apply)/.test(step.command ?? ''))
+        assert.match(step.do, /railway status.*project {{name}}/, step.id);
+    }
+  });
+
+  it("give a website's owner commands that PowerShell 5.1 and a Unix shell both run", () => {
+    const mine = steps.filter(
+      (s) => s.who === 'you' && s.command && (!s.platforms || s.platforms.includes('web')),
+    );
+    assert.ok(mine.length >= 10);
+    for (const { id, command = '', do: how } of mine) {
+      const bare = command.replace(/"[^"]*"/g, '""');
+      // No && or ||; outside quotes no list (a,b), variable (@a) or redirection (<a>).
+      assert.doesNotMatch(bare, /&&|\|\||,|(^|\s)@|[<>]/, id);
+      if (/(^|; )(npm|pnpm|railway) /.test(command)) assert.match(how, /\.cmd/, id);
+    }
+  });
+
+  it("name Sentry's permissions as its form does", () => {
+    const step = steps.find((s) => s.id === 'sentry-read-token');
+    for (const text of [step?.do, step?.browser])
+      assert.match(text ?? '', /"Issue & Event" and "Project" on Read/);
+  });
+
+  it('pass over staging while it is still being built', () => {
+    const step = selectSteps(steps, {
+      ...{ scope: 'product', platforms: ['web'] },
+      values: { repo: 'o/demo', name: 'demo', pluginRoot: '/plugin' },
+    }).find((s) => s.id === 'staging-healthy');
+    assert.ok(step);
+    const state = (/** @type {string} */ status, project = 'demo') =>
+      checkStep(step, {
+        exec: (argv) => {
+          if (argv[0] === 'node') return { status: 1, stdout: '' };
+          if (argv[1] === 'status') return { status: 0, stdout: JSON.stringify({ name: project }) };
+          assert.ok(argv.join(' ').includes('--service app --environment staging'));
+          return { status: 0, stdout: JSON.stringify({ status }) };
+        },
+      }).state;
+    for (const building of ['QUEUED', 'WAITING', 'INITIALIZING', 'BUILDING', 'DEPLOYING'])
+      assert.equal(state(building), 'pending', building);
+    for (const over of ['FAILED', 'CRASHED', 'SUCCESS', 'NEEDS_APPROVAL'])
+      assert.equal(state(over), 'missing', over);
+    assert.equal(state('BUILDING', 'other'), 'missing');
+  });
+
   it('cover the machine checks in SPEC-bootstrap', () => {
     const machine = steps.filter((s) => s.scope === 'machine').map((s) => s.id);
     for (const id of [
@@ -190,6 +319,163 @@ describe('setup.json files', () => {
       const run = step.verify?.run.join(' ') ?? '';
       assert.doesNotMatch(run, /secret (set|get)|auth token|printenv|\.env\b/, step.id);
     }
+  });
+});
+
+describe('the fields of a step', () => {
+  /** @param {object[]} list */
+  const load = (list) => {
+    const root = mkdtempSync(join(tmpdir(), 'factory-steps-'));
+    try {
+      // In two files, as they are in the plugin.
+      for (const [k, steps] of [list.slice(0, 1), list.slice(1)].entries()) {
+        mkdirSync(join(root, 'skills', `m${k}`), { recursive: true });
+        writeFileSync(join(root, 'skills', `m${k}`, 'setup.json'), JSON.stringify(steps));
+      }
+      return allSteps(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const step = (/** @type {string} */ id, /** @type {object} */ more = {}) => ({
+    ...{ id, module: 'm', scope: 'product', who: 'claude', do: 'Do it.' },
+    ...more,
+  });
+
+  it('may be for, waitsFor, needs, gives and see, and may all be left out', () => {
+    const full = step('b', {
+      ...{ who: 'you', for: 'release', waitsFor: 'Apple', needs: ['a'] },
+      ...{ gives: 'mobile.ascApp', see: 'It says so.', link: 'https://x.test/page' },
+    });
+    assert.deepEqual(load([step('a'), full]), [step('a'), full]);
+    for (const wrong of [
+      { for: 'later' },
+      { waitsFor: '' },
+      { waitsFor: true },
+      { needs: 'a' },
+      { needs: [] },
+      { needs: ['a', 'a'] },
+      { gives: 'not a field' },
+      { see: '' },
+    ])
+      assert.throws(
+        () => load([step('a'), step('b', wrong)]),
+        /setup\.json: /,
+        JSON.stringify(wrong),
+      );
+  });
+
+  it("must say what to see and where, for a release step of the owner's", () => {
+    const mine = { who: 'you', for: 'release' };
+    const see = 'It says so.';
+    const link = 'https://x.test/page';
+    assert.throws(() => load([step('a', { ...mine, link })]), /"see"/);
+    assert.throws(() => load([step('a', { ...mine, see })]), /"command"/);
+    for (const ok of [{ link }, { command: 'x' }, { link, command: 'x' }])
+      assert.equal(load([step('a', { ...mine, see, ...ok })]).length, 1);
+    // Claude's own, and the owner's that isn't for the release, may leave them out.
+    load([step('a', { for: 'release' }), step('b', { who: 'you', for: 'operate' })]);
+  });
+
+  it('refuse a need that no step of the same list meets', () => {
+    const web = { platforms: ['web'] };
+    /** @type {[object, object, RegExp][]} */
+    const wrong = [
+      [{}, { needs: ['c'] }, /"b" needs "c", which no step has/],
+      [{ scope: 'machine' }, { needs: ['a'] }, /"b" needs "a", which isn't always in its list/],
+      [web, { needs: ['a'] }, /isn't always in its list/],
+      [web, { platforms: ['web', 'mobile'], needs: ['a'] }, /isn't always in its list/],
+      [{ stores: ['ios'] }, { needs: ['a'] }, /isn't always in its list/],
+      [{ optional: true }, { needs: ['a'] }, /"b" needs "a", which is optional/],
+    ];
+    for (const [a, b, message] of wrong)
+      assert.throws(() => load([step('a', a), step('b', b)]), message, JSON.stringify([a, b]));
+    load([step('a', { platforms: ['web', 'mobile'] }), step('b', { ...web, needs: ['a'] })]);
+    load([step('a', { optional: true }), step('b', { optional: true, needs: ['a'] })]);
+  });
+
+  it('refuse steps that need each other, and an id that is used twice', () => {
+    assert.throws(() => load([step('a', { needs: ['a'] })]), /need each other: a → a/);
+    const ring = [step('a', { needs: ['c'] }), step('b', { needs: ['a'] })];
+    assert.throws(
+      () => load([...ring, step('c', { needs: ['b'] })]),
+      /need each other: a → c → b → a/,
+    );
+    assert.throws(() => load([step('a'), step('a')]), /"a" is used twice/);
+  });
+});
+
+describe('nextStep', () => {
+  /** @typedef {import('../../plugins/factory/scripts/lib/checklist.mjs').Result} Result */
+  /** @param {string} id @param {Result['state']} state @param {Partial<Step>} [more] */
+  const at = (id, state, more = {}) =>
+    /** @type {Result} */ ({ step: { ...stepWith({}), id, ...more }, state });
+  /** @param {Result[]} results */
+  const pick = (results) => nextStep(results).next?.step.id ?? null;
+
+  it('is the first step in the order that is not done and whose needs are', () => {
+    const b = { needs: ['c'] };
+    assert.equal(pick([at('a', 'ok'), at('b', 'missing', b), at('c', 'confirm')]), 'c');
+    assert.equal(pick([at('a', 'ok'), at('b', 'missing', b), at('c', 'ok')]), 'b');
+    assert.equal(pick([at('a', 'ok'), at('b', 'missing', b), at('c', 'warn')]), 'b');
+    assert.equal(pick([at('a', 'missing'), at('b', 'missing')]), 'a');
+  });
+
+  it('is null when nothing is left, and an optional step is not left', () => {
+    const none = nextStep([at('a', 'ok'), at('b', 'warn'), at('c', 'missing', { optional: true })]);
+    assert.deepEqual(none, { next: null, note: null });
+  });
+
+  it('passes over a step that finishes by itself, and what needs it waits', () => {
+    const waits = at('b', 'missing', { needs: ['a'] });
+    const last = at('d', 'missing', { needs: ['b'] });
+    assert.equal(pick([at('a', 'pending'), waits, at('c', 'missing'), last]), 'c');
+
+    const { next, note } = nextStep([at('a', 'pending'), at('x', 'pending'), waits, last]);
+    assert.equal(next, null);
+    assert.match(note ?? '', /nothing to do right now, but it isn't all done/);
+    assert.match(note ?? '', /b, d can only be done once a has finished by itself/);
+    assert.doesNotMatch(note ?? '', /\bx\b/);
+
+    const only = nextStep([at('a', 'pending')]);
+    assert.equal(only.next, null);
+    assert.match(only.note ?? '', /a finishes by itself/);
+  });
+
+  it('is shown on its own, with what to do, where, and what to see then', () => {
+    const step = { ...stepWith({}), link: 'https://x.test/page', see: 'A tick.' };
+    assert.equal(
+      formatNext({ step, state: 'missing' }),
+      'Next step: x\n   Do x.\n   run: fix-x\n   see: https://x.test/page\n   when it’s done: A tick.'.replace(
+        '’',
+        "'",
+      ),
+    );
+    const claude = /** @type {Step} */ ({ ...step, who: 'claude' });
+    assert.match(
+      formatNext({ step: claude, state: 'missing' }),
+      /^Next step, for Claude: x\n {3}Do x\./,
+    );
+    assert.match(
+      formatNext({ step, state: 'missing', note: 'too old' }),
+      /^Next step: x — too old\n/,
+    );
+    // In a browser it's the owner's, when the step says how.
+    assert.match(
+      formatNext(
+        { step: { ...claude, browser: 'Press it.' }, state: 'missing' },
+        { browser: true },
+      ),
+      /^Next step: x\n {3}Press it\.\n {3}see/,
+    );
+  });
+
+  it('says how to confirm a step that can only be confirmed', () => {
+    const step = { ...stepWith({}), scope: /** @type {const} */ ('product') };
+    const options = { product: 'o/a', pluginRoot: '/plug' };
+    const line = '   then confirm: node "/plug/scripts/setup-check.mjs" --confirm x --product o/a';
+    assert.ok(formatNext({ step, state: 'confirm' }, options).endsWith(line));
+    assert.ok(!formatNext({ step, state: 'missing' }, options).includes('confirm'));
   });
 });
 
@@ -271,6 +557,38 @@ describe('checkStep', () => {
     const done = exec({ status: 'done' });
     assert.equal(checkStep(step, { exec: done.exec }).state, 'ok');
     assert.equal(done.ran.length, 1, 'pendingIf only runs when the check fails');
+  });
+
+  it('fails, with the reason, when the folder is linked with another Railway project', () => {
+    const step = stepWith({ linkedProject: 'demo' });
+    const check = (/** @type {ExecResult} */ status) => {
+      /** @type {string[][]} */
+      const ran = [];
+      const result = checkStep(step, {
+        exec: (argv) => {
+          ran.push(argv);
+          return argv[0] === 'railway' ? status : { status: 0, stdout: '' };
+        },
+      });
+      return { ...result, ran: ran.length };
+    };
+    const linked = (/** @type {string} */ name) => ({
+      status: 0,
+      stdout: JSON.stringify({ name }),
+    });
+    assert.equal(check(linked('demo')).state, 'ok');
+    const other = check(linked('secret-client'));
+    assert.deepEqual([other.state, other.ran], ['missing', 1]);
+    assert.match(other.note ?? '', /linked with another Railway project, not demo: .*railway link/);
+    assert.doesNotMatch(other.note ?? '', /secret-client/);
+    for (const none of [
+      { status: 1, stdout: '' },
+      { status: 0, stdout: 'not json' },
+      { status: 0, stdout: 'null' },
+    ])
+      assert.match(check(none).note ?? '', /isn't linked with the Railway project demo/);
+    const gone = check({ status: null, stdout: '', missing: true });
+    assert.equal(gone.note, "railway isn't installed");
   });
 
   it('compares versions', () => {
@@ -412,6 +730,17 @@ describe('formatResults and allDone', () => {
     assert.equal(allDone([optional, warn]), true);
   });
 
+  it('lists a step without the newer fields as before', () => {
+    const step = { ...stepWith({}), link: 'https://x.test/page' };
+    const how = '   Do x.\n   run: fix-x\n   see: https://x.test/page';
+    assert.equal(formatResults([{ step, state: 'missing' }]), `❌ x\n${how}`);
+    assert.equal(
+      formatForBrowser([step]),
+      `▫️ x\n${how.replace('run:', 'on a computer, in a terminal:')}`,
+    );
+    assert.equal(nextStep([{ step, state: 'missing' }]).next?.step, step);
+  });
+
   it('shows a waiting step with its note and nothing to do, and counts it as done', () => {
     const pending = {
       step: stepWith({}),
@@ -447,19 +776,163 @@ describe('setup-check CLI', () => {
         [],
         ['--platforms', 'web'],
         ['--confirm', 'claude-github-app'],
-        ['--confirm', 'railway-github-staging', '--product', 'o/a'],
+        ['--confirm', 'railway-github-app', '--product', 'o/a'],
       ]) {
         const out = cli(args, home, env);
         assert.equal(out.status, 1, out.stderr);
         assert.match(out.stdout, /^This checklist needs your own computer/);
         const json = JSON.parse(cli([...args, '--json'], home, env).stdout);
         assert.deepEqual([json.done, json.cloud, json.steps], [false, true, []]);
+        assert.deepEqual([json.next, json.nextNote], [null, json.detail]);
       }
       assert.ok(!existsSync(join(home, 'setup.json')));
       assert.ok(!existsSync(ran));
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+
+  const OPEN = 'https://railway.com/project/1a2b?environmentId=3c';
+  /**
+   * A machine on which each tool answers as `script` says, by its arguments.
+   * @param {string} home @param {Record<string, Record<string, string>>} tools the
+   *   answer to each first argument, or '' to fail
+   */
+  const machineWith = (home, tools) => {
+    const dir = join(home, 'tools');
+    mkdirSync(dir);
+    const windows = process.platform === 'win32';
+    for (const [tool, says] of Object.entries(tools)) {
+      const lines = Object.entries(says).map(([arg, answer]) =>
+        windows
+          ? `if "%1"=="${arg}" (${answer ? `echo ${answer}` : 'exit /b 1'}) & if "%1"=="${arg}" exit /b 0`
+          : `[ "$1" = ${arg} ] && { ${answer ? `echo '${answer}'; exit 0` : 'exit 1'}; }`,
+      );
+      lines.unshift(windows ? '@echo off' : '#!/bin/sh');
+      lines.push(windows ? 'exit /b 1' : 'exit 1');
+      const file = join(dir, windows ? `${tool}.cmd` : tool);
+      writeFileSync(file, lines.join(windows ? '\r\n' : '\n') + '\n');
+      chmodSync(file, 0o755);
+    }
+    const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    // gh is a program that isn't there, so every check through it fails.
+    return { FACTORY_GH_BIN: join(home, 'no-gh'), [pathKey]: dir };
+  };
+
+  /** A gh that is signed in with both scopes. @param {string} home */
+  const signedInGh = (home) => {
+    const file = join(home, 'gh.mjs');
+    writeFileSync(file, "console.log(\"Token scopes: 'repo', 'workflow'\");\n");
+    return { FACTORY_GH_BIN: file };
+  };
+
+  it('gives the next step in the JSON, and last in the printed list, with its own page', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    try {
+      const env = machineWith(home, {
+        railway: { status: '{"name":"demo"}', open: OPEN },
+      });
+      const web = ['--product', 'o/demo', '--platforms', 'web'];
+      const json = JSON.parse(cli([...web, '--json'], home, env).stdout);
+      assert.equal(json.done, false);
+      assert.equal(json.next.id, 'develop-branch');
+      assert.deepEqual(json.next, {
+        ...{ id: 'develop-branch', who: 'claude', state: 'missing', note: null },
+        ...{ do: 'new-repo creates the develop branch.', command: null, link: null },
+        ...{ see: null, confirm: null },
+      });
+      assert.equal(json.nextNote, null);
+      const out = cli(web, home, env).stdout;
+      assert.match(
+        out,
+        /Result: not done yet\. .*\n\nNext step, for Claude: develop-branch\n {3}.*\n$/,
+      );
+      // The project that the folder is linked with, without the environment that Railway adds.
+      assert.match(out, /❌ railway-token[^❌]* see: https:\/\/railway\.com\/project\/1a2b\n/);
+      assert.match(out, /❌ railway-token[^❌]* when it's done: /);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('ends with how to confirm the next step, in the JSON too, until it is confirmed', () => {
+    const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+    try {
+      // Every other machine step is checked, and none of their tools is there but these.
+      const env = machineWith(home, {
+        node: { '--version': 'v22.0.0' },
+        pnpm: { '--version': '9.0.0' },
+        git: { '--version': 'git version 2.50.0', var: 'x' },
+        claude: {
+          auth: '{"loggedIn":true}',
+          plugin:
+            '[{"id":"factory@factory","scope":"user"},{"id":"agent-skills@addy-agent-skills","scope":"user"}]',
+        },
+      });
+      const gh = signedInGh(home);
+      const run = (/** @type {string[]} */ args) => cli(args, home, { ...env, ...gh });
+      const args = ['--platforms', 'extension'];
+      const { next } = JSON.parse(run([...args, '--json']).stdout);
+      assert.deepEqual([next.id, next.state], ['claude-github-app', 'confirm']);
+      assert.match(next.confirm, /^node ".*setup-check\.mjs" --confirm claude-github-app$/);
+      const out = run(args).stdout;
+      assert.match(out, /Do the step below and confirm it, then run this again\./);
+      assert.ok(out.endsWith(`   then confirm: ${next.confirm}\n`), out);
+      run(['--confirm', 'claude-github-app']);
+      assert.equal(JSON.parse(run([...args, '--json']).stdout).next, null);
+      assert.match(run(args).stdout, /Result: all done\.\n$/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('links to the list of projects when Railway gives no address of one', () => {
+    const name = (/** @type {string} */ n) => JSON.stringify({ name: n });
+    for (const says of [
+      { status: '', open: '' },
+      { status: name('demo'), open: '' },
+      { status: name('demo'), open: 'https://railway.com.example.test/project/1a2b' },
+      // Linked with another product's project.
+      { status: name('other'), open: OPEN },
+    ]) {
+      const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
+      try {
+        const env = machineWith(home, { railway: says });
+        const out = cli(['--product', 'o/demo', '--platforms', 'web'], home, env).stdout;
+        assert.match(out, /railway-token[^❌]* see: https:\/\/railway\.com\/dashboard\n/);
+        assert.doesNotMatch(out, /example\.test/);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('gives a next step in a cloud session too, and says that nothing was checked', () => {
+    const env = { CLAUDE_CODE_REMOTE: 'true', FACTORY_GH_BIN: '' };
+    for (const platform of ['web', 'mobile', 'extension']) {
+      const args = ['--product', 'o/demo', '--platforms', platform];
+      const json = JSON.parse(cli([...args, '--json'], tmpdir(), env).stdout);
+      assert.equal(json.next.id, json.steps[0].id);
+      assert.equal(json.next.do, json.steps[0].how);
+      assert.match(json.nextNote, /Nothing was checked, so this is always the first step/);
+      const out = cli(args, tmpdir(), env).stdout;
+      assert.match(
+        out,
+        /\n\nNothing was checked, so .*\nNext step, for Claude: develop-branch\n {3}.*\n$/,
+      );
+    }
+    const web = cli(['--product', 'o/demo', '--platforms', 'web', '--json'], tmpdir(), env);
+    const token = JSON.parse(web.stdout).steps.find(
+      (/** @type {any} */ s) => s.id === 'railway-token',
+    );
+    assert.match(token.see, /RAILWAY_TOKEN/);
+    // Only what runs in the product folder is left for a computer.
+    assert.deepEqual(
+      JSON.parse(web.stdout)
+        .steps.filter((/** @type {any} */ s) => s.command && s.who === 'you')
+        .map((/** @type {any} */ s) => s.id),
+      ['railway-config-production'],
+    );
   });
 
   it('in a cloud session lists a product’s steps and how to do each, checks none and exits 1', () => {
@@ -482,7 +955,10 @@ describe('setup-check CLI', () => {
         assert.ok(out.stdout.includes(`https://github.com/o/a/settings/${page}`), page);
       // Only signing for iOS needs a computer, and it says so with the command.
       assert.equal(out.stdout.split('on a computer, in a terminal: ').length, 2);
-      assert.match(out.stdout, /in a terminal: git clone .* credentials --platform ios$/m);
+      assert.match(
+        out.stdout,
+        /in a terminal: node -e .*git clone .* credentials --platform ios'.*$/m,
+      );
       assert.doesNotMatch(
         out.stdout,
         /[✅❌❓]|railway|\.mjs|in your own terminal|confirm it once|\{\{/,
@@ -522,16 +998,16 @@ describe('setup-check CLI', () => {
   it('records a product step’s confirmation for that product only', () => {
     const home = mkdtempSync(join(tmpdir(), 'factory-home-'));
     try {
-      const without = cli(['--confirm', 'railway-github-staging'], home);
+      const without = cli(['--confirm', 'railway-github-app'], home);
       assert.equal(without.status, 2);
       assert.match(without.stderr, /add --product/);
       assert.equal(cli(['--confirm', 'claude-github-app', '--product', 'o/a'], home).status, 2);
 
-      const ok = cli(['--confirm', 'railway-github-staging', '--product', 'o/a'], home);
+      const ok = cli(['--confirm', 'railway-github-app', '--product', 'o/a'], home);
       assert.equal(ok.status, 0, ok.stderr);
-      assert.match(ok.stdout, /railway-github-staging confirmed for o\/a/);
+      assert.match(ok.stdout, /railway-github-app confirmed for o\/a/);
       const state = JSON.parse(readFileSync(join(home, 'setup.json'), 'utf8'));
-      assert.deepEqual(Object.keys(state.confirmed), ['railway-github-staging@o/a']);
+      assert.deepEqual(Object.keys(state.confirmed), ['railway-github-app@o/a']);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

@@ -18,11 +18,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { guardProbe, probe } from './build-plan.mjs';
 import { untried } from './lib/dossier.mjs';
+import { developControls, developDesign } from './lib/develop-design.mjs';
+import { readDropped } from './lib/dropped.mjs';
 import { currentLoop } from './lib/fix-loop.mjs';
 import { GitHubUnavailableError, ghJson } from './lib/gh.mjs';
 import { usesRest } from './lib/gh-rest.mjs';
+import { onlyBumped } from './lib/only-bumped.mjs';
 import { trackAllBranches } from './lib/origin.mjs';
 import { resolveFactoryDir } from './lib/paths.mjs';
+import { describedSha } from './lib/release-pr.mjs';
 import { sleepSync } from './lib/sleep.mjs';
 import {
   checkMobileSentry,
@@ -45,6 +49,7 @@ const USAGE = `usage: node verify-plan.mjs [--ci-timeout <minutes>] [--staging-t
 Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIssues}.
   next: verify  run the verify workflow with args
         build   factory:ready or in-progress issues are left: run /factory:build first
+        ready   the release PR is a draft that describes develop HEAD: run release-ready.mjs on it
         gate2   the release PR is open and describes develop HEAD: wait for Gate 2
         watch   the release PR merged but its release isn't recorded: watch release.yml
         nothing develop has nothing main lacks
@@ -52,8 +57,6 @@ Prints JSON: {ok, next, detail, checks, args, releasePr, buildIssues, blockedIss
 exit codes: 0 decided, 1 blocked, 2 bad usage, 4 GitHub unreachable`;
 
 const MIGRATIONS = /(^|\/)(migrations?|drizzle|prisma\/migrations)\//;
-/** The release PR's line that names the commit Verify checked, for every kind of product. */
-const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
 
 /**
  * @typedef {{ ok: boolean, detail: string }} Probe
@@ -71,7 +74,7 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {boolean} [pending] develop changes files that main lacks
  * @property {boolean} [onlyBumped] develop is the commit the release PR describes, but for its version bump
  * @property {Probe} guard
- * @property {{ number: number, url: string, body: string } | null} releasePr open, develop → main
+ * @property {{ number: number, url: string, body: string, isDraft?: boolean } | null} releasePr open, develop → main
  * @property {string} developSha
  * @property {number} ahead commits develop has that main lacks
  * @property {number} mainAhead commits main has that develop lacks
@@ -83,6 +86,10 @@ const DOSSIER_SHA = /^- (?:Staging|Preview): .* \(sha ([0-9a-f]{7,40})\)\s*$/m;
  * @property {string[]} changedSinceTag files changed on develop since previousTag (or main)
  * @property {boolean} devtools the repo's .mcp.json configures chrome-devtools
  * @property {Probe} skills
+ * @property {import('./lib/develop-design.mjs').DevelopDesign | { problem: string } | null} [design] the drawn screens on
+ *   develop: null when it has none, and a problem when they can't be read
+ * @property {import('./lib/design.mjs').Control[]} [controls] what can be pressed, filled in or followed on those screens
+ * @property {{ dropped: import('./lib/dropped.mjs').Dropped[], warnings: string[] }} [drops] those that the owner dropped since
  * @property {GhRun | null | undefined} ci ci on develop HEAD; undefined until read
  * @property {{ url: string, ready: boolean, detail: string, seen?: string, problem?: 'network' | 'address' | 'wrong-address' } | null | undefined} preview staging; `wrong-address` when it's certain
  * @property {MobilePreview | null} [app] a mobile product's preview run, read with ci
@@ -289,14 +296,12 @@ export function assess(facts, { plugin }) {
       releasePr: facts.gate2.pr,
     };
   }
-  if (facts.releasePr) {
-    const dossierSha = DOSSIER_SHA.exec(facts.releasePr.body)?.[1] ?? '';
-    if (dossierSha && (facts.developSha.startsWith(dossierSha) || facts.onlyBumped)) {
-      return decided(
-        'gate2',
-        `release PR #${facts.releasePr.number} is open and describes develop HEAD`,
-      );
-    }
+  const { releasePr } = facts;
+  const described = releasePr ? describedSha(releasePr) : '';
+  const current =
+    described !== '' && (facts.developSha.startsWith(described) || Boolean(facts.onlyBumped));
+  if (releasePr && current && !releasePr.isDraft) {
+    return decided('gate2', `release PR #${releasePr.number} is open and describes develop HEAD`);
   }
   const ready = [
     check(
@@ -321,6 +326,13 @@ export function assess(facts, { plugin }) {
       `${buildIssues.length} issue(s) still to build: ${buildIssues.map((i) => `#${i.number}`).join(', ')}`,
     );
   }
+  // After the issues: a fix that was filed makes the PR a draft, which still describes develop until it's built. And only
+  // with all of main in develop: release-ready.mjs refuses a PR that conflicts, and bringing main in is what puts it right.
+  if (releasePr && current && facts.mainAhead === 0)
+    return decided(
+      'ready',
+      `release PR #${releasePr.number} is a draft and describes develop HEAD: see whether it can be marked ready`,
+    );
   if (facts.ahead === 0)
     return decided('nothing', 'develop has nothing main lacks, so there is nothing to release');
 
@@ -339,6 +351,20 @@ export function assess(facts, { plugin }) {
     'Run /factory:doctor and install what it lists.',
   );
   if (!synced || !skills) return failed();
+  const design = facts.design ?? null;
+  const unread = design && 'problem' in design ? design.problem : '';
+  if (
+    design &&
+    !check(
+      'design',
+      !unread,
+      unread
+        ? `the drawn screens on develop can't be read: ${unread}`
+        : 'the drawn screens are read',
+      `Put spec/design/ right in a PR into develop that you merge yourself, since Build may not change it. node "${plugin}/scripts/check-design.mjs" lists all that is wrong. Then run /factory:verify again.`,
+    )
+  )
+    return failed();
   if (facts.ci === undefined || facts.preview === undefined) {
     return { ...decided('read-deploy', 'read ci and staging'), ok: true };
   }
@@ -409,6 +435,7 @@ export function assess(facts, { plugin }) {
     if (!check('sentry', ok, detail, fix)) return failed();
   }
 
+  const dropped = facts.drops?.dropped ?? [];
   const migrations = facts.changedSinceTag.filter((file) => MIGRATIONS.test(file));
   return {
     ...decided('verify', 'every precondition holds'),
@@ -421,16 +448,35 @@ export function assess(facts, { plugin }) {
           ? { platform: 'extension', preview: { path: folder?.path, dist: folder?.dist } }
           : { stagingUrl: preview?.url ?? '' }),
       sha: facts.developSha,
+      // Left out without a design, so that such a product's checks stay as they were.
+      ...(design &&
+        !('problem' in design) && {
+          design,
+          controls: facts.controls?.filter((c) => !dropped.some((d) => d.control === c.control)),
+          ...(dropped.length && { dropped }),
+        }),
       previousTag: facts.previousTag,
       migrations,
       devtools: facts.devtools,
       loop: currentLoop(facts.found, [facts.gate1?.at ?? null, facts.previousAt]),
       ciUrl: ci?.url ?? '',
-      warnings: [facts.sentry?.warning ?? '', extension ? untried(ci?.url ?? '') : ''].filter(
-        Boolean,
-      ),
+      warnings: [
+        facts.sentry?.warning ?? '',
+        extension ? untried(ci?.url ?? '') : '',
+        ...(facts.drops?.warnings ?? []),
+      ].filter(Boolean),
     },
   };
+}
+
+/** The drawn screens at a commit of develop, and their controls. @param {string} sha @returns {Pick<Facts, 'design' | 'controls'>} */
+function readDesignOn(sha) {
+  try {
+    const design = developDesign(sha);
+    return design ? { design, controls: developControls(sha) ?? undefined } : { design };
+  } catch (err) {
+    return { design: { problem: /** @type {Error} */ (err).message } };
+  }
 }
 
 /** @param {string[]} args */
@@ -571,29 +617,6 @@ function releaseRun(repo, merge) {
   return run.conclusion === 'success' ? 'done' : 'failed';
 }
 
-/**
- * Whether develop is the commit that the release PR describes, but for the version bump that Verify itself
- * merged after its checks: only the version in package.json, and CHANGELOG.md.
- * @param {string} body @param {string} head
- */
-function onlyBumped(body, head) {
-  const sha = DOSSIER_SHA.exec(body)?.[1];
-  if (!sha || head.startsWith(sha)) return false;
-  try {
-    git(['merge-base', '--is-ancestor', sha, head]);
-    const files = git(['diff', '--name-only', sha, head]).split('\n').filter(Boolean);
-    if (files.some((file) => !['package.json', 'CHANGELOG.md'].includes(file))) return false;
-    const [before, after] = [sha, head].map((at) => {
-      const json = JSON.parse(git(['show', `${at}:package.json`]));
-      return JSON.stringify({ ...json, version: '' });
-    });
-    return before === after;
-  } catch {
-    // This checkout doesn't have that commit, or no package.json: verify again.
-    return false;
-  }
-}
-
 /** How often this starts over because develop moved on, and until when it does so without a preview's time limit. */
 const RESTARTS = 3;
 const RESTART_MS = 45 * 60_000;
@@ -683,7 +706,7 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
       '--state',
       'open',
       '--json',
-      'number,url,body',
+      'number,url,body,isDraft',
     ]);
     const releasing = ledger.gates?.gate2?.pr;
     const view = releasing
@@ -703,7 +726,7 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
           releaseRun: releaseRun(repo, view.mergeCommit?.oid),
           pending: git(['diff', '--name-only', 'origin/main...origin/develop']).trim() !== '',
         }),
-      onlyBumped: releasePr ? onlyBumped(releasePr.body, developSha) : false,
+      onlyBumped: releasePr ? onlyBumped(describedSha(releasePr), developSha) : false,
       guard,
       releasePr,
       developSha,
@@ -752,6 +775,13 @@ function main(argv, { began = Date.now(), restarts = 0 } = {}) {
       preview: undefined,
     };
     let result = assess(facts, { plugin });
+    if (result.next === 'read-deploy') {
+      Object.assign(facts, readDesignOn(developSha));
+      if (facts.controls && facts.design && 'screens' in facts.design)
+        facts.drops = readDropped(repo, developSha, facts.controls, facts.design.screens);
+      // One that can't be read stops here, before the long wait.
+      result = assess(facts, { plugin });
+    }
     if (result.next === 'read-deploy') {
       const started = Date.now();
       // An app's whole wait, ci's part included, ends with the preview's.

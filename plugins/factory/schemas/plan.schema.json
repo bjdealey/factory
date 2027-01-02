@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bjdealey/factory/schemas/plan.schema.json",
   "title": "Factory plan",
-  "description": "The planner's output (SPEC-define step 9): the issues Build will work through. create-issues.mjs checks it further (dependencies form a DAG, at most 5 likely files each), then creates the GitHub issues in dependency order. `key` is a local name, used only for dependsOn.",
+  "description": "The planner's output (SPEC-define step 9): the issues Build will work through. create-issues.mjs checks it further (dependencies form a DAG, at most 5 likely files each, nothing that Build may not do), then creates the GitHub issues in dependency order. `key` is a local name, used only for dependsOn.",
   "type": "object",
   "required": ["issues"],
   "additionalProperties": false,
@@ -78,6 +78,27 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "enum": ["web", "api", "mobile", "extension", "shared"] }
+        },
+        "screens": {
+          "description": "The screens it makes or changes, by their id in spec/design/screens.json.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "removesTests": {
+          "description": "The tests it has to remove, or to take assertions from. `test` is the name as written in the file, or null for the whole file.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["file", "test", "why"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "pattern": "^[^\\s#]+$" },
+              "test": { "type": ["string", "null"], "pattern": "^[^\\r\\n]+$", "maxLength": 300 },
+              "why": { "type": "string", "pattern": "^[^\\r\\n]+$", "maxLength": 200 }
+            }
+          }
         }
       }
     }

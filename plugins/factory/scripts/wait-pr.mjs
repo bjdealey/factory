@@ -31,7 +31,7 @@ line comments in "lines", unless linesUnread is true: they couldn't be read. An 
 exit codes: 0 something happened, 2 bad usage, 4 GitHub unreachable, 8 --timeout passed`;
 
 /** Who counts as a reviewer: GitHub's author associations for people with write access. */
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 export const REPLY_MARKER = '<!-- factory:reply -->';
 /** In a reply: everything up to this time was answered. A comment made later wasn't, even if it's older than the reply. */
 const HANDLED = /<!-- factory:handled (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) -->/;
@@ -283,6 +283,7 @@ function main(argv) {
     const feedback = newFeedback(view, seen);
     const event = wakeReason(view, feedback);
     const left = deadline - Date.now();
+    const reply = `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`;
     const report = (/** @type {Feedback[]} */ comments, linesUnread = false) => {
       printJson({
         event,
@@ -293,7 +294,7 @@ function main(argv) {
         ...(linesUnread ? { linesUnread } : {}),
         ignored: feedback.ignored,
         since: feedback.latest,
-        reply: `${REPLY_MARKER}\n<!-- factory:handled ${feedback.latest} -->`,
+        reply,
       });
       return 0;
     };
@@ -320,6 +321,7 @@ function main(argv) {
         comments: [],
         ignored: feedback.ignored,
         since: feedback.latest,
+        reply,
       });
       return 8;
     }
